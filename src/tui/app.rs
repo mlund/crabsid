@@ -3,11 +3,12 @@
 
 //! Application state and logic.
 
+use crate::browser::Browser;
 use crate::engine::{EngineError, Module};
-use crate::hvsc::{HvscBrowser, HvscEntry};
 use crate::player::{Event, Player};
-use crate::playlist::{Playlist, extract_filename};
+use crate::playlist::Playlist;
 use ratatui::widgets::ListState;
+use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -19,7 +20,7 @@ use super::widgets::{VoiceScopes, VuMeter};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrowserFocus {
     Playlist,
-    Hvsc,
+    Collections,
 }
 
 /// Popup dialog state.
@@ -29,7 +30,8 @@ pub enum Popup {
     Help,
     Error(String),
     SaveConfirm,
-    HvscSearch,
+    /// Asks what to search for; holds what has been typed.
+    Search(String),
     ColorScheme,
 }
 
@@ -85,15 +87,12 @@ pub struct App {
     pub voice_scopes: VoiceScopes,
     pub playlist_browser: PlaylistBrowser,
     pub playlist_path: PathBuf,
-    pub hvsc_browser: HvscBrowser,
+    pub browser: Browser,
     pub browser_focus: BrowserFocus,
     pub current_source: Option<String>,
     pub popup: Popup,
     pub playlist_modified: bool,
     pub color_scheme: usize,
-    pub hvsc_search: Option<String>,
-    pub hvsc_search_results: Vec<String>,
-    pub hvsc_search_index: usize,
     pub song_elapsed: Duration,
     pub song_resumed_at: Instant,
     pub song_timeout: Duration,
@@ -101,22 +100,15 @@ pub struct App {
 }
 
 impl App {
-    /// Creates the application with all components.
-    pub fn new(config: TuiConfig<'_>) -> Self {
-        let mut app = Self::offline(config);
-        app.hvsc_browser.load_stil();
-        app
-    }
-
-    /// The application without the song databases, which are downloaded.
-    fn offline(config: TuiConfig<'_>) -> Self {
-        let browser_focus = if config.focus_hvsc {
-            BrowserFocus::Hvsc
+    /// Creates the application, and loads the collections' indexes.
+    pub fn new(config: TuiConfig) -> Self {
+        let browser_focus = if config.focus_collections {
+            BrowserFocus::Collections
         } else {
             BrowserFocus::Playlist
         };
 
-        Self {
+        let mut app = Self {
             player: config.player,
             paused: false,
             ended: false,
@@ -124,20 +116,22 @@ impl App {
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
             playlist_browser: PlaylistBrowser::new(config.playlist),
             playlist_path: config.playlist_path,
-            hvsc_browser: HvscBrowser::new(config.hvsc_url),
+            browser: config.browser,
             browser_focus,
             current_source: None,
             popup: Popup::None,
             playlist_modified: config.playlist_modified,
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
-            hvsc_search: None,
-            hvsc_search_results: Vec::new(),
-            hvsc_search_index: 0,
             song_elapsed: Duration::ZERO,
             song_resumed_at: Instant::now(),
             song_timeout: Duration::from_secs(config.playtime_secs),
             default_timeout: Duration::from_secs(config.playtime_secs),
-        }
+        };
+        // No popup, which would pause the music: only a search needs to say
+        // why it cannot be done.
+        let _ = app.browser.prepare(false);
+        app.update_song_timeout();
+        app
     }
 
     pub fn scheme(&self) -> &ColorScheme {
@@ -168,11 +162,7 @@ impl App {
 
     /// Looks up how long the current subsong lasts, falling back to default_timeout.
     fn update_song_timeout(&mut self) {
-        let tune = self.player.info();
-        let known = tune
-            .md5
-            .as_ref()
-            .and_then(|md5| self.hvsc_browser.song_duration(md5, tune.subsong));
+        let known = self.browser.song_length(self.player.info());
         self.song_timeout = known.unwrap_or(self.default_timeout);
     }
 
@@ -195,7 +185,7 @@ impl App {
         }
     }
 
-    /// Advances to next subsong, or next playlist/HVSC entry if at last subsong.
+    /// Advances to next subsong, or next tune in the list if at last subsong.
     fn advance_song(&mut self) {
         if self.has_next_song() {
             self.next_song();
@@ -208,12 +198,9 @@ impl App {
                     self.load_playlist_selected();
                     self.give_up_after_last();
                 }
-                BrowserFocus::Hvsc => {
-                    if !self.hvsc_search_results.is_empty() {
-                        self.try_next_hvsc_search_result();
-                    } else {
-                        self.try_next_hvsc_file();
-                    }
+                BrowserFocus::Collections => {
+                    let next = self.browser.next_tune();
+                    self.play_found(next);
                 }
             }
         }
@@ -267,35 +254,41 @@ impl App {
 
     pub fn toggle_browser_focus(&mut self) {
         self.browser_focus = match self.browser_focus {
-            BrowserFocus::Playlist => BrowserFocus::Hvsc,
-            BrowserFocus::Hvsc => BrowserFocus::Playlist,
+            BrowserFocus::Playlist => BrowserFocus::Collections,
+            BrowserFocus::Collections => BrowserFocus::Playlist,
         };
     }
 
     pub fn browser_next(&mut self) {
         match self.browser_focus {
             BrowserFocus::Playlist => self.playlist_browser.select_next(),
-            BrowserFocus::Hvsc => self.hvsc_browser.select_next(),
+            BrowserFocus::Collections => self.browser.select_next(),
         }
     }
 
     pub fn browser_prev(&mut self) {
         match self.browser_focus {
             BrowserFocus::Playlist => self.playlist_browser.select_prev(),
-            BrowserFocus::Hvsc => self.hvsc_browser.select_prev(),
+            BrowserFocus::Collections => self.browser.select_prev(),
         }
     }
 
     pub fn browser_back(&mut self) {
-        if self.browser_focus == BrowserFocus::Hvsc {
-            self.hvsc_browser.go_up();
+        if self.browser_focus == BrowserFocus::Collections {
+            self.browser.up();
         }
     }
 
     pub fn load_selected(&mut self) {
         match self.browser_focus {
             BrowserFocus::Playlist => self.load_playlist_selected(),
-            BrowserFocus::Hvsc => self.load_hvsc_selected(),
+            BrowserFocus::Collections => {
+                match self.browser.enter() {
+                    // Whatever was playing is not affected.
+                    Err(why) => self.notify(format!("Could not open: {why}")),
+                    selected => self.play_found(selected),
+                }
+            }
         }
     }
 
@@ -309,12 +302,11 @@ impl App {
         for offset in 0..len {
             let idx = (start_idx + offset) % len;
             let entry = &self.playlist_browser.playlist.entries[idx];
-            let source = entry.source.clone();
             let subsong = entry.subsong;
 
-            match entry.load() {
+            match self.browser.fetch(&entry.source) {
                 Ok(module) => {
-                    if self.play_module(&module, subsong, source) {
+                    if self.play_module(module, subsong) {
                         self.playlist_browser.state.select(Some(idx));
                         return;
                     }
@@ -329,60 +321,25 @@ impl App {
         }
     }
 
-    fn load_hvsc_selected(&mut self) {
-        let Some(entry) = self.hvsc_browser.enter() else {
-            return;
-        };
-
-        let source = entry.url(&self.hvsc_browser.base_url);
-        match entry.load(&self.hvsc_browser.base_url) {
-            Ok(module) => {
-                self.play_module(&module, None, source);
+    /// Plays what the browser came up with, if that was a tune.
+    fn play_found(&mut self, found: io::Result<Option<Module>>) {
+        match found {
+            Ok(Some(module)) => {
+                self.play_module(module, None);
             }
-            Err(e) => {
-                self.show_error(format!("Skipped: {e}"));
-            }
-        }
-    }
-
-    fn try_next_hvsc_file(&mut self) {
-        let start = self.hvsc_browser.selected;
-        let len = self.hvsc_browser.entries.len();
-        let base_url = self.hvsc_browser.base_url.clone();
-
-        for offset in 1..len {
-            let idx = (start + offset) % len;
-            let entry = &self.hvsc_browser.entries[idx];
-
-            if entry.is_dir {
-                continue;
-            }
-
-            self.hvsc_browser.selected = idx;
-            let source = entry.url(&base_url);
-            match entry.load(&base_url) {
-                Ok(module) => {
-                    if self.play_module(&module, None, source) {
-                        return;
-                    }
-                }
-                Err(e) => self.show_error(format!("Skipped: {e}")),
-            }
-            // Stop if error popup is showing
-            if matches!(self.popup, Popup::Error(_)) {
-                return;
-            }
+            Ok(None) => {}
+            Err(why) => self.show_error(format!("Skipped: {why}")),
         }
     }
 
     /// Attempts to play a module. Returns false, with a popup, if it cannot.
-    fn play_module(&mut self, module: &Module, subsong: Option<u16>, source: String) -> bool {
-        if let Err(why) = self.player.play_from_playlist(module, subsong) {
+    fn play_module(&mut self, module: Module, subsong: Option<u16>) -> bool {
+        if let Err(why) = self.player.play_from_playlist(&module, subsong) {
             self.show_error(format!("Skipped: {why}"));
             return false;
         }
         self.start_song_clock();
-        self.current_source = Some(source);
+        self.current_source = Some(module.source);
         true
     }
 
@@ -415,109 +372,30 @@ impl App {
         }
     }
 
-    // HVSC methods
-    pub fn refresh_hvsc_cache(&mut self) {
-        self.hvsc_browser.refresh_cache();
+    /// Renews the collections' indexes, such as titles and song lengths.
+    pub fn refresh_collections(&mut self) {
+        if let Err(why) = self.browser.prepare(true) {
+            self.notify(format!("Refresh failed: {why}"));
+        }
+        self.update_song_timeout();
     }
 
-    pub fn start_hvsc_search(&mut self) {
-        if self.browser_focus == BrowserFocus::Hvsc {
-            self.hvsc_search = Some(String::new());
-            self.hvsc_search_results.clear();
-            self.hvsc_search_index = 0;
-            self.popup = Popup::HvscSearch;
+    pub fn start_search(&mut self) {
+        if self.browser_focus == BrowserFocus::Collections {
+            self.popup = Popup::Search(String::new());
         }
     }
 
-    pub fn cancel_hvsc_search(&mut self) {
-        self.hvsc_search = None;
-        self.hvsc_search_results.clear();
-    }
-
-    pub fn hvsc_search_input(&mut self, ch: char) {
-        if let Some(ref mut query) = self.hvsc_search {
-            query.push(ch);
-        }
-    }
-
-    pub fn hvsc_search_backspace(&mut self) {
-        if let Some(ref mut query) = self.hvsc_search {
-            query.pop();
-        }
-    }
-
-    pub fn update_search_results(&mut self) {
-        let query = match &self.hvsc_search {
-            Some(q) if !q.is_empty() => q.clone(),
-            _ => {
-                self.hvsc_search_results.clear();
-                return;
-            }
+    /// Searches for what was typed into the search popup, and closes it.
+    pub fn finish_search(&mut self) {
+        let Popup::Search(query) = std::mem::replace(&mut self.popup, Popup::None) else {
+            return;
         };
-
-        if let Some(ref stil) = self.hvsc_browser.stil {
-            self.hvsc_search_results = stil.search(&query).into_iter().map(String::from).collect();
-            self.hvsc_search_results.sort();
-            self.hvsc_search_results.truncate(100);
-            self.hvsc_search_index = 0;
-        }
-    }
-
-    pub fn hvsc_search_next(&mut self) {
-        if !self.hvsc_search_results.is_empty() {
-            self.hvsc_search_index = (self.hvsc_search_index + 1) % self.hvsc_search_results.len();
-        }
-    }
-
-    pub fn hvsc_search_prev(&mut self) {
-        if !self.hvsc_search_results.is_empty() {
-            self.hvsc_search_index = self
-                .hvsc_search_index
-                .checked_sub(1)
-                .unwrap_or(self.hvsc_search_results.len() - 1);
-        }
-    }
-
-    pub fn hvsc_search_select(&mut self) {
-        self.try_load_hvsc_search_result(0);
-    }
-
-    fn try_next_hvsc_search_result(&mut self) {
-        self.try_load_hvsc_search_result(1);
-    }
-
-    /// Tries to load a search result starting from current index + offset.
-    fn try_load_hvsc_search_result(&mut self, start_offset: usize) {
-        let start = self.hvsc_search_index;
-        let len = self.hvsc_search_results.len();
-        if len == 0 {
+        if query.is_empty() {
             return;
         }
-
-        for offset in start_offset..len {
-            let idx = (start + offset) % len;
-            let path = &self.hvsc_search_results[idx];
-            let entry = HvscEntry {
-                name: extract_filename(path),
-                path: path.clone(),
-                is_dir: false,
-            };
-            let source = entry.url(&self.hvsc_browser.base_url);
-
-            match entry.load(&self.hvsc_browser.base_url) {
-                Ok(module) => {
-                    if self.play_module(&module, None, source) {
-                        self.hvsc_search_index = idx;
-                        return;
-                    }
-                }
-                Err(e) => self.show_error(format!("Skipped: {e}")),
-            }
-            // Stop if error popup is showing
-            if matches!(self.popup, Popup::Error(_)) {
-                self.hvsc_search_index = idx;
-                return;
-            }
+        if let Err(why) = self.browser.search(&query) {
+            self.notify(format!("Search is not available: {why}"));
         }
     }
 
@@ -542,8 +420,13 @@ impl App {
         self.popup = Popup::Help;
     }
 
-    pub fn show_error(&mut self, msg: String) {
+    /// Shows a problem that has nothing to do with the music, which plays on.
+    fn notify(&mut self, msg: String) {
         self.popup = Popup::Error(msg);
+    }
+
+    pub fn show_error(&mut self, msg: String) {
+        self.notify(msg);
         // Pause playback so user can read the error
         if !self.player.is_paused() {
             self.toggle_pause();
@@ -566,16 +449,19 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::input::handle_key;
     use super::*;
+    use crate::collection::testing::Shelf;
     use crate::engine::{Engine, Frame, Progress, TuneInfo, Voices};
+    use crossterm::event::KeyCode;
 
-    /// What a file's only byte makes the fake engine do.
-    const STEADY: u8 = 0;
-    const ENDS: u8 = 1;
-    const CRASHES: u8 = 2;
-    const WILL_NOT_OPEN: u8 = 3;
+    /// What a file's first byte makes the fake engine do.
+    const STEADY: u8 = b'0';
+    const ENDS: u8 = b'1';
+    const CRASHES: u8 = b'2';
+    const WILL_NOT_OPEN: u8 = b'3';
 
-    const ENDS_TWICE: u8 = 4;
+    const ENDS_TWICE: u8 = b'4';
 
     /// The kind and the current subsong.
     struct Fake(u8, u16);
@@ -626,18 +512,40 @@ mod tests {
             std::fs::write(&path, [*kind]).unwrap();
             playlist.add(path.to_str().unwrap(), None);
         }
-        let mut app = App::offline(TuiConfig {
-            player: Player::new(Box::new(|module, _| open(module))),
-            playlist,
-            playlist_path: PathBuf::new(),
-            focus_hvsc: false,
-            playlist_modified: false,
-            hvsc_url: "",
-            playtime_secs: 180,
-            color_scheme: 0,
-        });
+        let mut app = App::new(config(playlist, Browser::new(vec![])));
         app.load_selected();
         app
+    }
+
+    fn config(playlist: Playlist, browser: Browser) -> TuiConfig {
+        TuiConfig {
+            player: Player::new(Box::new(|module, _| open(module))),
+            focus_collections: playlist.is_empty(),
+            playlist,
+            playlist_path: PathBuf::new(),
+            playlist_modified: false,
+            browser,
+            playtime_secs: 180,
+            color_scheme: 0,
+        }
+    }
+
+    /// An app in a folder with `tunes`, named after what they make the engine
+    /// do. The other collection cannot be searched.
+    fn app_browsing(tunes: &[&'static str]) -> App {
+        let shelves = vec![
+            Shelf::with_index("Shelf", tunes),
+            Shelf::plain("Plain", &["0"]),
+        ];
+        let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
+        app.load_selected();
+        app
+    }
+
+    fn press(app: &mut App, keys: &[KeyCode]) {
+        for key in keys {
+            assert!(handle_key(app, *key).is_none());
+        }
     }
 
     /// One callback from the sound card.
@@ -734,5 +642,128 @@ mod tests {
         assert!(matches!(&app.popup, Popup::Error(why) if why.contains("crashed")));
         assert!(app.paused && app.player.is_paused());
         assert_playing!(app, CRASHES);
+    }
+
+    #[test]
+    fn tunes_in_a_folder_play_one_after_another() {
+        let mut app = app_browsing(&["1 ends", "0 steady"]);
+        press(&mut app, &[KeyCode::Down, KeyCode::Enter]);
+        assert_playing!(app, ENDS);
+        play_buffer(&app);
+        app.update();
+        assert_playing!(app, STEADY);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 steady"));
+    }
+
+    // Lengths come from the collections, also for the tune playing at the start.
+    #[test]
+    fn known_song_length_moves_on() {
+        let mut app = app_browsing(&["0 first", "2 second"]);
+        assert_eq!(app.song_timeout, Shelf::LENGTH);
+        press(&mut app, &[KeyCode::Enter]);
+        assert_eq!(app.song_timeout, Shelf::LENGTH);
+        app.song_elapsed = Shelf::LENGTH;
+        app.update();
+        assert_playing!(app, CRASHES);
+        assert!(app.song_elapsed_total() < Shelf::LENGTH);
+    }
+
+    #[test]
+    fn bad_tune_in_a_folder_can_be_skipped() {
+        let mut app = app_browsing(&["1 a", "3 b", "broken", "0 c"]);
+        choose(&mut app, "1 a*");
+        play_buffer(&app);
+        app.update();
+        dismiss_error(&mut app);
+        dismiss_error(&mut app);
+        assert_playing!(app, STEADY);
+    }
+
+    fn choose(app: &mut App, label: &str) {
+        let rows = app.browser.view().rows;
+        let wanted = rows.iter().position(|(row, _)| row == label).unwrap();
+        press(app, &vec![KeyCode::Down; wanted]);
+        press(app, &[KeyCode::Enter]);
+    }
+
+    #[test]
+    fn unreadable_folder_is_reported() {
+        let mut app = app_browsing(&["broken/0"]);
+        press(&mut app, &[KeyCode::Enter]);
+        assert!(matches!(&app.popup, Popup::Error(why) if why.contains("broken")));
+        assert!(!app.player.is_paused());
+        assert_eq!(app.browser.view().title, "Shelf");
+    }
+
+    fn search(app: &mut App, query: &str) {
+        press(app, &[KeyCode::Char('/')]);
+        for ch in query.chars() {
+            press(app, &[KeyCode::Char(ch)]);
+        }
+        press(app, &[KeyCode::Enter]);
+    }
+
+    #[test]
+    fn search_finds_plays_and_closes() {
+        let mut app = app_browsing(&["0 x", "1 qr", "1 qs"]);
+        // Typed letters must not act as shortcuts, such as quitting.
+        search(&mut app, "qq");
+        assert_eq!(app.browser.view().title, "Search: qq (0 found)");
+        press(
+            &mut app,
+            &[KeyCode::Char('/'), KeyCode::Char('q'), KeyCode::Char('x')],
+        );
+        press(
+            &mut app,
+            &[KeyCode::Backspace, KeyCode::Enter, KeyCode::Enter],
+        );
+        assert_eq!(app.browser.view().title, "Search: q (2 found)");
+        play_buffer(&app);
+        app.update();
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://1 qs"));
+        press(&mut app, &[KeyCode::Esc]);
+        assert_eq!(app.browser.view().title, "Shelf");
+    }
+
+    #[test]
+    fn abandoned_or_empty_search_changes_nothing() {
+        let mut app = app_browsing(&["0 x"]);
+        search(&mut app, "");
+        assert_eq!(app.browser.view().title, "Shelf");
+        press(
+            &mut app,
+            &[KeyCode::Char('/'), KeyCode::Char('x'), KeyCode::Esc],
+        );
+        assert!(matches!(app.popup, Popup::None));
+        assert_eq!(app.browser.view().title, "Shelf");
+    }
+
+    #[test]
+    fn impossible_search_says_so_and_the_music_plays_on() {
+        let mut app = app_browsing(&["0 x"]);
+        press(
+            &mut app,
+            &[KeyCode::Enter, KeyCode::Left, KeyCode::Down, KeyCode::Enter],
+        );
+        search(&mut app, "0");
+        assert!(matches!(app.popup, Popup::Error(_)));
+        assert!(!app.player.is_paused());
+    }
+
+    #[test]
+    fn found_tune_can_be_added_to_the_playlist_and_played_from_there() {
+        let mut app = app_browsing(&["0 x", "1 y"]);
+        press(
+            &mut app,
+            &[
+                KeyCode::Enter,
+                KeyCode::Char('a'),
+                KeyCode::Down,
+                KeyCode::Enter,
+            ],
+        );
+        assert_playing!(app, ENDS);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        assert_playing!(app, STEADY);
     }
 }

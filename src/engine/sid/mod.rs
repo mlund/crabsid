@@ -507,6 +507,11 @@ pub fn recognises(bytes: &[u8]) -> bool {
     bytes.starts_with(b"PSID") || bytes.starts_with(b"RSID")
 }
 
+/// Whether `bytes` parse, with something after the header.
+pub fn is_sound(bytes: &[u8]) -> bool {
+    SidFile::parse(bytes).is_ok_and(|file| !file.data.is_empty())
+}
+
 /// Starts a SID file at `subsong`, or at the one its header suggests.
 pub fn open(
     module: &Module,

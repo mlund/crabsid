@@ -25,24 +25,16 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyHandled::PassThrough => {}
     }
 
-    // HVSC search results: intercept navigation keys
-    if app.hvsc_search.is_some()
-        && app.browser_focus == BrowserFocus::Hvsc
-        && handle_hvsc_search_results(app, key)
-    {
-        return None;
-    }
-
     match key {
         KeyCode::Char('q') if app.request_quit() => return Some(Ok(())),
-        KeyCode::Esc => app.close_popup(),
+        KeyCode::Esc => app.browser.close_search(),
         KeyCode::Char(' ') => app.toggle_pause(),
         KeyCode::Char('s') => app.cycle_hardware(),
         KeyCode::Char('c') => app.open_color_picker(),
         KeyCode::Char('h' | '?') => app.show_help(),
-        KeyCode::Char('r') => app.refresh_hvsc_cache(),
+        KeyCode::Char('r') => app.refresh_collections(),
         KeyCode::Tab => app.toggle_browser_focus(),
-        KeyCode::Char('/') => app.start_hvsc_search(),
+        KeyCode::Char('/') => app.start_search(),
 
         KeyCode::Char(c @ '1'..='9') => app.goto_song((c as u16) - ('0' as u16)),
         KeyCode::Char('+' | 'n') => app.next_song(),
@@ -62,7 +54,7 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
 
 fn handle_popups(app: &mut App, key: KeyCode) -> KeyHandled {
     match app.popup {
-        Popup::HvscSearch => KeyHandled::Consumed(handle_hvsc_search_popup(app, key)),
+        Popup::Search(_) => KeyHandled::Consumed(handle_search_popup(app, key)),
         Popup::SaveConfirm => KeyHandled::Consumed(handle_save_confirm(app, key)),
         Popup::Help | Popup::Error(_) => {
             app.close_popup();
@@ -73,33 +65,17 @@ fn handle_popups(app: &mut App, key: KeyCode) -> KeyHandled {
     }
 }
 
-fn handle_hvsc_search_popup(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
-    match key {
-        KeyCode::Esc => {
-            app.popup = Popup::None;
-            app.cancel_hvsc_search();
+fn handle_search_popup(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
+    match (key, &mut app.popup) {
+        (KeyCode::Esc, _) => app.close_popup(),
+        (KeyCode::Enter, _) => app.finish_search(),
+        (KeyCode::Backspace, Popup::Search(query)) => {
+            query.pop();
         }
-        KeyCode::Enter => {
-            app.popup = Popup::None;
-            app.update_search_results();
-        }
-        KeyCode::Backspace => app.hvsc_search_backspace(),
-        KeyCode::Char(ch) => app.hvsc_search_input(ch),
+        (KeyCode::Char(ch), Popup::Search(query)) => query.push(ch),
         _ => {}
     }
     None
-}
-
-fn handle_hvsc_search_results(app: &mut App, key: KeyCode) -> bool {
-    match key {
-        KeyCode::Esc => app.cancel_hvsc_search(),
-        KeyCode::Enter => app.hvsc_search_select(),
-        KeyCode::Up => app.hvsc_search_prev(),
-        KeyCode::Down => app.hvsc_search_next(),
-        KeyCode::Char('/') => app.start_hvsc_search(),
-        _ => return false,
-    }
-    true
 }
 
 fn handle_color_scheme_popup(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {

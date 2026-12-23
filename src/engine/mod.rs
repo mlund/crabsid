@@ -132,7 +132,6 @@ pub enum Trace {
 #[derive(Debug, Clone)]
 pub struct Module {
     /// Path or URL it came from: some formats load companion files next to it.
-    #[expect(dead_code, reason = "SID files are self-contained; Amiga ones are not")]
     pub source: String,
     pub bytes: Vec<u8>,
 }
@@ -179,6 +178,20 @@ pub struct Settings {
     /// The sound card's rate, so that nothing is resampled twice.
     pub sample_rate: u32,
     pub sid: SidSettings,
+}
+
+/// Enough of a file for [`recognises`] to tell.
+pub const HEAD_BYTES: usize = 4096;
+
+/// Whether some engine plays files that start with `head`.
+pub fn recognises(head: &[u8]) -> bool {
+    sid::recognises(head)
+}
+
+/// Whether some engine can read all of `file`, unlike [`recognises`], which
+/// also accepts damaged ones.
+pub fn is_sound(file: &[u8]) -> bool {
+    sid::is_sound(file)
 }
 
 /// Starts `module` with the engine that recognises its content. File names are

@@ -20,7 +20,8 @@ A TUI and command-line SID music player for C64 SID music playback. Written in R
 - 🌐 **HVSC Browser** — Browse and stream directly from the High Voltage SID Collection
 - 🔍 **HVSC Search** — Search across 50,000+ SID files by path, title, or artist
 - ⏱️ **Songlengths** — Auto-advances using HVSC song duration database
-- 📁 **Local HVSC** — Use a local HVSC copy with `file://` URLs for offline playback
+- 📁 **Local Files** — Browse the music in your home folder
+- 💾 **Offline** — Played HVSC tunes and visited folders are kept for next time, or use a local HVSC copy with `file://` URLs
 - 📋 **Playlist Support** — M3U playlists with local files and URLs
 - 🖥️ **Terminal UI** — Powered by ratatui
   - 📊 VU meters showing per-voice envelope levels (3/6/9 voices)
@@ -58,7 +59,7 @@ cargo install --git https://github.com/mlund/crabsid
 ## Usage
 
 ```bash
-crabsid                          # Start with HVSC browser
+crabsid                          # Start with your playlist
 crabsid music.sid                # Play file and add to playlist
 crabsid music.sid --song 3       # Play subsong 3
 crabsid music.sid --chip 8580    # Force 8580 chip emulation
@@ -82,11 +83,12 @@ crabsid --hvsc-url file:///path/to/HVSC/C64Music  # Use local HVSC
 ### Browser
 | Key              | Action                           |
 |------------------|----------------------------------|
-| `Tab`            | Switch between Playlist and HVSC |
+| `Tab`            | Switch between Playlist and Collections |
 | `Up/Down`        | Navigate                         |
 | `Enter`          | Play file / Enter directory      |
 | `Left/Backspace` | Go up / Remove from playlist     |
 | `/`              | Search HVSC (Esc to cancel)      |
+| `r`              | Download HVSC titles, song lengths and tunes afresh |
 
 ### General
 | Key   | Action    |
@@ -131,7 +133,8 @@ flowchart TB
         CLI[CLI args]
         SID[.sid file]
         M3U[.m3u playlist]
-        HVSC[(HVSC Online)]
+        HVSC[(HVSC online<br/>or a local copy)]
+        LOCAL[(Local files)]
     end
 
     subgraph Core["SID Engine"]
@@ -158,7 +161,7 @@ flowchart TB
         APP[App State]
         VU[VU Meters]
         SCOPE[Oscilloscopes]
-        BROWSER[HVSC Browser]
+        BROWSER[Collections Browser]
         PLAYLIST[Playlist Browser]
         APP --> VU
         APP --> SCOPE
@@ -169,7 +172,10 @@ flowchart TB
     CLI --> PLAYER
     SID --> PLAYER
     M3U --> PLAYLIST
-    HVSC --> BROWSER
+    COLLECTION{{Collection interface<br/>folders, tunes, search, song lengths}}
+    HVSC --> COLLECTION
+    LOCAL --> COLLECTION
+    COLLECTION --> BROWSER
 
     APP <-->|control, status| PLAYER
     AUDIO -->|pulls audio| PLAYER

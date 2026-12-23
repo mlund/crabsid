@@ -6,14 +6,16 @@
 #![deny(missing_docs)]
 
 mod audio;
+mod browser;
+mod collection;
 mod config;
 mod engine;
-mod hvsc;
 mod player;
 mod playlist;
 mod tui;
 
 use audio::AudioOutput;
+use browser::Browser;
 use clap::Parser;
 use config::Config;
 use engine::{ChipModel, Module, SamplingMethod, Settings, SidSettings, TuneInfo};
@@ -45,7 +47,7 @@ struct Args {
     no_tui: bool,
 
     /// HVSC mirror base URL
-    #[arg(long, default_value = hvsc::DEFAULT_HVSC_URL)]
+    #[arg(long, default_value = collection::DEFAULT_HVSC_URL)]
     hvsc_url: String,
 
     /// Maximum song playtime in seconds before advancing
@@ -110,12 +112,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         playlist_modified |= playlist.add(&absolute.to_string_lossy(), None);
     }
 
+    let browser = Browser::new(collection::all(&args.hvsc_url));
+
     // The CLI wins over the playlist; with neither, the player stays idle and
-    // the TUI starts in the HVSC browser so the user can pick a tune.
+    // the TUI starts in the browser so the user can pick a tune.
     let (first, stored_subsong) = if let Some(file) = args.files.first() {
         (Some(Module::read(file)?), None)
     } else if let Some(entry) = playlist.entries.first() {
-        (Some(entry.load()?), entry.subsong)
+        (Some(browser.fetch(&entry.source)?), entry.subsong)
     } else {
         (None, None)
     };
@@ -143,14 +147,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_simple(player.info());
     } else {
         let mut user_config = Config::load();
-        let focus_hvsc = args.files.is_empty() && playlist.is_empty();
+        let focus_collections = args.files.is_empty() && playlist.is_empty();
         let tui_config = tui::TuiConfig {
             player,
             playlist,
             playlist_path,
-            focus_hvsc,
+            focus_collections,
             playlist_modified,
-            hvsc_url: &args.hvsc_url,
+            browser,
             playtime_secs: args.playtime,
             color_scheme: user_config.color_scheme,
         };
