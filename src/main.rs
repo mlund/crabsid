@@ -10,6 +10,7 @@ mod browser;
 mod collection;
 mod config;
 mod engine;
+mod platform;
 mod player;
 mod playlist;
 mod tui;
@@ -17,11 +18,13 @@ mod tui;
 use audio::AudioOutput;
 use browser::Browser;
 use clap::Parser;
+use collection::{Collection, LocalFiles};
 use config::Config;
-use engine::{ChipModel, Module, SamplingMethod, Settings, SidSettings, TuneInfo};
+use engine::{Formats, Module, TuneInfo};
 use player::Player;
 use playlist::Playlist;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(name = "crabsid", version, about = "C64 SID music player in pure Rust")]
@@ -38,60 +41,16 @@ struct Args {
     #[arg(short, long)]
     song: Option<u16>,
 
-    /// SID chip model: 6581 or 8580 (default: from file)
-    #[arg(short, long)]
-    chip: Option<u16>,
-
     /// Disable TUI and use simple text output
     #[arg(long)]
     no_tui: bool,
-
-    /// HVSC mirror base URL
-    #[arg(long, default_value = collection::DEFAULT_HVSC_URL)]
-    hvsc_url: String,
 
     /// Maximum song playtime in seconds before advancing
     #[arg(long, default_value = "180")]
     playtime: u64,
 
-    /// Audio resampling method: fast, interpolate, resample, resample-fast, two-pass
-    #[arg(long, default_value = "two-pass", value_parser = parse_sampling_method)]
-    sampling: SamplingMethod,
-
-    /// Use EKV transistor model filter for more accurate 6581 emulation
-    #[arg(long)]
-    ekv: bool,
-}
-
-impl Args {
-    fn engine_settings(&self, sample_rate: u32) -> Settings {
-        let chip = self.chip.map(|n| match n {
-            8580 => ChipModel::Mos8580,
-            _ => ChipModel::Mos6581,
-        });
-        Settings {
-            sample_rate,
-            sid: SidSettings {
-                chip,
-                sampling: self.sampling,
-                ekv_filter: self.ekv,
-            },
-        }
-    }
-}
-
-/// Parse sampling method from CLI string.
-fn parse_sampling_method(s: &str) -> Result<SamplingMethod, String> {
-    match s.to_lowercase().as_str() {
-        "fast" => Ok(SamplingMethod::Fast),
-        "interpolate" => Ok(SamplingMethod::Interpolate),
-        "resample" => Ok(SamplingMethod::Resample),
-        "resample-fast" => Ok(SamplingMethod::ResampleFast),
-        "two-pass" | "twopass" => Ok(SamplingMethod::ResampleTwoPass),
-        _ => Err(format!(
-            "unknown sampling method '{s}', expected: fast, interpolate, resample, resample-fast, two-pass"
-        )),
-    }
+    #[command(flatten)]
+    platforms: platform::Options,
 }
 
 fn default_playlist_path() -> PathBuf {
@@ -101,18 +60,32 @@ fn default_playlist_path() -> PathBuf {
         .join("playlist.m3u")
 }
 
+fn cache_folder() -> Option<PathBuf> {
+    Some(dirs::cache_dir()?.join("crabsid"))
+}
+
+/// The user's own files, wherever there is a home folder.
+fn local_files(formats: &Arc<Formats>) -> Option<Box<dyn Collection>> {
+    let files = LocalFiles::new(dirs::home_dir()?, Arc::clone(formats));
+    Some(Box::new(files))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
+    let kit = args.platforms.install(cache_folder().as_deref());
 
     let playlist_path = args.playlist.clone().unwrap_or_else(default_playlist_path);
-    let mut playlist = Playlist::load_or_create(&playlist_path)?;
+    let mut playlist = Playlist::load_or_create(&playlist_path, &kit.starter_tunes)?;
     let mut playlist_modified = false;
     for file in &args.files {
         let absolute = file.canonicalize().unwrap_or_else(|_| file.clone());
         playlist_modified |= playlist.add(&absolute.to_string_lossy(), None);
     }
 
-    let browser = Browser::new(collection::all(&args.hvsc_url));
+    let formats = Arc::new(kit.formats);
+    let mut collections = kit.collections;
+    collections.extend(local_files(&formats));
+    let browser = Browser::new(collections);
 
     // The CLI wins over the playlist; with neither, the player stays idle and
     // the TUI starts in the browser so the user can pick a tune.
@@ -127,9 +100,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Probe the audio device first so engines render at the device rate.
     let audio = AudioOutput::probe()?;
 
-    let settings = args.engine_settings(audio.sample_rate);
+    let sample_rate = audio.sample_rate;
     let mut player = Player::new(Box::new(move |module, subsong| {
-        engine::open(module, subsong, &settings)
+        formats.open(module, subsong, sample_rate)
     }));
     if let Some(module) = first {
         let started = match args.song {

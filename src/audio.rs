@@ -121,7 +121,7 @@ mod tests {
         stereo_device_gets_both_sides: [1.0, 0.5] => [1.0, 0.5],
         surround_device_repeats_the_sides: [1.0, 0.5] => [1.0, 0.5, 1.0, 0.5, 1.0, 0.5],
         odd_channel_count_is_filled: [1.0, 0.5] => [1.0, 0.5, 1.0],
-        // Invariant: SID tunes sound as before on a mono device.
+        // Invariant: mono tunes sound as before on a mono device.
         equal_sides_survive_mono_exactly: [0.1, 0.1] => [0.1],
     }
 }

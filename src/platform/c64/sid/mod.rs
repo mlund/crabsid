@@ -4,10 +4,12 @@
 //! Commodore 64 tunes: a 6502 and one to three SID chips.
 
 mod cia;
+mod format;
 mod memory;
 mod sid_file;
 
-use super::{Engine, EngineError, Frame, Module, Progress, Trace, TuneInfo, Voice, Voices};
+use crate::engine::{Engine, EngineError, Frame, Progress, Trace, TuneInfo, Voice, Voices};
+pub use format::{Sid, is_sound};
 use memory::C64Memory;
 use mos6502::cpu::CPU;
 use mos6502::instruction::Nmos6502;
@@ -46,17 +48,6 @@ const IRQ_ENTRY_CYCLES: u64 = 7;
 const VOICES_PER_CHIP: usize = 3;
 /// Envelope counters are 8 bits wide.
 const ENVELOPE_MAX: f32 = 255.0;
-
-/// The user's preferences for SID tunes; they apply to every tune played.
-#[derive(Debug, Clone, Copy)]
-pub struct SidSettings {
-    /// Chip to use instead of the one the file asks for.
-    pub chip: Option<ChipModel>,
-    /// Sound quality against CPU use.
-    pub sampling: SamplingMethod,
-    /// Use the EKV transistor-model filter. Only affects the 6581.
-    pub ekv_filter: bool,
-}
 
 /// How the play routine gets driven for the current tune.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,7 +162,7 @@ type SidResult<T> = Result<T, SidError>;
 impl SidEngine {
     /// Builds a machine for the tune, with timing from the PAL/NTSC flag in the
     /// header, and starts `song` (1-indexed) on it.
-    fn new(file: SidFile, song: u16, sample_rate: u32, settings: SidSettings) -> SidResult<Self> {
+    fn new(file: SidFile, song: u16, sample_rate: u32, settings: Sid) -> SidResult<Self> {
         let (clock_hz, cycles_per_frame) = timing_from_file(&file);
         let chip_models = file.preferred_chip_models(settings.chip);
         let memory = build_memory(
@@ -502,35 +493,6 @@ impl Engine for SidEngine {
     }
 }
 
-/// Whether `bytes` are a PSID or RSID file.
-pub fn recognises(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"PSID") || bytes.starts_with(b"RSID")
-}
-
-/// Whether `bytes` parse, with something after the header.
-pub fn is_sound(bytes: &[u8]) -> bool {
-    SidFile::parse(bytes).is_ok_and(|file| !file.data.is_empty())
-}
-
-/// Starts a SID file at `subsong`, or at the one its header suggests.
-pub fn open(
-    module: &Module,
-    subsong: Option<u16>,
-    sample_rate: u32,
-    settings: SidSettings,
-) -> Result<Box<dyn Engine>, EngineError> {
-    let sid_file =
-        SidFile::parse(&module.bytes).map_err(|why| EngineError::Failed(Box::new(why)))?;
-    let subsongs = subsong_count(&sid_file);
-    // Headers can be wrong, so only a subsong the user chose is an error.
-    let subsong = subsong.unwrap_or_else(|| sid_file.start_song.clamp(1, subsongs));
-    if !(1..=subsongs).contains(&subsong) {
-        return Err(EngineError::NoSuchSubsong { subsong, subsongs });
-    }
-    let engine = SidEngine::new(sid_file, subsong, sample_rate, settings)?;
-    Ok(Box::new(engine))
-}
-
 /// Some headers claim to have no songs.
 fn subsong_count(sid_file: &SidFile) -> u16 {
     sid_file.songs.max(1)
@@ -675,13 +637,8 @@ fn check_supported_hardware(cpu: &CPU<C64Memory, Nmos6502>) -> SidResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use super::format::FAST;
     use super::*;
-
-    const FAST: SidSettings = SidSettings {
-        chip: None,
-        sampling: SamplingMethod::Fast,
-        ekv_filter: false,
-    };
 
     macro_rules! fill_history {
         ($player:expr, $voice:expr, $offset:expr) => {

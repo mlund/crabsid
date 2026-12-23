@@ -136,7 +136,7 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     let scheme = app.scheme();
 
     let block = Block::default()
-        .title(" SID Player ")
+        .title(" Player ")
         .title_style(Style::default().fg(scheme.title).bold())
         .borders(Borders::ALL)
         .border_style(Style::default().fg(scheme.border_dim));
@@ -365,8 +365,8 @@ fn draw_voice_scopes_vertical(frame: &mut Frame, area: Rect, app: &App, scheme: 
     }
 }
 
-/// Scopes per row in the grid: threes where they fill every row, as with SID
-/// chips, and otherwise two rows until the scopes would get too narrow.
+/// Scopes per row in the grid: threes where they fill every row, as with
+/// chips of three voices, and otherwise two rows until the scopes would get too narrow.
 fn scopes_per_row(voice_count: usize) -> usize {
     const NARROWEST: usize = 4;
     if voice_count.is_multiple_of(3) {
@@ -626,7 +626,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("SPC", "Play/pause", "↑↓", "Navigate"),
         row!("1-9", "Subsong", "Enter", "Open/play"),
         row!("+/-", "Next/prev", "←/BS", "Parent dir"),
-        row!("s", "Chip model", "/", "Search"),
+        row!("s", "Hardware", "/", "Search"),
         row!("c", "Colors", "Tab", "Switch panel"),
         row!("a", "Add to list", "BS", "Remove item"),
         row!("r", "Refresh", "", ""),
@@ -667,8 +667,8 @@ mod tests {
     }
 
     scope_grid_tests! {
-        two_sid_chips_get_a_row_each: 6 => 3,
-        three_sid_chips_get_a_row_each: 9 => 3,
+        two_chips_get_a_row_each: 6 => 3,
+        three_chips_get_a_row_each: 9 => 3,
         four_voices_make_a_square: 4 => 2,
         five_voices_make_two_rows: 5 => 3,
         seven_voices_make_two_rows: 7 => 4,

@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Mikael Lund
+
+//! The seam between playback engines and the rest of the program. Callers see
+//! only [`Engine`], so a new music format never reaches the UI or audio code.
+
+use std::error::Error;
+use std::path::Path;
+use std::{fmt, fs, io};
+
+/// One stereo sample, left then right, each within ±1.0.
+pub type Frame = [f32; 2];
+
+/// What plays before a frame has been rendered, and whenever nothing does.
+pub const SILENCE: Frame = [0.0; 2];
+
+/// A started tune.
+///
+/// Implementations only make sound. Pausing, reporting errors and staying
+/// silent afterwards belong to [`Player`](crate::player::Player), so that every
+/// engine behaves alike.
+pub trait Engine: Send {
+    /// Fills `out` at the device's sample rate; an engine with a rate of its
+    /// own resamples. Frames after the end of the tune must be silent.
+    fn render(&mut self, out: &mut [Frame]) -> Result<Progress, EngineError>;
+
+    /// Restarts at `subsong`, which the caller has checked against [`TuneInfo`].
+    /// May be slow; the audio thread is not kept waiting. After an error the tune
+    /// is silent and may be asked to try again, so every other method must still
+    /// be safe to call.
+    fn select_subsong(&mut self, subsong: u16) -> Result<(), EngineError>;
+
+    /// Steps to the next variant of the emulated hardware, if there are any.
+    /// Must be quick: it happens between two audio buffers, so the music plays on.
+    fn cycle_hardware(&mut self) {}
+
+    /// Describes the tune as it is playing now.
+    fn info(&self) -> TuneInfo;
+
+    /// What each voice is doing, for meters and scopes.
+    fn voices(&self) -> Voices;
+}
+
+/// Whether a tune has more to play.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Progress {
+    /// There is more to come.
+    Playing,
+    /// The tune reached its end.
+    #[allow(dead_code, reason = "not every format knows where a tune ends")]
+    Ended,
+}
+
+/// What a tune says about itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TuneInfo {
+    pub title: String,
+    pub author: String,
+    pub released: String,
+    /// Always within `1..=subsongs`, whatever the format counts from.
+    pub subsong: u16,
+    pub subsongs: u16,
+    /// The emulated hardware, as shown to the user; empty if not worth showing.
+    pub hardware: String,
+    /// Identifies the file in song-length databases.
+    pub md5: Option<String>,
+}
+
+impl Default for TuneInfo {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            author: String::new(),
+            released: String::new(),
+            subsong: 1,
+            subsongs: 1,
+            hardware: String::new(),
+            md5: None,
+        }
+    }
+}
+
+/// All voices at one moment.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Voices {
+    pub voices: Vec<Voice>,
+    pub trace: Trace,
+}
+
+impl Voices {
+    /// The same voices, making no sound.
+    pub fn silenced(mut self) -> Self {
+        for voice in &mut self.voices {
+            voice.level = 0.0;
+            voice.scope.fill(0.0);
+        }
+        self
+    }
+}
+
+/// One voice's meter and scope.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Voice {
+    /// Loudness in `0.0..=1.0`.
+    pub level: f32,
+    /// Recent history, oldest first, in the range of its [`Trace`].
+    pub scope: Vec<f32>,
+}
+
+/// What the scopes show.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Trace {
+    /// Loudness over time, `0.0..=1.0`.
+    #[default]
+    Envelope,
+    /// The sound itself, `-1.0..=1.0`.
+    #[allow(dead_code, reason = "the choice is up to each format")]
+    Waveform,
+}
+
+/// A music file, not yet recognised.
+#[derive(Debug, Clone)]
+pub struct Module {
+    /// Path or URL it came from: some formats load companion files next to it.
+    pub source: String,
+    pub bytes: Vec<u8>,
+}
+
+impl Module {
+    /// Reads a file from disk.
+    pub fn read(path: impl AsRef<Path>) -> io::Result<Self> {
+        let path = path.as_ref();
+        Ok(Self {
+            source: path.to_string_lossy().into_owned(),
+            bytes: fs::read(path)?,
+        })
+    }
+}
+
+/// Why a tune cannot be played.
+#[derive(Debug)]
+pub enum EngineError {
+    /// No engine recognises the file.
+    UnknownFormat,
+    /// The tune has no such subsong.
+    NoSuchSubsong { subsong: u16, subsongs: u16 },
+    /// The engine gave up, for reasons of its own.
+    Failed(Box<dyn Error + Send + Sync>),
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownFormat => write!(f, "not a supported music file"),
+            Self::NoSuchSubsong { subsong, subsongs } => {
+                write!(f, "no subsong {subsong}; the tune has {subsongs}")
+            }
+            Self::Failed(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl Error for EngineError {}
+
+/// Enough of a file for [`Format::recognises`] to tell.
+pub const HEAD_BYTES: usize = 4096;
+
+/// A family of music files, and how to start one. Holds the user's preferences
+/// for them, so that nobody else has to know what there is to prefer.
+pub trait Format: Send + Sync {
+    /// Whether to list a file as music, from its name and first [`HEAD_BYTES`].
+    /// Must be quick: it is asked about every file in a folder.
+    fn recognises(&self, name: &str, head: &[u8]) -> bool;
+
+    /// Starts `module` at `subsong`, or at its own default. May be slow.
+    ///
+    /// # Errors
+    ///
+    /// [`EngineError::UnknownFormat`] means "not mine", and the next format is
+    /// asked. Anything else is final, so a damaged file must not claim it.
+    fn open(
+        &self,
+        module: &Module,
+        subsong: Option<u16>,
+        sample_rate: u32,
+    ) -> Result<Box<dyn Engine>, EngineError>;
+}
+
+/// The formats this build plays; the first to accept a file wins.
+#[derive(Default)]
+pub struct Formats(Vec<Box<dyn Format>>);
+
+impl Formats {
+    /// Adds a format, to be asked after those already here.
+    pub fn add(&mut self, format: impl Format + 'static) {
+        self.0.push(Box::new(format));
+    }
+
+    /// Whether any format would list the file.
+    pub fn recognises(&self, name: &str, head: &[u8]) -> bool {
+        self.0.iter().any(|format| format.recognises(name, head))
+    }
+
+    /// Starts `module` with the first format that does not pass it on.
+    pub fn open(
+        &self,
+        module: &Module,
+        subsong: Option<u16>,
+        sample_rate: u32,
+    ) -> Result<Box<dyn Engine>, EngineError> {
+        self.0
+            .iter()
+            .map(|format| format.open(module, subsong, sample_rate))
+            .find(|result| !matches!(result, Err(EngineError::UnknownFormat)))
+            .unwrap_or(Err(EngineError::UnknownFormat))
+    }
+}
+
+#[cfg(test)]
+pub mod testing {
+    use super::*;
+
+    pub const SAMPLE_RATE: u32 = 44_100;
+
+    /// Accepts files whose content starts with its tag, and lists those whose
+    /// name does, too. Damaged ones contain "broken".
+    pub struct FakeFormat(pub &'static str);
+
+    impl Format for FakeFormat {
+        fn recognises(&self, name: &str, head: &[u8]) -> bool {
+            name.starts_with(self.0) || head.starts_with(self.0.as_bytes())
+        }
+
+        fn open(
+            &self,
+            module: &Module,
+            _: Option<u16>,
+            _: u32,
+        ) -> Result<Box<dyn Engine>, EngineError> {
+            if !module.bytes.starts_with(self.0.as_bytes()) {
+                return Err(EngineError::UnknownFormat);
+            }
+            if module.bytes.ends_with(b"broken") {
+                return Err(EngineError::Failed(self.0.into()));
+            }
+            Ok(Box::new(FakeEngine(self.0)))
+        }
+    }
+
+    /// Silent, and titled after its format.
+    struct FakeEngine(&'static str);
+
+    impl Engine for FakeEngine {
+        fn render(&mut self, out: &mut [Frame]) -> Result<Progress, EngineError> {
+            out.fill(SILENCE);
+            Ok(Progress::Playing)
+        }
+
+        fn select_subsong(&mut self, _: u16) -> Result<(), EngineError> {
+            Ok(())
+        }
+
+        fn info(&self) -> TuneInfo {
+            TuneInfo {
+                title: self.0.to_string(),
+                ..TuneInfo::default()
+            }
+        }
+
+        fn voices(&self) -> Voices {
+            Voices::default()
+        }
+    }
+
+    pub fn module(bytes: &[u8]) -> Module {
+        Module {
+            source: String::new(),
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    /// Renders `frames` in buffers of `size`, which start out as noise, so that
+    /// any frame left alone is noticed.
+    pub fn render(engine: &mut dyn Engine, frames: usize, size: usize) -> Vec<Frame> {
+        let mut out = vec![[f32::NAN; 2]; frames];
+        for buffer in out.chunks_mut(size) {
+            engine.render(buffer).expect("renders");
+        }
+        out
+    }
+
+    /// What every engine must do, whatever it plays. `$open` starts a tune that
+    /// sounds within a second, at an optional subsong.
+    macro_rules! engine_contract_tests {
+        ($($name:ident: $open:expr,)*) => {
+            $(mod $name {
+                use super::*;
+                use $crate::engine::testing::{SAMPLE_RATE, render};
+                use $crate::engine::{EngineError, SILENCE, Trace};
+
+                const SECOND: usize = SAMPLE_RATE as usize;
+
+                // Invariant: the whole buffer is filled, within range.
+                #[test]
+                fn every_frame_is_filled() {
+                    let out = render(&mut *$open(None).expect("opens"), SECOND, SECOND);
+                    assert!(out.iter().flatten().all(|side| (-1.0..=1.0).contains(side)));
+                    assert!(out.iter().any(|frame| *frame != SILENCE), "no sound");
+                }
+
+                // Invariant: the sound card's buffer size cannot be heard.
+                #[test]
+                fn buffer_size_makes_no_difference() {
+                    let whole = render(&mut *$open(None).expect("opens"), SECOND, SECOND);
+                    let mut engine = $open(None).expect("opens");
+                    let mut parts = vec![];
+                    for size in [1, 441, 1024].into_iter().cycle() {
+                        let left = whole.len() - parts.len();
+                        if left == 0 {
+                            break;
+                        }
+                        let frames = left.min(size);
+                        parts.extend(render(&mut *engine, frames, frames));
+                    }
+                    assert!(parts == whole);
+                }
+
+                // Invariant: the subsong is always within 1..=subsongs.
+                #[test]
+                fn subsongs_count_from_one() {
+                    let info = $open(None).expect("opens").info();
+                    assert!((1..=info.subsongs).contains(&info.subsong));
+                    for subsong in [1, info.subsongs] {
+                        let mut engine = $open(Some(subsong)).expect("opens");
+                        assert_eq!(engine.info().subsong, subsong);
+                        engine.select_subsong(1).expect("restarts");
+                        assert_eq!(engine.info().subsong, 1);
+                    }
+                    let beyond = info.subsongs.checked_add(1).unwrap_or(0);
+                    for subsong in [0, beyond] {
+                        let refusal = $open(Some(subsong)).err();
+                        assert!(matches!(refusal, Some(EngineError::NoSuchSubsong { .. })));
+                    }
+                }
+
+                #[test]
+                fn voices_stay_within_their_range() {
+                    let mut engine = $open(None).expect("opens");
+                    render(&mut *engine, SECOND, SECOND);
+                    let shown = engine.voices();
+                    let range = match shown.trace {
+                        Trace::Envelope => 0.0..=1.0,
+                        Trace::Waveform => -1.0..=1.0,
+                    };
+                    assert!(!shown.voices.is_empty());
+                    for voice in &shown.voices {
+                        assert!((0.0..=1.0).contains(&voice.level));
+                        assert!(voice.scope.iter().all(|value| range.contains(value)));
+                    }
+                }
+            })*
+        };
+    }
+    pub(crate) use engine_contract_tests;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{FakeFormat, SAMPLE_RATE, module};
+    use super::*;
+
+    fn formats() -> Formats {
+        let mut formats = Formats::default();
+        formats.add(FakeFormat("AB"));
+        formats.add(FakeFormat("A"));
+        formats
+    }
+
+    macro_rules! choice_tests {
+        ($($name:ident: $bytes:expr => $expected:pat,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    let result = formats().open(&module($bytes), None, SAMPLE_RATE);
+                    let title = result.map(|engine| engine.info().title);
+                    assert!(matches!(title.as_deref(), $expected), "{title:?}");
+                }
+            )*
+        };
+    }
+
+    choice_tests! {
+        first_match_wins: b"ABC" => Ok("AB"),
+        unknown_files_are_passed_on: b"AC" => Ok("A"),
+        nobody_knows_the_file: b"C" => Err(EngineError::UnknownFormat),
+    }
+
+    // Invariant: a damaged file never reaches a format further down.
+    #[test]
+    fn other_errors_are_final() {
+        let result = formats().open(&module(b"AB broken"), None, SAMPLE_RATE);
+        let why = result.err().expect("is refused");
+        assert_eq!(why.to_string(), "AB");
+    }
+
+    #[test]
+    fn any_format_may_list_a_file_by_name_or_content() {
+        let formats = formats();
+        for (name, head) in [("AB.x", "?"), ("A.x", "?"), ("x", "AB"), ("x", "A")] {
+            assert!(formats.recognises(name, head.as_bytes()), "{name} {head}");
+        }
+        assert!(!formats.recognises("x.A", b"?"));
+        assert!(!Formats::default().recognises("A", b"A"));
+    }
+}
