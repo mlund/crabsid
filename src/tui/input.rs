@@ -37,7 +37,7 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyCode::Char('q') if app.request_quit() => return Some(Ok(())),
         KeyCode::Esc => app.close_popup(),
         KeyCode::Char(' ') => app.toggle_pause(),
-        KeyCode::Char('s') => app.switch_chip(),
+        KeyCode::Char('s') => app.cycle_hardware(),
         KeyCode::Char('c') => app.open_color_picker(),
         KeyCode::Char('h' | '?') => app.show_help(),
         KeyCode::Char('r') => app.refresh_hvsc_cache(),

@@ -6,22 +6,19 @@
 #![deny(missing_docs)]
 
 mod audio;
-mod cia;
 mod config;
+mod engine;
 mod hvsc;
-mod memory;
 mod player;
 mod playlist;
-mod sid_file;
 mod tui;
 
 use audio::AudioOutput;
 use clap::Parser;
 use config::Config;
-use player::{SamplingMethod, create_shared_player};
+use engine::{ChipModel, Module, SamplingMethod, Settings, SidSettings, TuneInfo};
+use player::Player;
 use playlist::Playlist;
-use residfp::ChipModel;
-use sid_file::SidFile;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -64,6 +61,23 @@ struct Args {
     ekv: bool,
 }
 
+impl Args {
+    fn engine_settings(&self, sample_rate: u32) -> Settings {
+        let chip = self.chip.map(|n| match n {
+            8580 => ChipModel::Mos8580,
+            _ => ChipModel::Mos6581,
+        });
+        Settings {
+            sample_rate,
+            sid: SidSettings {
+                chip,
+                sampling: self.sampling,
+                ekv_filter: self.ekv,
+            },
+        }
+    }
+}
+
 /// Parse sampling method from CLI string.
 fn parse_sampling_method(s: &str) -> Result<SamplingMethod, String> {
     match s.to_lowercase().as_str() {
@@ -96,59 +110,42 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         playlist_modified |= playlist.add(&absolute.to_string_lossy(), None);
     }
 
-    // With no CLI files and an empty playlist we still need a SID to construct the player;
-    // the TUI starts with HVSC browser focused so the user can pick one immediately.
-    let (sid_file, initial_song) = if !args.files.is_empty() {
-        let sid = SidFile::load(&args.files[0])?;
-        let song = args.song.unwrap_or(sid.start_song);
-        (sid, song)
-    } else if !playlist.is_empty() {
-        let entry = &playlist.entries[0];
-        let sid = entry.load()?;
-        let song = args.song.or(entry.subsong).unwrap_or(sid.start_song);
-        (sid, song)
+    // The CLI wins over the playlist; with neither, the player stays idle and
+    // the TUI starts in the HVSC browser so the user can pick a tune.
+    let (first, stored_subsong) = if let Some(file) = args.files.first() {
+        (Some(Module::read(file)?), None)
+    } else if let Some(entry) = playlist.entries.first() {
+        (Some(entry.load()?), entry.subsong)
     } else {
-        (SidFile::silent(), 1)
+        (None, None)
     };
 
-    let chip_override = args.chip.map(|n| match n {
-        8580 => ChipModel::Mos8580,
-        _ => ChipModel::Mos6581,
-    });
-
-    // Probe the audio device first so the player's resampler runs at the device rate.
+    // Probe the audio device first so engines render at the device rate.
     let audio = AudioOutput::probe()?;
 
-    let player = create_shared_player(
-        &sid_file,
-        initial_song,
-        audio.sample_rate,
-        chip_override,
-        args.sampling,
-    )
-    .map_err(|e| format!("{e}"))?;
-
-    if args.ekv && let Ok(mut p) = player.lock() {
-        p.set_ekv_filter(true);
+    let settings = args.engine_settings(audio.sample_rate);
+    let mut player = Player::new(Box::new(move |module, subsong| {
+        engine::open(module, subsong, &settings)
+    }));
+    if let Some(module) = first {
+        let started = match args.song {
+            Some(_) => player.play(&module, args.song),
+            None => player.play_from_playlist(&module, stored_subsong),
+        };
+        // A string, as `main` prints other errors in their debug form.
+        started.map_err(|why| why.to_string())?;
     }
 
-    // Audio callback runs on cpal's internal audio thread.
-    let player_audio = player.clone();
-    let _stream = audio.start(move |data| {
-        if let Ok(mut p) = player_audio.lock() {
-            p.fill_buffer(data);
-        }
-    })?;
+    // The callback runs on cpal's internal audio thread.
+    let _stream = audio.start(player.audio_source())?;
 
     if args.no_tui {
-        run_simple(&sid_file, initial_song)?;
+        run_simple(player.info());
     } else {
         let mut user_config = Config::load();
         let focus_hvsc = args.files.is_empty() && playlist.is_empty();
         let tui_config = tui::TuiConfig {
             player,
-            sid_file: &sid_file,
-            song: initial_song,
             playlist,
             playlist_path,
             focus_hvsc,
@@ -165,12 +162,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-fn run_simple(sid_file: &SidFile, song: u16) -> Result<(), Box<dyn std::error::Error>> {
-    println!("Title:    {}", sid_file.name);
-    println!("Author:   {}", sid_file.author);
-    println!("Released: {}", sid_file.released);
-    println!("Songs:    {}", sid_file.songs);
-    println!("Playing song {} of {}", song, sid_file.songs);
+fn run_simple(tune: &TuneInfo) -> ! {
+    println!("Title:    {}", tune.title);
+    println!("Author:   {}", tune.author);
+    println!("Released: {}", tune.released);
+    println!("Songs:    {}", tune.subsongs);
+    println!("Playing song {} of {}", tune.subsong, tune.subsongs);
     println!("Press Ctrl+C to stop");
 
     loop {

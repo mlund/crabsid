@@ -14,11 +14,11 @@ use ratatui::{
         canvas::{Canvas, Line as CanvasLine},
     },
 };
-use residfp::ChipModel;
 use std::fmt::Write as _;
 
 use super::app::{App, BrowserFocus, Popup};
 use super::theme::{ColorScheme, SCHEMES, c64};
+use crate::engine::Trace;
 use crate::playlist::extract_filename;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
@@ -267,13 +267,13 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     let [info_area, logo_area] =
         Layout::horizontal([Constraint::Min(40), Constraint::Length(32)]).areas(inner);
 
-    frame.render_widget(Paragraph::new(sid_info_lines(app)), info_area);
+    frame.render_widget(Paragraph::new(tune_info_lines(app)), info_area);
     frame.render_widget(Paragraph::new(logo_lines()), logo_area);
 }
 
-fn sid_info_lines(app: &App) -> Vec<Line<'static>> {
+fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
     let scheme = app.scheme();
-    let sid = app.display_sid();
+    let tune = app.player.info();
     let label = Style::default().fg(scheme.text_secondary);
 
     let remaining = app.song_timeout.saturating_sub(app.song_elapsed_total());
@@ -290,54 +290,41 @@ fn sid_info_lines(app: &App) -> Vec<Line<'static>> {
         )
     };
 
-    let chip_str = format_chip_models(&app.chip_models);
+    let hardware = match tune.hardware.as_str() {
+        "" => String::new(),
+        name => format!("[{name}]"),
+    };
 
     vec![
         Line::from(vec![
             Span::styled("Title:    ", label),
             Span::styled(
-                sid.name.clone(),
+                tune.title.clone(),
                 Style::default().fg(scheme.text_primary).bold(),
             ),
         ]),
         Line::from(vec![
             Span::styled("Author:   ", label),
-            Span::styled(sid.author.clone(), Style::default().fg(scheme.accent)),
+            Span::styled(tune.author.clone(), Style::default().fg(scheme.accent)),
         ]),
         Line::from(vec![
             Span::styled("Released: ", label),
             Span::styled(
-                sid.released.clone(),
+                tune.released.clone(),
                 Style::default().fg(scheme.text_secondary),
             ),
         ]),
         Line::from(vec![
             Span::styled("Song:     ", label),
             Span::styled(
-                format!("{} / {}", app.current_song, app.total_songs),
+                format!("{} / {}", tune.subsong, tune.subsongs),
                 Style::default().fg(scheme.accent),
             ),
             Span::styled("  ", Style::default()),
-            Span::styled(chip_str, Style::default().fg(scheme.text_secondary)),
+            Span::styled(hardware, Style::default().fg(scheme.text_secondary)),
             status,
         ]),
     ]
-}
-
-/// Formats chip models for display: "[6581]", "[2x SID: 6581+8580]", etc.
-fn format_chip_models(models: &[ChipModel]) -> String {
-    let names: Vec<&str> = models.iter().copied().map(chip_model_name).collect();
-    match names.as_slice() {
-        [single] => format!("[{single}]"),
-        _ => format!("[{}x SID: {}]", names.len(), names.join("+")),
-    }
-}
-
-const fn chip_model_name(model: ChipModel) -> &'static str {
-    match model {
-        ChipModel::Mos6581 => "6581",
-        ChipModel::Mos8580 => "8580",
-    }
 }
 
 /// Returns the CrabSid logo with fixed C64 rainbow colors.
@@ -403,6 +390,17 @@ fn build_logo_lines() -> Vec<Line<'static>> {
     ]
 }
 
+/// Width and gap that fit `voice_count` meters in the ~38 columns there are.
+const fn bar_layout(voice_count: usize) -> (u16, u16) {
+    match voice_count {
+        0..=3 => (8, 3),   // 3*8 + 2*3 = 30
+        4..=6 => (4, 2),   // 6*4 + 5*2 = 34
+        7..=9 => (3, 1),   // 9*3 + 8*1 = 35
+        10..=13 => (2, 1), // 13*2 + 12*1 = 38
+        _ => (1, 1),       // 19*1 + 18*1 = 37
+    }
+}
+
 fn draw_vu_meters(frame: &mut Frame, area: Rect, app: &App) {
     let scheme = app.scheme();
     let voice_count = app.vu_meter.voice_count();
@@ -428,12 +426,7 @@ fn draw_vu_meters(frame: &mut Frame, area: Rect, app: &App) {
         })
         .collect();
 
-    // Adjust bar width based on voice count to fit in ~38 char inner width
-    let (bar_width, bar_gap) = match voice_count {
-        1..=3 => (8, 3), // 3*8 + 2*3 = 30
-        4..=6 => (4, 2), // 6*4 + 5*2 = 34
-        _ => (3, 1),     // 9*3 + 8*1 = 35
-    };
+    let (bar_width, bar_gap) = bar_layout(voice_count);
 
     let chart = BarChart::default()
         .data(BarGroup::default().bars(&bars))
@@ -469,7 +462,7 @@ fn draw_voice_scopes(frame: &mut Frame, area: Rect, app: &App) {
     }
 }
 
-/// Single SID: vertical stack of 3 scopes
+/// Up to three voices: one scope above the other
 fn draw_voice_scopes_vertical(frame: &mut Frame, area: Rect, app: &App, scheme: &ColorScheme) {
     let voice_count = app.voice_scopes.voice_count();
     let row_constraints: Vec<Constraint> = (0..voice_count)
@@ -484,15 +477,26 @@ fn draw_voice_scopes_vertical(frame: &mut Frame, area: Rect, app: &App, scheme: 
             frame,
             row_areas[i],
             samples,
+            y_bounds(app.voice_scopes.trace),
             &label,
             scheme.voices[color_idx],
-            scheme.border_dim,
-            scheme.background,
+            scheme,
         );
     }
 }
 
-/// Multi-SID: grid layout with one row per SID (3 voices per row)
+/// Scopes per row in the grid: threes where they fill every row, as with SID
+/// chips, and otherwise two rows until the scopes would get too narrow.
+fn scopes_per_row(voice_count: usize) -> usize {
+    const NARROWEST: usize = 4;
+    if voice_count.is_multiple_of(3) {
+        3
+    } else {
+        voice_count.div_ceil(2).min(NARROWEST)
+    }
+}
+
+/// Grid layout for more voices than fit in one column.
 fn draw_voice_scopes_grid(
     frame: &mut Frame,
     area: Rect,
@@ -500,16 +504,17 @@ fn draw_voice_scopes_grid(
     scheme: &ColorScheme,
     voice_count: usize,
 ) {
-    let sid_count = voice_count.div_ceil(3);
-    let row_constraints: Vec<Constraint> = (0..sid_count)
-        .map(|_| Constraint::Ratio(1, sid_count as u32))
+    let per_row = scopes_per_row(voice_count);
+    let row_count = voice_count.div_ceil(per_row);
+    let row_constraints: Vec<Constraint> = (0..row_count)
+        .map(|_| Constraint::Ratio(1, row_count as u32))
         .collect();
     let row_areas = Layout::vertical(row_constraints).split(area);
 
     for (i, samples) in app.voice_scopes.samples.iter().enumerate() {
-        let row = i / 3;
-        let col = i % 3;
-        let voices_in_row = (voice_count - row * 3).min(3);
+        let row = i / per_row;
+        let col = i % per_row;
+        let voices_in_row = (voice_count - row * per_row).min(per_row);
 
         let col_constraints: Vec<Constraint> = (0..voices_in_row)
             .map(|_| Constraint::Ratio(1, voices_in_row as u32))
@@ -523,12 +528,20 @@ fn draw_voice_scopes_grid(
                 frame,
                 col_areas[col],
                 samples,
+                y_bounds(app.voice_scopes.trace),
                 &label,
                 scheme.voices[color_idx],
-                scheme.border_dim,
-                scheme.background,
+                scheme,
             );
         }
+    }
+}
+
+/// The range a scope must show for its samples to fit.
+const fn y_bounds(trace: Trace) -> [f64; 2] {
+    match trace {
+        Trace::Envelope => [0.0, 1.0],
+        Trace::Waveform => [-1.0, 1.0],
     }
 }
 
@@ -536,16 +549,16 @@ fn draw_single_scope(
     frame: &mut Frame,
     area: Rect,
     samples: &[f32],
+    y_bounds: [f64; 2],
     title: &str,
     color: Color,
-    border: Color,
-    background: Color,
+    scheme: &ColorScheme,
 ) {
     let block = Block::default()
         .title(format!(" {title} "))
         .title_style(Style::default().fg(color))
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(border));
+        .border_style(Style::default().fg(scheme.border_dim));
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -560,9 +573,9 @@ fn draw_single_scope(
 
     let canvas = Canvas::default()
         .marker(Marker::Braille)
-        .background_color(background)
+        .background_color(scheme.background)
         .x_bounds([0.0, width])
-        .y_bounds([0.0, 1.0])
+        .y_bounds(y_bounds)
         .paint(|ctx| {
             for i in 0..samples.len().saturating_sub(1) {
                 #[allow(clippy::cast_precision_loss)]
@@ -734,7 +747,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("SPC", "Play/pause", "↑↓", "Navigate"),
         row!("1-9", "Subsong", "Enter", "Open/play"),
         row!("+/-", "Next/prev", "←/BS", "Parent dir"),
-        row!("s", "6581/8580", "/", "Search STIL"),
+        row!("s", "Chip model", "/", "Search STIL"),
         row!("c", "Colors", "Tab", "Switch panel"),
         row!("a", "Add to list", "BS", "Remove item"),
         row!("r", "Refresh HVSC", "", ""),
@@ -757,4 +770,39 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
         .flex(Flex::Center)
         .areas(vertical);
     centered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    macro_rules! scope_grid_tests {
+        ($($name:ident: $voices:expr => $per_row:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    assert_eq!(scopes_per_row($voices), $per_row);
+                }
+            )*
+        };
+    }
+
+    scope_grid_tests! {
+        two_sid_chips_get_a_row_each: 6 => 3,
+        three_sid_chips_get_a_row_each: 9 => 3,
+        four_voices_make_a_square: 4 => 2,
+        five_voices_make_two_rows: 5 => 3,
+        seven_voices_make_two_rows: 7 => 4,
+        eight_voices_make_two_rows: 8 => 4,
+    }
+
+    #[test]
+    fn meters_fit_their_panel() {
+        const PANEL: usize = 38;
+        for voices in 1..=19 {
+            let (width, gap) = bar_layout(voices);
+            let total = voices * usize::from(width) + (voices - 1) * usize::from(gap);
+            assert!(total <= PANEL, "{voices} voices need {total} columns");
+        }
+    }
 }

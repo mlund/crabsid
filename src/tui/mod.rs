@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! Terminal user interface for the SID player.
+//! Terminal user interface for the player.
 
 mod app;
 mod draw;
@@ -22,17 +22,14 @@ use std::io::{self, stdout};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::player::SharedPlayer;
+use crate::player::Player;
 use crate::playlist::Playlist;
-use crate::sid_file::SidFile;
 
 const TARGET_FPS: u64 = 30;
 
 /// Configuration for the TUI.
 pub struct TuiConfig<'a> {
-    pub player: SharedPlayer,
-    pub sid_file: &'a SidFile,
-    pub song: u16,
+    pub player: Player,
     pub playlist: Playlist,
     pub playlist_path: PathBuf,
     pub focus_hvsc: bool,

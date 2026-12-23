@@ -3,8 +3,8 @@
 
 //! Emulated C64 memory map: RAM, banked KERNAL stub, SID chips, CIA1.
 
-use crate::cia::Cia1;
-use crate::sid_file::PRIMARY_SID_ADDRESS;
+use super::cia::Cia1;
+use super::sid_file::PRIMARY_SID_ADDRESS;
 use mos6502::memory::Bus;
 use residfp::{ChipModel, Sid};
 
@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(mem.get_byte(0xE100), OPCODE_RTS);
     }
 
-    use crate::cia::{CRA_FORCE_LOAD, CRA_START, ICR_FILL_BIT, ICR_TIMER_A};
+    use super::super::cia::{CRA_FORCE_LOAD, CRA_START, ICR_FILL_BIT, ICR_TIMER_A};
     const CRA_ARM: u8 = CRA_START | CRA_FORCE_LOAD;
     const ICR_ENABLE_TIMER_A: u8 = ICR_FILL_BIT | ICR_TIMER_A;
 
