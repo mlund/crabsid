@@ -4,7 +4,7 @@
 //! The user's own files.
 
 use super::{Collection, Entry, below, read_folder};
-use crate::engine::{Formats, HEAD_BYTES, LARGEST_FILE, Module};
+use crate::engine::{Formats, LARGEST_FILE, Module};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -24,7 +24,8 @@ impl LocalFiles {
 
     fn is_music(&self, path: &Path) -> bool {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        head(path).is_ok_and(|head| self.formats.recognises(&name, &head))
+        head(path, self.formats.head_bytes())
+            .is_ok_and(|head| self.formats.recognises(&name, &head))
     }
 }
 
@@ -49,13 +50,13 @@ impl Collection for LocalFiles {
     }
 }
 
-fn head(path: &Path) -> io::Result<Vec<u8>> {
+fn head(path: &Path, bytes: usize) -> io::Result<Vec<u8>> {
     let mut head = Vec::new();
     let file = File::open(path)?;
     if file.metadata()?.len() > LARGEST_FILE {
         return Err(io::ErrorKind::FileTooLarge.into());
     }
-    file.take(HEAD_BYTES as u64).read_to_end(&mut head)?;
+    file.take(bytes as u64).read_to_end(&mut head)?;
     Ok(head)
 }
 

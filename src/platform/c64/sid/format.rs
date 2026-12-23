@@ -26,6 +26,10 @@ pub const FAST: Sid = Sid {
 };
 
 impl Format for Sid {
+    fn head_bytes(&self) -> usize {
+        MAGIC[0].len()
+    }
+
     /// Goes by content alone, which always tells.
     fn recognises(&self, _name: &str, head: &[u8]) -> bool {
         is_sid(head)
@@ -54,9 +58,11 @@ impl Format for Sid {
     }
 }
 
-/// Whether `bytes` are a PSID or RSID file.
+/// What every SID file starts with one of.
+const MAGIC: [&[u8; 4]; 2] = [b"PSID", b"RSID"];
+
 fn is_sid(bytes: &[u8]) -> bool {
-    bytes.starts_with(b"PSID") || bytes.starts_with(b"RSID")
+    MAGIC.iter().any(|magic| bytes.starts_with(*magic))
 }
 
 /// Whether all of `file` can be read, unlike [`Format::recognises`], which also
@@ -183,6 +189,7 @@ mod tests {
         assert!(FAST.recognises("README.md", b"PSID"));
         assert!(FAST.recognises("mod.x", b"RSID and more"));
         assert!(!FAST.recognises("tune.sid", b"PSI"));
+        assert!(FAST.recognises("x", &b"PSID and more"[..FAST.head_bytes()]));
     }
 
     // Invariant: the subsong is within 1..=subsongs, even if the header lies.

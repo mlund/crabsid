@@ -23,6 +23,9 @@ pub fn install(kit: &mut Kit) {
     kit.formats.add(Uade::new());
 }
 
+/// Enough of a file to tell most formats by.
+const HEAD_BYTES: usize = 64 * 1024;
+
 /// Every format that UADE knows.
 struct Uade {
     players: Players,
@@ -39,6 +42,10 @@ impl Uade {
 }
 
 impl Format for Uade {
+    fn head_bytes(&self) -> usize {
+        HEAD_BYTES
+    }
+
     /// By content, or by a name such as `fp.title`. Not by one such as
     /// `title.fp`, although it would open: `README.md` and `go.mod` look
     /// just the same.
@@ -131,7 +138,6 @@ mod tests {
     use super::super::testing::parse;
     use super::testing::{NORMAL, tracker_module};
     use super::*;
-    use crate::engine::HEAD_BYTES;
     use crate::engine::testing::{SAMPLE_RATE, module_from};
 
     const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
