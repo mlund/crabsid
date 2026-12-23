@@ -16,10 +16,11 @@ use ratatui::{
 };
 use std::fmt::Write as _;
 
+use crate::collection::Kind;
+
 use super::app::{App, BrowserFocus, Popup};
 use super::theme::{ColorScheme, SCHEMES, c64};
 use crate::engine::Trace;
-use crate::playlist::extract_filename;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let full_area = frame.area();
@@ -33,11 +34,11 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let [browser_area, player_area] =
         Layout::horizontal([Constraint::Length(32), Constraint::Min(60)]).areas(full_area);
 
-    let [playlist_area, hvsc_area] =
+    let [playlist_area, browser_area] =
         Layout::vertical([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)]).areas(browser_area);
 
     draw_playlist_browser(frame, playlist_area, app);
-    draw_hvsc_browser(frame, hvsc_area, app);
+    draw_browser(frame, browser_area, app);
 
     let [header_area, main_area, footer_area] = Layout::vertical([
         Constraint::Length(6),
@@ -56,200 +57,79 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_popup(frame, app);
 }
 
-fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &mut App) {
-    let scheme = *app.scheme();
-    let is_focused = app.browser_focus == BrowserFocus::Playlist;
-    let border_color = if is_focused {
-        scheme.border_focus
-    } else {
-        scheme.border_dim
-    };
-
-    let block = Block::default()
-        .title(" Playlist ")
-        .title_style(Style::default().fg(scheme.title).bold())
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(border_color));
-
-    let items: Vec<ListItem> = app
-        .playlist_browser
-        .playlist
-        .entries
-        .iter()
-        .map(|entry| {
-            let mut name = entry.display_name.clone();
-            if let Some(sub) = entry.subsong {
-                let _ = write!(name, " @{sub}");
-            }
-            ListItem::new(name).style(Style::default().fg(scheme.text_primary))
-        })
-        .collect();
-
-    let inner_height = area.height.saturating_sub(2) as usize;
-    let selected = app.playlist_browser.selected_index();
-    let offset = selected.saturating_sub(inner_height / 2);
-    *app.playlist_browser.state.offset_mut() = offset;
-
-    let list = List::new(items)
-        .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(scheme.highlight_bg)
-                .fg(scheme.highlight_fg)
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol(if is_focused { "> " } else { "  " });
-
-    frame.render_stateful_widget(list, area, &mut app.playlist_browser.state);
-}
-
-/// Formats HVSC entry for display, enriching with STIL metadata when available.
-fn format_hvsc_entry(
-    entry: &crate::hvsc::HvscEntry,
-    stil: Option<&crate::hvsc::StilDatabase>,
-    scheme: &ColorScheme,
-) -> (String, Style) {
-    if entry.is_dir {
-        return (
-            format!("{}/", entry.name),
-            Style::default().fg(scheme.accent),
-        );
-    }
-
-    let stil_title = stil
-        .and_then(|db| db.get(&entry.path))
-        .and_then(|info| info.title.as_ref());
-
-    let display = match stil_title {
-        Some(title) => format!("{} - {title}", entry.name.trim_end_matches(".sid")),
-        None => entry.name.clone(),
-    };
-
-    (display, Style::default().fg(scheme.text_primary))
-}
-
-fn draw_hvsc_browser(frame: &mut Frame, area: Rect, app: &mut App) {
-    let scheme = *app.scheme();
-    let is_focused = app.browser_focus == BrowserFocus::Hvsc;
-    let border_color = if is_focused {
-        scheme.border_focus
-    } else {
-        scheme.border_dim
-    };
-
-    if app.hvsc_search.is_some() {
-        draw_hvsc_search_results(frame, area, app, &scheme, border_color);
-    } else {
-        draw_hvsc_directory(frame, area, app, &scheme, is_focused, border_color);
-    }
-}
-
-fn draw_hvsc_search_results(
-    frame: &mut Frame,
-    area: Rect,
-    app: &mut App,
-    scheme: &ColorScheme,
-    border_color: Color,
-) {
-    let query = app.hvsc_search.as_deref().unwrap_or("");
-    let count = app.hvsc_search_results.len();
-    let title = if let Some(err) = &app.hvsc_browser.stil_error {
-        format!(" Search: {query}_ [{err}] ")
-    } else {
-        match &app.hvsc_browser.stil {
-            None => format!(" Search: {query}_ [STIL not loaded] "),
-            Some(stil) => {
-                let total = stil.len();
-                format!(" Search: {query}_ ({count} of {total} entries) ")
-            }
+fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
+    let entries = &app.playlist_browser.playlist.entries;
+    let items = entries.iter().map(|entry| {
+        let mut name = entry.display_name.clone();
+        if let Some(sub) = entry.subsong {
+            let _ = write!(name, " @{sub}");
         }
+        ListItem::new(name).style(app.scheme().text_primary)
+    });
+    let panel = ListPanel {
+        title: "Playlist",
+        selected: app.playlist_browser.state.selected(),
+        is_focused: app.browser_focus == BrowserFocus::Playlist,
     };
-
-    let block = Block::default()
-        .title(title)
-        .title_style(Style::default().fg(scheme.accent).bold())
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(border_color));
-
-    let items: Vec<ListItem> = app
-        .hvsc_search_results
-        .iter()
-        .map(|path| {
-            ListItem::new(extract_filename(path)).style(Style::default().fg(scheme.text_primary))
-        })
-        .collect();
-
-    let mut list_state = ListState::default();
-    if !app.hvsc_search_results.is_empty() {
-        list_state.select(Some(app.hvsc_search_index));
-    }
-
-    let inner_height = area.height.saturating_sub(2) as usize;
-    let offset = app.hvsc_search_index.saturating_sub(inner_height / 2);
-    *list_state.offset_mut() = offset;
-
-    let list = List::new(items)
-        .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(scheme.highlight_bg)
-                .fg(scheme.highlight_fg)
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol("> ");
-
-    frame.render_stateful_widget(list, area, &mut list_state);
+    panel.draw(frame, area, app.scheme(), items);
 }
 
-fn draw_hvsc_directory(
-    frame: &mut Frame,
-    area: Rect,
-    app: &mut App,
-    scheme: &ColorScheme,
-    is_focused: bool,
-    border_color: Color,
-) {
-    let title = if app.hvsc_browser.current_path == "/" {
-        " HVSC (/ to search) ".to_string()
-    } else {
-        format!(" HVSC: {} ", app.hvsc_browser.current_path)
+fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
+    let scheme = app.scheme();
+    let view = app.browser.view();
+    let items = view.rows.into_iter().map(|(label, kind)| match kind {
+        Kind::Folder => ListItem::new(format!("{label}/")).style(scheme.accent),
+        Kind::Tune => ListItem::new(label).style(scheme.text_primary),
+    });
+    let panel = ListPanel {
+        title: &view.title,
+        selected: view.selected,
+        is_focused: app.browser_focus == BrowserFocus::Collections,
     };
+    panel.draw(frame, area, scheme, items);
+}
 
-    let block = Block::default()
-        .title(title)
-        .title_style(Style::default().fg(scheme.title).bold())
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(border_color));
+/// The look shared by the lists to choose from.
+struct ListPanel<'a> {
+    title: &'a str,
+    selected: Option<usize>,
+    is_focused: bool,
+}
 
-    let items: Vec<ListItem> = app
-        .hvsc_browser
-        .entries
-        .iter()
-        .map(|entry| {
-            let (name, style) = format_hvsc_entry(entry, app.hvsc_browser.stil.as_ref(), scheme);
-            ListItem::new(name).style(style)
-        })
-        .collect();
+impl ListPanel<'_> {
+    fn draw<'i>(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        scheme: &ColorScheme,
+        items: impl Iterator<Item = ListItem<'i>>,
+    ) {
+        let (border_color, symbol) = if self.is_focused {
+            (scheme.border_focus, "> ")
+        } else {
+            (scheme.border_dim, "  ")
+        };
+        let block = Block::default()
+            .title(format!(" {} ", self.title))
+            .title_style(Style::default().fg(scheme.title).bold())
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(border_color));
+        let highlight = Style::default()
+            .bg(scheme.highlight_bg)
+            .fg(scheme.highlight_fg)
+            .add_modifier(Modifier::BOLD);
+        let list = List::new(items)
+            .block(block)
+            .highlight_style(highlight)
+            .highlight_symbol(symbol);
 
-    let mut list_state = ListState::default();
-    list_state.select(Some(app.hvsc_browser.selected));
-
-    let inner_height = area.height.saturating_sub(2) as usize;
-    let selected = app.hvsc_browser.selected;
-    let offset = selected.saturating_sub(inner_height / 2);
-    *list_state.offset_mut() = offset;
-
-    let list = List::new(items)
-        .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(scheme.highlight_bg)
-                .fg(scheme.highlight_fg)
-                .add_modifier(Modifier::BOLD),
-        )
-        .highlight_symbol(if is_focused { "> " } else { "  " });
-
-    frame.render_stateful_widget(list, area, &mut list_state);
+        // Keeps the selection in the middle, with context on both sides.
+        let half = usize::from(area.height.saturating_sub(2)) / 2;
+        let mut state = ListState::default()
+            .with_selected(self.selected)
+            .with_offset(self.selected.unwrap_or(0).saturating_sub(half));
+        frame.render_stateful_widget(list, area, &mut state);
+    }
 }
 
 fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
@@ -684,15 +564,14 @@ fn draw_popup(frame: &mut Frame, app: &App) {
             ],
             true,
         ),
-        Popup::HvscSearch => {
-            let query = app.hvsc_search.as_deref().unwrap_or("");
+        Popup::Search(query) => {
             let line = Line::from(vec![
                 Span::styled(" > ", Style::default().fg(scheme.accent)),
-                Span::raw(query),
+                Span::raw(query.as_str()),
                 Span::styled("_", Style::default().fg(scheme.accent)),
             ]);
             (
-                " STIL Search ",
+                " Search ",
                 vec![
                     Line::from("  Type search text, Enter to search, Esc to cancel"),
                     Line::from(""),
@@ -747,10 +626,10 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("SPC", "Play/pause", "↑↓", "Navigate"),
         row!("1-9", "Subsong", "Enter", "Open/play"),
         row!("+/-", "Next/prev", "←/BS", "Parent dir"),
-        row!("s", "Chip model", "/", "Search STIL"),
+        row!("s", "Chip model", "/", "Search"),
         row!("c", "Colors", "Tab", "Switch panel"),
         row!("a", "Add to list", "BS", "Remove item"),
-        row!("r", "Refresh HVSC", "", ""),
+        row!("r", "Refresh", "", ""),
         Line::from("─────────────────┴────────────────"),
         Line::from(vec![
             Span::styled(" h/?", key),

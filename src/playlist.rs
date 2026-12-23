@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-use crate::engine::Module;
+use crate::collection::{self, DEFAULT_HVSC_URL};
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 
 /// Default songs for a new playlist.
@@ -45,20 +45,6 @@ impl PlaylistEntry {
             subsong,
         })
     }
-
-    /// Returns true if this entry is a URL (http/https).
-    pub fn is_url(&self) -> bool {
-        self.source.starts_with("http://") || self.source.starts_with("https://")
-    }
-
-    /// Fetches the music file from disk or the network.
-    pub fn load(&self) -> io::Result<Module> {
-        if self.is_url() {
-            load_from_url(&self.source)
-        } else {
-            Module::read(&self.source)
-        }
-    }
 }
 
 /// Parses optional @N subsong suffix from a path.
@@ -73,23 +59,8 @@ fn parse_subsong(s: &str) -> (&str, Option<u16>) {
 }
 
 /// Extracts filename from path or URL. Handles both unix and windows separators.
-pub(crate) fn extract_filename(path: &str) -> String {
+fn extract_filename(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
-}
-
-/// Fetches a music file from a URL.
-fn load_from_url(url: &str) -> io::Result<Module> {
-    let response = ureq::get(url)
-        .call()
-        .map_err(|e| io::Error::other(e.to_string()))?;
-
-    let mut bytes = Vec::new();
-    response.into_body().into_reader().read_to_end(&mut bytes)?;
-
-    Ok(Module {
-        source: url.to_string(),
-        bytes,
-    })
 }
 
 /// A playlist loaded from an m3u file.
@@ -110,11 +81,10 @@ impl Playlist {
 
     /// Creates a playlist with default songs.
     fn with_defaults() -> Self {
-        const DEFAULT_HVSC_URL: &str = "https://hvsc.brona.dk/HVSC/C64Music/MUSICIANS";
         let entries = DEFAULT_PLAYLIST
             .iter()
             .filter_map(|s| {
-                let source = format!("{DEFAULT_HVSC_URL}/{s}");
+                let source = format!("{DEFAULT_HVSC_URL}/MUSICIANS/{s}");
                 PlaylistEntry::new(&source)
             })
             .collect();
@@ -131,7 +101,7 @@ impl Playlist {
             .filter_map(|line| {
                 let mut entry = PlaylistEntry::new(line)?;
                 // Resolve relative paths against playlist directory
-                if !entry.is_url()
+                if !collection::is_url(&entry.source)
                     && !Path::new(&entry.source).is_absolute()
                     && let Some(base) = base_dir
                 {
@@ -169,16 +139,16 @@ impl Playlist {
 
     /// Adds an entry to the playlist if not already present. Returns true if added.
     pub fn add(&mut self, source: &str, subsong: Option<u16>) -> bool {
-        if self.contains(source, subsong) {
+        if source.is_empty() || self.contains(source, subsong) {
             return false;
         }
-        if let Some(mut entry) = PlaylistEntry::new(source) {
-            entry.subsong = subsong;
-            self.entries.push(entry);
-            true
-        } else {
-            false
-        }
+        // Not parsed as a playlist line: a file name may itself end in "@3".
+        self.entries.push(PlaylistEntry {
+            source: source.to_string(),
+            display_name: extract_filename(source),
+            subsong,
+        });
+        true
     }
 
     /// Removes an entry at the given index.
@@ -202,6 +172,7 @@ impl Playlist {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collection::testing::TempFolder;
 
     macro_rules! subsong_tests {
         ($($name:ident: $input:expr => ($path:expr, $subsong:expr),)*) => {
@@ -221,12 +192,35 @@ mod tests {
         invalid_subsong: "file.sid@abc" => ("file.sid@abc", None),
     }
 
-    // Whether a file is music is for the engines to say, not the playlist.
     #[test]
-    fn entry_loads_any_file() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
-        let module = PlaylistEntry::new(path).unwrap().load().unwrap();
-        assert_eq!(module.bytes, fs::read(path).unwrap());
+    fn only_relative_paths_are_resolved() {
+        let folder = TempFolder::new();
+        let absolute = folder.path().join("abs.sid").display().to_string();
+        let urls = ["https://example.com/a.sid", "file:///music/b.sid"];
+        let lines = [urls[0], urls[1], &absolute, "sub/c.sid@2"].join("\n");
+        folder.write("list.m3u", lines);
+        let playlist = Playlist::load(folder.path().join("list.m3u")).unwrap();
+        let sources: Vec<_> = playlist.entries.iter().map(|e| e.source.as_str()).collect();
+        let resolved = folder.path().join("sub/c.sid").display().to_string();
+        assert_eq!(sources, [urls[0], urls[1], &absolute, &resolved]);
+        assert_eq!(playlist.entries[3].subsong, Some(2));
+    }
+
+    #[test]
+    fn file_name_ending_like_a_subsong_survives() {
+        let folder = TempFolder::new();
+        let path = folder.path().join("list.m3u");
+        let mut playlist = Playlist::default();
+        assert!(playlist.add("/music/song@3", Some(1)));
+        assert!(!playlist.add("/music/song@3", Some(1)));
+        playlist.save(&path).unwrap();
+        for playlist in [playlist, Playlist::load(&path).unwrap()] {
+            let entry = &playlist.entries[0];
+            assert_eq!(
+                (entry.source.as_str(), entry.subsong),
+                ("/music/song@3", Some(1))
+            );
+        }
     }
 
     macro_rules! filename_tests {

@@ -22,19 +22,20 @@ use std::io::{self, stdout};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::browser::Browser;
 use crate::player::Player;
 use crate::playlist::Playlist;
 
 const TARGET_FPS: u64 = 30;
 
 /// Configuration for the TUI.
-pub struct TuiConfig<'a> {
+pub struct TuiConfig {
     pub player: Player,
     pub playlist: Playlist,
     pub playlist_path: PathBuf,
-    pub focus_hvsc: bool,
+    pub focus_collections: bool,
     pub playlist_modified: bool,
-    pub hvsc_url: &'a str,
+    pub browser: Browser,
     pub playtime_secs: u64,
     pub color_scheme: usize,
 }
