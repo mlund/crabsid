@@ -21,7 +21,7 @@ A TUI and command-line SID music player for C64 SID music playback. Written in R
 - 🔍 **HVSC Search** — Search across 50,000+ SID files by path, title, or artist
 - ⏱️ **Songlengths** — Auto-advances using HVSC song duration database
 - 📁 **Local Files** — Browse the music in your home folder
-- 💾 **Offline** — Played HVSC tunes are kept for next time, or use a local HVSC copy with `file://` URLs
+- 💾 **Offline** — Played HVSC tunes and visited folders are kept for next time, or use a local HVSC copy with `file://` URLs
 - 📋 **Playlist Support** — M3U playlists with local files and URLs
 - 🖥️ **Terminal UI** — Powered by ratatui
   - 📊 VU meters showing per-voice envelope levels (3/6/9 voices)

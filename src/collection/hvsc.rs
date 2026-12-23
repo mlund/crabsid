@@ -36,13 +36,15 @@ pub struct Hvsc {
 impl Hvsc {
     /// HVSC at an `http(s)://` or `file://` URL.
     pub fn new(base_url: &str, cache: Cache) -> Self {
+        let base_url = base_url.trim_end_matches('/').to_string();
         Self {
-            base_url: base_url.trim_end_matches('/').to_string(),
             // A local copy is as quick to read as the cache would be.
-            cache: match local_path(base_url) {
+            cache: match local_path(&base_url) {
                 Some(_) => Cache::new(None),
-                None => cache,
+                // A refresh must not empty what other mirrors have filled.
+                None => cache.section(&base_url),
             },
+            base_url,
             stil: None,
             lengths: None,
         }
@@ -66,6 +68,19 @@ impl Hvsc {
             return Ok(bytes);
         }
         Err(io::Error::other(format!("{path} is not what it should be")))
+    }
+
+    /// A folder's page, as fresh as possible: without network, the last one
+    /// seen still leads to the tunes that are kept.
+    fn page(&self, path: &str) -> io::Result<Vec<u8>> {
+        let url = self.url(path);
+        match self.download(path, is_listing) {
+            Ok(page) => {
+                self.cache.put(&url, &page);
+                Ok(page)
+            }
+            Err(why) => self.cache.get(&url, || Err(why)),
+        }
     }
 
     /// A database as it came, and parsed.
@@ -112,19 +127,14 @@ impl Collection for Hvsc {
                 is_sid(&path.to_string_lossy())
             });
         }
-        let page = read(&self.url(&format!("{folder}/")))?;
-        let entries = parse_listing(&String::from_utf8_lossy(&page), folder);
-        // HVSC has no empty folders, so this was some other page.
-        if entries.is_empty() {
-            return Err(io::Error::other(format!("{folder} has no music")));
-        }
-        Ok(entries)
+        let page = self.page(&format!("{folder}/"))?;
+        Ok(parse_listing(&page, folder))
     }
 
     fn fetch(&self, path: &str) -> io::Result<Module> {
         Ok(Module {
             source: self.url(path),
-            bytes: self.file(path, engine::recognises)?,
+            bytes: self.file(path, engine::is_sound)?,
         })
     }
 
@@ -202,6 +212,11 @@ fn is_stil(bytes: &[u8]) -> bool {
     bytes
         .split(|&byte| byte == b'\n')
         .any(|line| line.starts_with(b"/") && line.trim_ascii_end().ends_with(b".sid"))
+}
+
+/// HVSC has no empty folders, so anything without entries is another page.
+fn is_listing(page: &[u8]) -> bool {
+    !parse_listing(page, "").is_empty()
 }
 
 /// Whether there is at least one entry, which starts with an MD5 sum.
@@ -376,7 +391,8 @@ fn extract_href(line: &str) -> Option<&str> {
 }
 
 /// Parses an Apache-style directory listing.
-fn parse_listing(html: &str, folder: &str) -> Vec<Entry> {
+fn parse_listing(page: &[u8], folder: &str) -> Vec<Entry> {
+    let html = String::from_utf8_lossy(page);
     let entries = html.lines().filter_map(|line| {
         let href = extract_href(line)?;
         match href.strip_suffix('/') {
@@ -389,7 +405,7 @@ fn parse_listing(html: &str, folder: &str) -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::TempFolder;
+    use super::super::testing::{TUNE as SID, TempFolder};
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -447,7 +463,7 @@ mod tests {
 <a href="tune.sid">tune.sid</a>
 <a href="readme.txt">readme.txt</a>
 "#;
-        let entries = parse_listing(html, "TEST");
+        let entries = parse_listing(html.as_bytes(), "TEST");
         let expected = [
             Entry::new("TEST", "0-9", Kind::Folder),
             Entry::new("TEST", "tune.sid", Kind::Tune),
@@ -475,7 +491,7 @@ mod tests {
             SONGLENGTHS,
             format!("[Database]\n; /{TUNE}\n{MD5}=0:10 1:02.500\n"),
         );
-        folder.write(TUNE, "PSID");
+        folder.write(TUNE, SID);
         folder
     }
 
@@ -573,18 +589,18 @@ mod tests {
     #[test]
     fn played_tunes_need_no_network_even_after_a_failed_refresh() {
         let folder = TempFolder::new();
-        let url = serve(&[b"PSID"]);
+        let url = serve(&[SID]);
         let first = cached(&url, &folder).fetch(TUNE).unwrap();
         assert_eq!(first.source, format!("{url}/{TUNE}"));
-        assert_eq!(first.bytes, b"PSID");
+        assert_eq!(first.bytes, SID);
         assert!(cached(&url, &folder).prepare(true).is_err());
-        assert_eq!(cached(&url, &folder).fetch(TUNE).unwrap().bytes, b"PSID");
+        assert_eq!(cached(&url, &folder).fetch(TUNE).unwrap().bytes, SID);
     }
 
     #[test]
     fn refresh_renews_the_index_and_forgets_tunes() {
         let folder = TempFolder::new();
-        let url = serve(&[b"PSID", INDEX, INDEX]);
+        let url = serve(&[SID, INDEX, INDEX]);
         cached(&url, &folder).fetch(TUNE).unwrap();
         cached(&url, &folder).prepare(true).unwrap();
         assert!(cached(&url, &folder).fetch(TUNE).is_err());
@@ -598,11 +614,11 @@ mod tests {
     #[test]
     fn other_answers_are_not_mistaken_for_a_tune() {
         let folder = TempFolder::new();
-        let url = serve(&[b"<!DOCTYPE html>", b"", b"Too many requests", b"PSID"]);
+        let url = serve(&[b"<!DOCTYPE html>", b"", b"PSID cut sho", SID]);
         for _ in 0..3 {
             assert!(cached(&url, &folder).fetch(TUNE).is_err());
         }
-        assert_eq!(cached(&url, &folder).fetch(TUNE).unwrap().bytes, b"PSID");
+        assert_eq!(cached(&url, &folder).fetch(TUNE).unwrap().bytes, SID);
     }
 
     // Invariant: a failed refresh loses neither the index nor the cache.
@@ -610,13 +626,13 @@ mod tests {
     fn refresh_refuses_an_index_without_entries() {
         const BUSY: &[u8] = b"Too many requests";
         let folder = TempFolder::new();
-        let url = serve(&[b"PSID", INDEX, INDEX, BUSY, BUSY]);
+        let url = serve(&[SID, INDEX, INDEX, BUSY, BUSY]);
         let mut hvsc = cached(&url, &folder);
         hvsc.fetch(TUNE).unwrap();
         hvsc.prepare(false).unwrap();
         assert!(hvsc.prepare(true).is_err());
         assert_eq!(hvsc.label(&entry_in_stil("/a.sid")), "a - New");
-        assert_eq!(cached(&url, &folder).fetch(TUNE).unwrap().bytes, b"PSID");
+        assert_eq!(cached(&url, &folder).fetch(TUNE).unwrap().bytes, SID);
     }
 
     // Some mirrors have no song lengths, which must not undo the rest.
@@ -636,6 +652,38 @@ mod tests {
             ..TuneInfo::default()
         };
         assert_eq!(again.song_length(&tune), Some(Duration::from_secs(10)));
+    }
+
+    const PAGE: &[u8] = b"<a href=\"Tune.sid\">Tune.sid</a>";
+
+    // Otherwise the tunes kept for offline use could not be reached.
+    #[test]
+    fn visited_folder_opens_without_network() {
+        let folder = TempFolder::new();
+        let url = serve(&[PAGE, b"<a href=\"New.sid\">New.sid</a>", b"Log in"]);
+        let names = || {
+            let entries = cached(&url, &folder).list("GAMES").unwrap();
+            entries
+                .into_iter()
+                .map(|entry| entry.path)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(), ["GAMES/Tune.sid"]);
+        // With a network, what the server says now comes first.
+        assert_eq!(names(), ["GAMES/New.sid"]);
+        assert_eq!(names(), ["GAMES/New.sid"]);
+        assert_eq!(names(), ["GAMES/New.sid"]);
+        assert!(cached(&url, &folder).list("DEMOS").is_err());
+    }
+
+    #[test]
+    fn refresh_leaves_other_mirrors_alone() {
+        let folder = TempFolder::new();
+        let other = serve(&[SID]);
+        let url = serve(&[INDEX, INDEX]);
+        cached(&other, &folder).fetch(TUNE).unwrap();
+        cached(&url, &folder).prepare(true).unwrap();
+        assert_eq!(cached(&other, &folder).fetch(TUNE).unwrap().bytes, SID);
     }
 
     // Invariant: a failed listing keeps the folder, so it must be an error.

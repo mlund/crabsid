@@ -24,6 +24,11 @@ impl Cache {
         Self { folder }
     }
 
+    /// A part of its own for `name`, which can be cleared separately.
+    pub fn section(&self, name: &str) -> Self {
+        Self::new(self.path(name))
+    }
+
     /// The contents of `url`, using `download` only if they are not here yet.
     pub fn get(
         &self,

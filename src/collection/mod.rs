@@ -212,6 +212,19 @@ pub mod testing {
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// The smallest file that an engine will open.
+    pub const TUNE: &[u8] = &{
+        let mut file = [0; 0x80];
+        file[0] = b'P';
+        file[1] = b'S';
+        file[2] = b'I';
+        file[3] = b'D';
+        // Version 2, whose data starts at 0x7C.
+        file[5] = 2;
+        file[7] = 0x7C;
+        file
+    };
+
     /// A collection in memory. Anything with "broken" in its name fails, and
     /// each tune contains its own path.
     pub struct Shelf {
@@ -349,16 +362,14 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::TempFolder;
+    use super::testing::{TUNE, TempFolder};
     use super::*;
-
-    const TUNE: &[u8] = b"PSID and more";
 
     fn music() -> TempFolder {
         let folder = TempFolder::new();
         folder.write("MUSICIANS/b.sid", TUNE);
         folder.write("MUSICIANS/A.sid", TUNE);
-        folder.write("MUSICIANS/Zed/deep.sid", "PSID deep");
+        folder.write("MUSICIANS/Zed/deep.sid", [TUNE, b"deep"].concat());
         folder.write("MUSICIANS/.hidden.sid", TUNE);
         folder.write("MUSICIANS/notes.txt", "no music");
         folder
@@ -412,7 +423,7 @@ mod tests {
                     let collections = [$open(&folder)];
                     let path = "MUSICIANS/Zed/deep.sid";
                     let tune = collections[0].fetch(path).unwrap();
-                    assert_eq!(tune.bytes, b"PSID deep");
+                    assert!(tune.bytes.ends_with(b"deep"));
                     assert_eq!(collections[0].locate(&tune.source).as_deref(), Some(path));
                     for collections in [&collections[..], &[]] {
                         let again = fetch(collections, &tune.source).unwrap();

@@ -188,6 +188,12 @@ pub fn recognises(head: &[u8]) -> bool {
     sid::recognises(head)
 }
 
+/// Whether some engine can read all of `file`, unlike [`recognises`], which
+/// also accepts damaged ones.
+pub fn is_sound(file: &[u8]) -> bool {
+    sid::is_sound(file)
+}
+
 /// Starts `module` with the engine that recognises its content. File names are
 /// not consulted: Amiga music often has none that help.
 pub fn open(
