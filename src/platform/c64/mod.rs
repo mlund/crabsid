@@ -93,8 +93,8 @@ mod tests {
     use super::super::testing::parse;
     use super::*;
     use crate::collection::testing::TempFolder;
-    use crate::engine::testing::SAMPLE_RATE;
-    use crate::engine::{EngineError, Module};
+    use crate::engine::EngineError;
+    use crate::engine::testing::{SAMPLE_RATE, module_from};
 
     // Invariant: every option means what it did before there were platforms.
     macro_rules! option_tests {
@@ -189,10 +189,7 @@ mod tests {
     #[test]
     fn damaged_sid_files_are_not_passed_on() {
         for bytes in [&b"PSID"[..], b"RSID cut short"] {
-            let module = Module {
-                source: "/music/mod.x".into(),
-                bytes: bytes.to_vec(),
-            };
+            let module = module_from("/music/mod.x", bytes);
             let result = kit(&[], None).formats.open(&module, None, SAMPLE_RATE);
             assert!(matches!(result.err(), Some(EngineError::Failed(_))));
         }

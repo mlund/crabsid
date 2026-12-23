@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2024"
 authors = ["Mikael Lund"]
 license = "GPL-3.0-or-later"
-description = "A command-line SID music player"
+description = "A command-line player for C64 SID and Amiga music"
 repository = "https://github.com/mlund/crabsid"
-keywords = ["sid", "c64", "commodore", "chiptune", "music"]
+keywords = ["sid", "c64", "amiga", "chiptune", "music"]
 categories = ["multimedia::audio", "emulators"]
 
 [dependencies]
@@ -20,12 +20,21 @@ ratatui = "0.30"
 residfp = { git = "https://github.com/mlund/residfp", features = ["ekv-filter"], optional = true }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", optional = true }
 ureq = "3"
 
 [features]
-default = ["c64"]
+default = ["c64", "amiga"]
 # Platforms; nothing outside src/platform may need one.
 c64 = ["dep:mos6502", "dep:residfp"]
+amiga = ["dep:uade"]
+
+# Emulating an Amiga is too slow for tests otherwise.
+[profile.dev.package]
+uade.opt-level = 3
+m68k.opt-level = 3
+emu198x-commodore-paula-8364.opt-level = 3
+emu198x-mos-cia-8520.opt-level = 3
 
 [profile.release]
 strip = true

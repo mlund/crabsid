@@ -162,13 +162,19 @@ impl fmt::Display for EngineError {
 
 impl Error for EngineError {}
 
-/// Enough of a file for [`Format::recognises`] to tell.
-pub const HEAD_BYTES: usize = 4096;
+/// Nothing larger is listed: all the music here fits a small computer's memory,
+/// while a film may well have a name like a tune's.
+pub const LARGEST_FILE: u64 = 8 * 1024 * 1024;
 
 /// A family of music files, and how to start one. Holds the user's preferences
 /// for them, so that nobody else has to know what there is to prefer.
 pub trait Format: Send + Sync {
-    /// Whether to list a file as music, from its name and first [`HEAD_BYTES`].
+    /// How much of a file [`recognises`](Self::recognises) needs. Every file in
+    /// a folder is read this far before the folder shows, so ask for little.
+    fn head_bytes(&self) -> usize;
+
+    /// Whether to list a file as music, from its name and its beginning, which
+    /// may be longer than asked for, or shorter if the file is.
     /// Must be quick: it is asked about every file in a folder.
     fn recognises(&self, name: &str, head: &[u8]) -> bool;
 
@@ -194,6 +200,12 @@ impl Formats {
     /// Adds a format, to be asked after those already here.
     pub fn add(&mut self, format: impl Format + 'static) {
         self.0.push(Box::new(format));
+    }
+
+    /// How much of a file [`recognises`](Self::recognises) needs.
+    pub fn head_bytes(&self) -> usize {
+        let needs = self.0.iter().map(|format| format.head_bytes());
+        needs.max().unwrap_or(0)
     }
 
     /// Whether any format would list the file.
@@ -227,6 +239,10 @@ pub mod testing {
     pub struct FakeFormat(pub &'static str);
 
     impl Format for FakeFormat {
+        fn head_bytes(&self) -> usize {
+            self.0.len()
+        }
+
         fn recognises(&self, name: &str, head: &[u8]) -> bool {
             name.starts_with(self.0) || head.starts_with(self.0.as_bytes())
         }
@@ -243,17 +259,17 @@ pub mod testing {
             if module.bytes.ends_with(b"broken") {
                 return Err(EngineError::Failed(self.0.into()));
             }
-            Ok(Box::new(FakeEngine(self.0)))
+            Ok(Box::new(FakeEngine(self.0, || Ok(Progress::Playing))))
         }
     }
 
-    /// Silent, and titled after its format.
-    struct FakeEngine(&'static str);
+    /// Silent, with a title and what rendering comes to.
+    pub struct FakeEngine(pub &'static str, pub fn() -> Result<Progress, EngineError>);
 
     impl Engine for FakeEngine {
         fn render(&mut self, out: &mut [Frame]) -> Result<Progress, EngineError> {
             out.fill(SILENCE);
-            Ok(Progress::Playing)
+            (self.1)()
         }
 
         fn select_subsong(&mut self, _: u16) -> Result<(), EngineError> {
@@ -273,8 +289,12 @@ pub mod testing {
     }
 
     pub fn module(bytes: &[u8]) -> Module {
+        module_from("", bytes)
+    }
+
+    pub fn module_from(source: &str, bytes: &[u8]) -> Module {
         Module {
-            source: String::new(),
+            source: source.into(),
             bytes: bytes.to_vec(),
         }
     }
@@ -411,5 +431,15 @@ mod tests {
         }
         assert!(!formats.recognises("x.A", b"?"));
         assert!(!Formats::default().recognises("A", b"A"));
+    }
+
+    #[test]
+    fn the_most_demanding_format_decides_how_much_is_read() {
+        let mut formats = Formats::default();
+        assert_eq!(formats.head_bytes(), 0);
+        for (tag, needed) in [("AB", 2), ("ABCD", 4), ("A", 4)] {
+            formats.add(FakeFormat(tag));
+            assert_eq!(formats.head_bytes(), needed);
+        }
     }
 }

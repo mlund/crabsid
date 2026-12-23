@@ -220,7 +220,7 @@ mod tests {
     const WILL_NOT_OPEN: u8 = 3;
     const BAD_SECOND_SUBSONG: u8 = 4;
 
-    /// Four voices and an end, like an Amiga tune.
+    /// Four voices and an end.
     struct Fake {
         kind: u8,
         subsong: u16,

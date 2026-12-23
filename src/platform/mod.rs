@@ -4,6 +4,8 @@
 //! The computers whose music this build plays, and the only place that lists
 //! them. Platforms are private, so that the rest cannot come to depend on one.
 
+#[cfg(feature = "amiga")]
+mod amiga;
 #[cfg(feature = "c64")]
 mod c64;
 
@@ -32,10 +34,14 @@ pub struct Kit {
 
 impl Options {
     /// Sets up every platform. Downloads are kept below `caches`, if given.
+    #[allow(unused_variables, reason = "not every platform downloads")]
     pub fn install(self, caches: Option<&Path>) -> Kit {
         let mut kit = Kit::default();
         #[cfg(feature = "c64")]
         self.c64.install(caches, &mut kit);
+        // After the C64, whose files always show what they are.
+        #[cfg(feature = "amiga")]
+        amiga::install(&mut kit);
         kit
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! CrabSid - A SID music player for Commodore 64 .sid files.
+//! CrabSid - A player for music from old computers.
 
 #![deny(missing_docs)]
 
@@ -20,16 +20,25 @@ use browser::Browser;
 use clap::Parser;
 use collection::{Collection, LocalFiles};
 use config::Config;
-use engine::{Formats, Module, TuneInfo};
-use player::Player;
+use engine::{Formats, Module};
+use player::{Event, Player};
 use playlist::Playlist;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+/// How often to ask whether the tune has ended, without a TUI.
+const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 #[derive(Parser)]
-#[command(name = "crabsid", version, about = "C64 SID music player in pure Rust")]
+#[command(
+    name = "crabsid",
+    version,
+    about = "Player for music from old computers, in pure Rust"
+)]
 struct Args {
-    /// SID file(s) to play or add to playlist
+    /// Music file(s) to play or add to playlist
     #[arg(name = "FILE")]
     files: Vec<PathBuf>,
 
@@ -106,7 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _stream = audio.start(player.audio_source())?;
 
     if args.no_tui {
-        run_simple(player.info());
+        run_simple(&mut player)?;
     } else {
         let mut user_config = Config::load();
         let focus_collections = args.files.is_empty() && playlist.is_empty();
@@ -153,7 +162,9 @@ fn start_first(
     started.map_err(|why| why.to_string().into())
 }
 
-fn run_simple(tune: &TuneInfo) -> ! {
+/// Waits for the tune to end, which many never do.
+fn run_simple(player: &mut Player) -> Result<(), String> {
+    let tune = player.info();
     println!("Title:    {}", tune.title);
     println!("Author:   {}", tune.author);
     println!("Released: {}", tune.released);
@@ -162,6 +173,41 @@ fn run_simple(tune: &TuneInfo) -> ! {
     println!("Press Ctrl+C to stop");
 
     loop {
-        std::thread::sleep(std::time::Duration::from_secs(1));
+        let event = player.poll().event;
+        // Also after the end, for the sound card to play what it was given.
+        thread::sleep(POLL_INTERVAL);
+        match event {
+            Some(Event::Ended) => return Ok(()),
+            Some(Event::Failed(why)) => return Err(format!("Playback error: {why}")),
+            None => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine::testing::{FakeEngine, module};
+    use engine::{EngineError, Progress, SILENCE};
+
+    /// Plays one buffer of a tune for which the engine gives `outcome`.
+    fn play_out(outcome: fn() -> Result<Progress, EngineError>) -> Result<(), String> {
+        let mut player = Player::new(Box::new(move |_, _| {
+            Ok(Box::new(FakeEngine("tune", outcome)))
+        }));
+        player.play(&module(b""), None).unwrap();
+        player.audio_source()(&mut [SILENCE]);
+        run_simple(&mut player)
+    }
+
+    #[test]
+    fn stops_with_the_tune() {
+        assert_eq!(play_out(|| Ok(Progress::Ended)), Ok(()));
+    }
+
+    #[test]
+    fn says_why_playback_failed() {
+        let outcome = play_out(|| Err(EngineError::Failed("crashed".into())));
+        assert_eq!(outcome, Err("Playback error: crashed".into()));
     }
 }

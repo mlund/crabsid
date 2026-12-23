@@ -4,6 +4,7 @@
 //! The seam between places that hold music and the rest of the program.
 //! Callers see only [`Collection`], so a new archive never reaches the UI.
 
+#[allow(dead_code, reason = "only collections that download need it")]
 mod cache;
 mod local;
 
@@ -13,6 +14,7 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+#[allow(unused_imports, reason = "only collections that download need it")]
 pub use cache::Cache;
 pub use local::LocalFiles;
 
@@ -94,6 +96,7 @@ impl Entry {
     }
 
     /// The tune at `path`, for an index that knows only that.
+    #[allow(dead_code, reason = "only collections with an index need it")]
     pub fn tune(path: &str) -> Self {
         Self {
             path: path.to_string(),
@@ -120,10 +123,7 @@ pub fn fetch(collections: &[Box<dyn Collection>], source: &str) -> io::Result<Mo
 
 /// The contents of a URL or a file.
 pub fn read(source: &str) -> io::Result<Vec<u8>> {
-    if !is_url(source) {
-        return fs::read(source);
-    }
-    if let Some(path) = local_path(source) {
+    if let Some(path) = path_on_disk(source) {
         return fs::read(path);
     }
     let response = ureq::get(source).call().map_err(io::Error::other)?;
@@ -135,6 +135,15 @@ pub fn read(source: &str) -> io::Result<Vec<u8>> {
 /// Whether `source` is a URL of any kind, and not a path.
 pub fn is_url(source: &str) -> bool {
     source.contains("://")
+}
+
+/// The path that `source` stands for, unless it is on the network.
+pub fn path_on_disk(source: &str) -> Option<&str> {
+    if is_url(source) {
+        local_path(source)
+    } else {
+        Some(source)
+    }
 }
 
 /// The path in a `file://` URL.
