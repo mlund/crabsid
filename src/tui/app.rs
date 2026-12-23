@@ -63,6 +63,10 @@ impl PlaylistBrowser {
         self.state.select(Some((i + 1).min(len - 1)));
     }
 
+    fn is_at_end(&self) -> bool {
+        self.selected_index() + 1 >= self.playlist.len()
+    }
+
     pub fn select_prev(&mut self) {
         self.state
             .select(Some(self.selected_index().saturating_sub(1)));
@@ -192,12 +196,22 @@ impl App {
                 BrowserFocus::Playlist => {
                     self.playlist_browser.select_next();
                     self.load_playlist_selected();
+                    self.give_up_after_last();
                 }
                 BrowserFocus::Collections => {
                     let next = self.browser.next_tune();
                     self.play_found(next);
                 }
             }
+        }
+    }
+
+    /// Forgets that the tune ended if the last entry just failed: there is
+    /// nothing to move on to, and trying again would only repeat the error.
+    fn give_up_after_last(&mut self) {
+        let failed = matches!(self.popup, Popup::Error(_));
+        if failed && self.playlist_browser.is_at_end() {
+            self.ended = false;
         }
     }
 
@@ -597,6 +611,15 @@ mod tests {
         app.update();
         dismiss_error(&mut app);
         assert_playing!(app, STEADY);
+    }
+
+    #[test]
+    fn bad_last_entry_is_tried_only_once() {
+        let mut app = app_playing("last", &[ENDS, WILL_NOT_OPEN]);
+        play_buffer(&app);
+        app.update();
+        dismiss_error(&mut app);
+        assert!(matches!(app.popup, Popup::None), "tried again");
     }
 
     #[test]
