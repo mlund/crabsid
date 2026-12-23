@@ -239,7 +239,9 @@ impl SidEngine {
         } else {
             let prev = self.cpu.cycles;
             self.cpu.single_step();
-            self.cpu.cycles - prev
+            // Opcodes the CPU does not know cost it nothing, but time must pass, or
+            // this never ends.
+            (self.cpu.cycles - prev).max(1)
         };
 
         // Frame-mode tunes never observe CIA1, so skip the timer arithmetic entirely.
@@ -716,6 +718,30 @@ mod tests {
         assert_eq!(samples[0].last().copied().unwrap(), 2.0);
         assert_eq!(samples[1][0], 1003.0);
         assert_eq!(samples[2][0], 2003.0);
+    }
+
+    // Invariant: no tune can keep `render` from returning, which would hold
+    // the player's lock for good.
+    #[test]
+    fn opcodes_that_take_no_time_do_not_hang() {
+        const FRAMES: usize = 44_100 / 10;
+        // Undocumented ones, which the CPU does not know.
+        for opcode in [0x02, 0x12, 0xF2, 0x92, 0x9B, 0x9C, 0x9F, 0xAB, 0xB2] {
+            let mut sid = test_sid!();
+            // Where the play routine starts.
+            sid.data.extend([opcode; 8]);
+            let (sent, returned) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut player = SidEngine::new(sid, 1, 44_100, FAST).expect("player init");
+                let _ = player.render(&mut vec![[0.0; 2]; FRAMES]);
+                let _ = sent.send(());
+            });
+            let patience = std::time::Duration::from_secs(5);
+            assert!(
+                returned.recv_timeout(patience).is_ok(),
+                "${opcode:02X} hangs"
+            );
+        }
     }
 
     #[test]
