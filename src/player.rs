@@ -138,7 +138,12 @@ impl Player {
             return Ok(());
         };
         let outcome = engine.select_subsong(subsong);
-        self.info.subsong = subsong;
+        match outcome {
+            Ok(()) => self.info = engine.info(),
+            // The engine may not know where it is; the user must be able to
+            // step on from here.
+            Err(_) => self.info.subsong = subsong,
+        }
 
         let mut deck = self.deck();
         deck.engine = Some(engine);
@@ -264,6 +269,8 @@ mod tests {
                 subsong: self.subsong,
                 subsongs: SUBSONGS,
                 hardware: self.hardware.to_string(),
+                // Some formats name each subsong.
+                released: format!("part {}", self.subsong),
                 ..TuneInfo::default()
             }
         }
@@ -462,6 +469,16 @@ mod tests {
     }
 
     // The number must move on, or "next" would retry the broken one forever.
+    #[test]
+    fn subsong_brings_its_own_info() {
+        let mut player = playing(STEADY);
+        player.select_subsong(3).unwrap();
+        assert_eq!(
+            (player.info().subsong, &*player.info().released),
+            (3, "part 3")
+        );
+    }
+
     #[test]
     fn broken_subsong_can_be_stepped_past() {
         let mut player = playing(BAD_SECOND_SUBSONG);

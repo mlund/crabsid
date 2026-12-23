@@ -100,21 +100,25 @@ impl VoiceScopes {
     }
 
     /// Fits the player's scopes to the display resolution.
-    /// Applies persistence smoothing for easier reading.
+    /// Envelopes persist for easier reading. Waveforms do not, as each is new
+    /// and blending would smear them.
     pub fn update(&mut self, Voices { voices, trace }: &Voices) {
         if voices.is_empty() {
             return;
         }
         self.resize_if_needed(voices.len());
         self.trace = *trace;
+        let persistence = match trace {
+            Trace::Envelope => SCOPE_PERSISTENCE,
+            Trace::Waveform => 0.0,
+        };
 
         for (display, voice) in self.samples.iter_mut().zip(voices) {
             let raw = &voice.scope;
             for (i, sample) in display.iter_mut().enumerate() {
                 let nearest = i * raw.len() / SCOPE_DISPLAY_SAMPLES;
                 let new_val = raw.get(nearest).copied().unwrap_or(0.0);
-                // Blend old and new for persistence effect
-                *sample = sample.mul_add(SCOPE_PERSISTENCE, new_val * (1.0 - SCOPE_PERSISTENCE));
+                *sample = sample.mul_add(persistence, new_val * (1.0 - persistence));
             }
         }
     }
@@ -170,6 +174,27 @@ mod tests {
         scope_shorter_than_the_display: 100,
         scope_longer_than_the_display: 1024,
         scope_not_a_multiple_of_the_display: 700,
+    }
+
+    macro_rules! persistence_tests {
+        ($($name:ident: $trace:expr => $shown:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    let mut scopes = VoiceScopes::with_voice_count(1);
+                    let mut tune = voices(1, vec![1.0]);
+                    tune.trace = $trace;
+                    scopes.update(&tune);
+                    assert!((scopes.samples[0][0] - $shown).abs() < 1e-6);
+                }
+            )*
+        };
+    }
+
+    // Blending would smear and flatten a waveform, which is new every time.
+    persistence_tests! {
+        envelope_fades_in: Trace::Envelope => 0.4,
+        waveform_shows_as_it_is: Trace::Waveform => 1.0,
     }
 
     #[test]
