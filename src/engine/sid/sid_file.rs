@@ -3,9 +3,7 @@
 
 use md5::{Digest, Md5};
 use residfp::ChipModel;
-use std::fs;
 use std::io;
-use std::path::Path;
 
 /// Test-only mini-assembler shared by the synthetic SID fixtures.
 #[cfg(test)]
@@ -110,8 +108,9 @@ pub struct SidFile {
 
 impl SidFile {
     /// Loads and parses a PSID/RSID file from disk.
-    pub fn load<P: AsRef<Path>>(path: P) -> io::Result<Self> {
-        let bytes = fs::read(path)?;
+    #[cfg(test)]
+    pub fn load(path: impl AsRef<std::path::Path>) -> io::Result<Self> {
+        let bytes = std::fs::read(path)?;
         Self::parse(&bytes)
     }
 
@@ -215,7 +214,6 @@ impl SidFile {
     ///
     /// Most tunes sync to the vertical blank interrupt (50/60Hz), but some
     /// use CIA timers for custom playback rates ("2x speed" tunes set this).
-    #[allow(dead_code)] // Public API; player caches `speed` raw to avoid borrowing SidFile in load_song.
     pub const fn uses_cia_timing(&self, song: u16) -> bool {
         if song == 0 || song > 32 {
             return false;
@@ -228,7 +226,6 @@ impl SidFile {
     /// RSID files always set their own IRQ vector during init; PSID files with
     /// `play_address == 0` are the "PSID with KERNAL emulation" variant and use
     /// the same path. Either way, the player runs with no per-frame `JSR`.
-    #[allow(dead_code)] // public API, used by tests; production code reads play_address directly
     pub fn is_interrupt_driven(&self) -> bool {
         self.magic == "RSID" || self.play_address == 0
     }
@@ -290,7 +287,7 @@ impl SidFile {
         code.extend_from_slice(&sta_abs(CIA1_TIMER_A_LO));
         code.extend_from_slice(&lda_imm((TIMER_LATCH >> 8) as u8));
         code.extend_from_slice(&sta_abs(CIA1_TIMER_A_HI));
-        code.extend_from_slice(&lda_imm(crate::cia::CRA_START | crate::cia::CRA_FORCE_LOAD));
+        code.extend_from_slice(&lda_imm(super::cia::CRA_START | super::cia::CRA_FORCE_LOAD));
         code.extend_from_slice(&sta_abs(CIA1_CRA));
         code.push(OP_RTS);
 
@@ -331,9 +328,9 @@ impl SidFile {
         code.extend_from_slice(&sta_abs(CIA1_TIMER_A_LO));
         code.extend_from_slice(&lda_imm((TIMER_LATCH >> 8) as u8));
         code.extend_from_slice(&sta_abs(CIA1_TIMER_A_HI));
-        code.extend_from_slice(&lda_imm(crate::cia::CRA_START | crate::cia::CRA_FORCE_LOAD));
+        code.extend_from_slice(&lda_imm(super::cia::CRA_START | super::cia::CRA_FORCE_LOAD));
         code.extend_from_slice(&sta_abs(CIA1_CRA));
-        code.extend_from_slice(&lda_imm(crate::cia::ICR_FILL_BIT | crate::cia::ICR_TIMER_A));
+        code.extend_from_slice(&lda_imm(super::cia::ICR_FILL_BIT | super::cia::ICR_TIMER_A));
         code.extend_from_slice(&sta_abs(CIA1_ICR));
         code.push(OP_CLI);
         code.push(OP_RTS);
@@ -410,30 +407,6 @@ impl SidFile {
         code.push(OP_RTS);
 
         Self::test_skeleton_at("PSID", LOAD_ADDR, LOAD_ADDR, PLAY_ADDR, 0, code)
-    }
-
-    /// A minimal silent PSID stub used when the player has nothing to play.
-    pub fn silent() -> Self {
-        Self {
-            magic: "PSID".to_string(),
-            version: 2,
-            data_offset: 0x7c,
-            load_address: 0x1000,
-            init_address: 0x1000,
-            play_address: 0x1003,
-            songs: 1,
-            start_song: 1,
-            speed: 0,
-            name: String::new(),
-            author: String::new(),
-            released: String::new(),
-            flags: 0,
-            // Three RTS opcodes so init/play return immediately.
-            data: vec![0x60, 0x60, 0x60],
-            md5: String::new(),
-            second_sid_address: None,
-            third_sid_address: None,
-        }
     }
 }
 

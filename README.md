@@ -134,7 +134,7 @@ flowchart TB
         HVSC[(HVSC Online)]
     end
 
-    subgraph Core["Emulation Core"]
+    subgraph Core["SID Engine"]
         CPU[MOS 6502 CPU<br/>mos6502]
         MEM[C64 Memory<br/>64KB RAM + KERNAL stub]
         SIDCHIP[SID Chips 1-3<br/>resid-rs]
@@ -145,11 +145,10 @@ flowchart TB
         CIA -.IRQ.-> CPU
     end
 
-    subgraph Player["Player (Arc&lt;Mutex&gt;)"]
-        PLAYER[Player]
-        PLAYER --> CPU
-        PLAYER --> SIDCHIP
-    end
+    PLAYER[Player<br/>pause, errors, silence]
+    ENGINE{{Engine interface<br/>stereo audio, tune info, voices}}
+    PLAYER --> ENGINE
+    ENGINE --> Core
 
     subgraph Audio["Audio Thread (cpal callback)"]
         AUDIO[cpal stream]
@@ -172,10 +171,8 @@ flowchart TB
     M3U --> PLAYLIST
     HVSC --> BROWSER
 
-    APP <-->|locks| PLAYER
-    AUDIO -->|fill_buffer| PLAYER
-    SIDCHIP -->|envelope| SCOPE
-    SIDCHIP -->|levels| VU
+    APP <-->|control, status| PLAYER
+    AUDIO -->|pulls audio| PLAYER
 ```
 
 

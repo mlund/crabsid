@@ -3,12 +3,11 @@
 
 //! Application state and logic.
 
+use crate::engine::{EngineError, Module};
 use crate::hvsc::{HvscBrowser, HvscEntry};
-use crate::player::SharedPlayer;
+use crate::player::{Event, Player};
 use crate::playlist::{Playlist, extract_filename};
-use crate::sid_file::SidFile;
 use ratatui::widgets::ListState;
-use residfp::ChipModel;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -68,24 +67,22 @@ impl PlaylistBrowser {
     }
 }
 
+/// Voices drawn before the first tune says how many it has.
+const IDLE_VOICES: usize = 3;
+
 /// TUI application state holding the player and display data.
-pub struct App<'a> {
-    pub player: SharedPlayer,
-    pub sid_file: &'a SidFile,
-    pub current_song: u16,
-    pub total_songs: u16,
+pub struct App {
+    pub player: Player,
     pub paused: bool,
-    /// Chip models for each SID (1-3 entries)
-    pub chip_models: Vec<ChipModel>,
-    /// Index of currently selected SID for chip switching (cycles through)
-    pub selected_sid: usize,
+    /// The tune has ended. Remembered until another starts, since a pause or an
+    /// error popup may delay moving on.
+    ended: bool,
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
     pub playlist_browser: PlaylistBrowser,
     pub playlist_path: PathBuf,
     pub hvsc_browser: HvscBrowser,
     pub browser_focus: BrowserFocus,
-    pub current_browser_sid: Option<SidFile>,
     pub current_source: Option<String>,
     pub popup: Popup,
     pub playlist_modified: bool,
@@ -99,20 +96,16 @@ pub struct App<'a> {
     pub default_timeout: Duration,
 }
 
-impl<'a> App<'a> {
+impl App {
     /// Creates the application with all components.
-    pub fn new(config: TuiConfig<'a>) -> Self {
-        let chip_models = config
-            .player
-            .lock()
-            .map(|p| p.chip_models().to_vec())
-            .unwrap_or_else(|_| vec![ChipModel::Mos6581]);
+    pub fn new(config: TuiConfig<'_>) -> Self {
+        let mut app = Self::offline(config);
+        app.hvsc_browser.load_stil();
+        app
+    }
 
-        let sid_count = chip_models.len();
-
-        let mut hvsc_browser = HvscBrowser::new(config.hvsc_url);
-        hvsc_browser.load_stil();
-
+    /// The application without the song databases, which are downloaded.
+    fn offline(config: TuiConfig<'_>) -> Self {
         let browser_focus = if config.focus_hvsc {
             BrowserFocus::Hvsc
         } else {
@@ -121,19 +114,14 @@ impl<'a> App<'a> {
 
         Self {
             player: config.player,
-            sid_file: config.sid_file,
-            current_song: config.song,
-            total_songs: config.sid_file.songs,
             paused: false,
-            chip_models,
-            selected_sid: 0,
-            vu_meter: VuMeter::with_voice_count(sid_count * 3),
-            voice_scopes: VoiceScopes::with_voice_count(sid_count * 3),
+            ended: false,
+            vu_meter: VuMeter::with_voice_count(IDLE_VOICES),
+            voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
             playlist_browser: PlaylistBrowser::new(config.playlist),
             playlist_path: config.playlist_path,
-            hvsc_browser,
+            hvsc_browser: HvscBrowser::new(config.hvsc_url),
             browser_focus,
-            current_browser_sid: None,
             current_source: None,
             popup: Popup::None,
             playlist_modified: config.playlist_modified,
@@ -152,11 +140,6 @@ impl<'a> App<'a> {
         &SCHEMES[self.color_scheme]
     }
 
-    /// Returns the SID file to display metadata from.
-    pub fn display_sid(&self) -> &SidFile {
-        self.current_browser_sid.as_ref().unwrap_or(self.sid_file)
-    }
-
     /// Returns total elapsed play time (excludes paused time).
     pub fn song_elapsed_total(&self) -> Duration {
         if self.paused {
@@ -172,43 +155,46 @@ impl<'a> App<'a> {
         self.song_resumed_at = Instant::now();
     }
 
-    /// Updates song_timeout from Songlengths database, falling back to default_timeout.
-    fn update_song_timeout(&mut self, md5: &str, song: u16) {
-        self.song_timeout = self
-            .hvsc_browser
-            .song_duration(md5, song)
-            .unwrap_or(self.default_timeout);
+    /// Times a tune or subsong that has just started.
+    fn start_song_clock(&mut self) {
+        self.ended = false;
+        self.update_song_timeout();
+        self.reset_song_timer();
+    }
+
+    /// Looks up how long the current subsong lasts, falling back to default_timeout.
+    fn update_song_timeout(&mut self) {
+        let tune = self.player.info();
+        let known = tune
+            .md5
+            .as_ref()
+            .and_then(|md5| self.hvsc_browser.song_duration(md5, tune.subsong));
+        self.song_timeout = known.unwrap_or(self.default_timeout);
     }
 
     pub fn update(&mut self) {
-        // chip_models only changes via switch_chip / play_sid_file — no need to clone every frame.
-        let playback_error = if let Ok(mut player) = self.player.lock() {
-            self.vu_meter.update(&player.voice_levels());
-            self.voice_scopes.update(&player.envelope_samples());
-            self.paused = player.is_paused();
-            player.take_error()
-        } else {
-            None
-        };
+        let snapshot = self.player.poll();
+        self.vu_meter.update(&snapshot.voices);
+        self.voice_scopes.update(&snapshot.voices);
+        self.paused = snapshot.paused;
 
-        // Show playback error after releasing player lock
-        if let Some(err) = playback_error {
-            self.show_error(format!("Playback error: {err}"));
+        match snapshot.event {
+            Some(Event::Ended) => self.ended = true,
+            Some(Event::Failed(why)) => self.show_error(format!("Playback error: {why}")),
+            None => {}
         }
 
-        // Auto-advance when playtime exceeded (pause if error popup is showing)
-        let has_error_popup = matches!(self.popup, Popup::Error(_));
-        if !self.paused && !has_error_popup && self.song_elapsed_total() >= self.song_timeout {
+        // An open error popup holds the queue so the message can be read.
+        let held = self.paused || matches!(self.popup, Popup::Error(_));
+        if !held && (self.ended || self.song_elapsed_total() >= self.song_timeout) {
             self.advance_song();
         }
     }
 
     /// Advances to next subsong, or next playlist/HVSC entry if at last subsong.
     fn advance_song(&mut self) {
-        if self.current_song < self.total_songs {
-            self.current_song += 1;
-            self.load_song_on_player(self.current_song);
-            self.reset_song_timer();
+        if self.has_next_song() {
+            self.next_song();
         } else {
             // Reset timer before attempting load to prevent infinite loop if all files fail
             self.reset_song_timer();
@@ -229,86 +215,40 @@ impl<'a> App<'a> {
     }
 
     pub fn toggle_pause(&mut self) {
-        if let Ok(mut player) = self.player.lock() {
-            player.toggle_pause();
-            let was_paused = self.paused;
-            self.paused = player.is_paused();
+        // Read the clock before the state that decides whether it runs.
+        let elapsed = self.song_elapsed_total();
+        self.player.toggle_pause();
+        self.paused = self.player.is_paused();
+        self.song_elapsed = elapsed;
+        self.song_resumed_at = Instant::now();
+    }
 
-            if self.paused && !was_paused {
-                self.song_elapsed += self.song_resumed_at.elapsed();
-            } else if !self.paused && was_paused {
-                self.song_resumed_at = Instant::now();
-            }
-        }
+    fn has_next_song(&self) -> bool {
+        let tune = self.player.info();
+        tune.subsong < tune.subsongs
     }
 
     pub fn next_song(&mut self) {
-        if self.current_song < self.total_songs {
-            self.current_song += 1;
-            self.load_song_on_player(self.current_song);
-            self.reset_song_timer();
-        }
+        self.goto_song(self.player.info().subsong.saturating_add(1));
     }
 
     pub fn prev_song(&mut self) {
-        if self.current_song > 1 {
-            self.current_song -= 1;
-            self.load_song_on_player(self.current_song);
-            self.reset_song_timer();
-        }
+        self.goto_song(self.player.info().subsong.saturating_sub(1));
     }
 
+    /// Restarts at `song`; does nothing if the tune has no such subsong.
     pub fn goto_song(&mut self, song: u16) {
-        if (1..=self.total_songs).contains(&song) {
-            self.current_song = song;
-            self.load_song_on_player(song);
-            self.reset_song_timer();
+        match self.player.select_subsong(song) {
+            Ok(()) => {}
+            Err(EngineError::NoSuchSubsong { .. }) => return,
+            Err(why) => self.show_error(format!("Init error: {why}")),
         }
+        self.start_song_clock();
     }
 
-    fn load_song_on_player(&mut self, song: u16) {
-        let error = match self.player.lock() {
-            Ok(mut player) => player
-                .load_song(song)
-                .err()
-                .map(|e| format!("Init error: {e}")),
-            Err(_) => Some("Init error: player lock poisoned".to_string()),
-        };
-        if let Some(msg) = error {
-            self.show_error(msg);
-        }
-
-        // Avoid &mut self / &str borrow conflict by computing the timeout before reborrowing.
-        let timeout = {
-            let md5 = self
-                .current_browser_sid
-                .as_ref()
-                .map_or(&self.sid_file.md5, |s| &s.md5);
-            self.hvsc_browser
-                .song_duration(md5, song)
-                .unwrap_or(self.default_timeout)
-        };
-        self.song_timeout = timeout;
-    }
-
-    /// Cycles the chip model for the currently selected SID.
-    /// For multi-SID tunes, pressing 's' repeatedly cycles through all SIDs.
-    pub fn switch_chip(&mut self) {
-        if let Ok(mut player) = self.player.lock() {
-            // Ensure selected_sid is valid for current SID count
-            let sid_count = player.sid_count();
-            if self.selected_sid >= sid_count {
-                self.selected_sid = 0;
-            }
-
-            player.switch_chip_model(self.selected_sid);
-            self.chip_models = player.chip_models().to_vec();
-
-            // Cycle to next SID for the next 's' press
-            if sid_count > 1 {
-                self.selected_sid = (self.selected_sid + 1) % sid_count;
-            }
-        }
+    /// Steps the emulated hardware; pressing 's' repeatedly visits every variant.
+    pub fn cycle_hardware(&mut self) {
+        self.player.cycle_hardware();
     }
 
     pub fn toggle_browser_focus(&mut self) {
@@ -359,9 +299,8 @@ impl<'a> App<'a> {
             let subsong = entry.subsong;
 
             match entry.load() {
-                Ok(sid_file) => {
-                    let song = subsong.unwrap_or(sid_file.start_song);
-                    if self.play_sid_file(sid_file, song, source) {
+                Ok(module) => {
+                    if self.play_module(&module, subsong, source) {
                         self.playlist_browser.state.select(Some(idx));
                         return;
                     }
@@ -383,9 +322,8 @@ impl<'a> App<'a> {
 
         let source = entry.url(&self.hvsc_browser.base_url);
         match entry.load(&self.hvsc_browser.base_url) {
-            Ok(sid_file) => {
-                let start_song = sid_file.start_song;
-                self.play_sid_file(sid_file, start_song, source);
+            Ok(module) => {
+                self.play_module(&module, None, source);
             }
             Err(e) => {
                 self.show_error(format!("Skipped: {e}"));
@@ -409,9 +347,8 @@ impl<'a> App<'a> {
             self.hvsc_browser.selected = idx;
             let source = entry.url(&base_url);
             match entry.load(&base_url) {
-                Ok(sid_file) => {
-                    let start_song = sid_file.start_song;
-                    if self.play_sid_file(sid_file, start_song, source) {
+                Ok(module) => {
+                    if self.play_module(&module, None, source) {
                         return;
                     }
                 }
@@ -424,36 +361,14 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Attempts to play a SID file. Returns true on success, false on failure.
-    fn play_sid_file(&mut self, sid_file: SidFile, song: u16, source: String) -> bool {
-        self.current_song = song;
-        self.total_songs = sid_file.songs;
-
-        let error = match self.player.lock() {
-            Ok(mut player) => {
-                let res = player.load_sid_file(&sid_file, song);
-                match res {
-                    Ok(_) => {
-                        self.chip_models = player.chip_models().to_vec();
-                        self.selected_sid = 0;
-                        None
-                    }
-                    Err(e) => Some(format!("Skipped: {e}")),
-                }
-            }
-            Err(_) => Some("Skipped: player lock poisoned".to_string()),
-        };
-
-        if let Some(msg) = error {
-            self.show_error(msg);
+    /// Attempts to play a module. Returns false, with a popup, if it cannot.
+    fn play_module(&mut self, module: &Module, subsong: Option<u16>, source: String) -> bool {
+        if let Err(why) = self.player.play_from_playlist(module, subsong) {
+            self.show_error(format!("Skipped: {why}"));
             return false;
         }
-
-        self.update_song_timeout(&sid_file.md5, song);
-        self.current_browser_sid = Some(sid_file);
+        self.start_song_clock();
         self.current_source = Some(source);
-        self.song_elapsed = Duration::ZERO;
-        self.song_resumed_at = Instant::now();
         true
     }
 
@@ -461,7 +376,7 @@ impl<'a> App<'a> {
         let Some(source) = &self.current_source else {
             return;
         };
-        let subsong = Some(self.current_song);
+        let subsong = Some(self.player.info().subsong);
         self.playlist_browser.playlist.add(source, subsong);
         self.playlist_modified = true;
     }
@@ -576,9 +491,8 @@ impl<'a> App<'a> {
             let source = entry.url(&self.hvsc_browser.base_url);
 
             match entry.load(&self.hvsc_browser.base_url) {
-                Ok(sid_file) => {
-                    let start_song = sid_file.start_song;
-                    if self.play_sid_file(sid_file, start_song, source) {
+                Ok(module) => {
+                    if self.play_module(&module, None, source) {
                         self.hvsc_search_index = idx;
                         return;
                     }
@@ -617,12 +531,8 @@ impl<'a> App<'a> {
     pub fn show_error(&mut self, msg: String) {
         self.popup = Popup::Error(msg);
         // Pause playback so user can read the error
-        if let Ok(mut player) = self.player.lock()
-            && !player.is_paused()
-        {
-            player.toggle_pause();
-            self.paused = true;
-            self.song_elapsed += self.song_resumed_at.elapsed();
+        if !self.player.is_paused() {
+            self.toggle_pause();
         }
     }
 
@@ -637,5 +547,169 @@ impl<'a> App<'a> {
         } else {
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{Engine, Frame, Progress, TuneInfo, Voices};
+
+    /// What a file's only byte makes the fake engine do.
+    const STEADY: u8 = 0;
+    const ENDS: u8 = 1;
+    const CRASHES: u8 = 2;
+    const WILL_NOT_OPEN: u8 = 3;
+
+    const ENDS_TWICE: u8 = 4;
+
+    /// The kind and the current subsong.
+    struct Fake(u8, u16);
+
+    impl Engine for Fake {
+        fn render(&mut self, _: &mut [Frame]) -> Result<Progress, EngineError> {
+            match self.0 {
+                ENDS | ENDS_TWICE => Ok(Progress::Ended),
+                CRASHES => Err(EngineError::Failed("crashed".into())),
+                _ => Ok(Progress::Playing),
+            }
+        }
+
+        fn select_subsong(&mut self, subsong: u16) -> Result<(), EngineError> {
+            self.1 = subsong;
+            Ok(())
+        }
+
+        fn info(&self) -> TuneInfo {
+            TuneInfo {
+                title: self.0.to_string(),
+                subsong: self.1,
+                subsongs: if self.0 == ENDS_TWICE { 2 } else { 1 },
+                ..TuneInfo::default()
+            }
+        }
+
+        fn voices(&self) -> Voices {
+            Voices::default()
+        }
+    }
+
+    fn open(module: &Module) -> Result<Box<dyn Engine>, EngineError> {
+        match module.bytes[0] {
+            WILL_NOT_OPEN => Err(EngineError::Failed("will not open".into())),
+            kind => Ok(Box::new(Fake(kind, 1))),
+        }
+    }
+
+    /// An app playing the first of `kinds`, with one playlist entry for each.
+    /// `name` keeps tests running at the same time out of each other's files.
+    fn app_playing(name: &str, kinds: &[u8]) -> App {
+        let dir = std::env::temp_dir().join(format!("crabsid-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut playlist = Playlist::default();
+        for (i, kind) in kinds.iter().enumerate() {
+            let path = dir.join(i.to_string());
+            std::fs::write(&path, [*kind]).unwrap();
+            playlist.add(path.to_str().unwrap(), None);
+        }
+        let mut app = App::offline(TuiConfig {
+            player: Player::new(Box::new(|module, _| open(module))),
+            playlist,
+            playlist_path: PathBuf::new(),
+            focus_hvsc: false,
+            playlist_modified: false,
+            hvsc_url: "",
+            playtime_secs: 180,
+            color_scheme: 0,
+        });
+        app.load_selected();
+        app
+    }
+
+    /// One callback from the sound card.
+    fn play_buffer(app: &App) {
+        app.player.audio_source()(&mut [[0.0; 2]]);
+    }
+
+    fn dismiss_error(app: &mut App) {
+        assert!(matches!(app.popup, Popup::Error(_)), "no error shown");
+        app.close_popup();
+        app.toggle_pause();
+        app.update();
+    }
+
+    macro_rules! assert_playing {
+        ($app:expr, $kind:expr) => {
+            assert_eq!($app.player.info().title, $kind.to_string())
+        };
+    }
+
+    #[test]
+    fn end_of_tune_starts_the_next() {
+        let mut app = app_playing("end", &[ENDS, STEADY]);
+        app.update();
+        assert_playing!(app, ENDS);
+        play_buffer(&app);
+        app.update();
+        assert_playing!(app, STEADY);
+    }
+
+    #[test]
+    fn every_subsong_plays_before_the_next_tune() {
+        let mut app = app_playing("subsongs", &[ENDS_TWICE, STEADY]);
+        app.song_elapsed = Duration::from_secs(100);
+        play_buffer(&app);
+        app.update();
+        // One end must move one step, however often the display updates.
+        app.update();
+        assert_playing!(app, ENDS_TWICE);
+        assert_eq!(app.player.info().subsong, 2);
+        assert!(app.song_elapsed_total() < Duration::from_secs(100));
+        play_buffer(&app);
+        app.update();
+        assert_playing!(app, STEADY);
+    }
+
+    // An end reported while an error is open must not be forgotten.
+    #[test]
+    fn end_behind_an_error_still_starts_the_next() {
+        let mut app = app_playing("behind", &[ENDS, WILL_NOT_OPEN, STEADY]);
+        app.browser_next();
+        play_buffer(&app);
+        app.load_selected();
+        app.update();
+        dismiss_error(&mut app);
+        assert_playing!(app, STEADY);
+    }
+
+    #[test]
+    fn bad_entry_after_an_end_can_be_skipped() {
+        let mut app = app_playing("skip", &[ENDS, WILL_NOT_OPEN, STEADY]);
+        play_buffer(&app);
+        app.update();
+        dismiss_error(&mut app);
+        assert_playing!(app, STEADY);
+    }
+
+    #[test]
+    fn pause_holds_even_if_the_tune_just_ended() {
+        let mut app = app_playing("pause", &[ENDS, STEADY]);
+        play_buffer(&app);
+        app.toggle_pause();
+        app.update();
+        assert!(app.player.is_paused());
+        app.toggle_pause();
+        app.update();
+        assert_playing!(app, STEADY);
+    }
+
+    #[test]
+    fn crash_shows_an_error_and_pauses() {
+        let mut app = app_playing("crash", &[CRASHES, STEADY]);
+        play_buffer(&app);
+        app.update();
+        assert!(matches!(&app.popup, Popup::Error(why) if why.contains("crashed")));
+        assert!(app.paused && app.player.is_paused());
+        assert_playing!(app, CRASHES);
     }
 }

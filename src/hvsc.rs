@@ -3,7 +3,7 @@
 
 //! HVSC (High Voltage SID Collection) browser with STIL metadata support.
 
-use crate::sid_file::SidFile;
+use crate::engine::Module;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read};
@@ -235,7 +235,7 @@ impl SonglengthsDatabase {
         Self { entries }
     }
 
-    /// Looks up song durations by MD5 hash. Expects lowercase hex (matches `SidFile::md5`).
+    /// Looks up song durations by MD5 hash. Expects lowercase hex (matches `TuneInfo::md5`).
     pub fn get(&self, md5: &str) -> Option<&[std::time::Duration]> {
         self.entries.get(md5).map(|v| v.as_slice())
     }
@@ -284,13 +284,14 @@ impl HvscEntry {
         format!("{base_url}{}", self.path)
     }
 
-    /// Loads this entry as a SID file (only valid for files).
-    pub fn load(&self, base_url: &str) -> io::Result<SidFile> {
+    /// Fetches this entry (only valid for files).
+    pub fn load(&self, base_url: &str) -> io::Result<Module> {
         if self.is_dir {
             return Err(io::Error::other("Cannot load directory as SID file"));
         }
-        let bytes = fetch_bytes(&self.url(base_url))?;
-        SidFile::parse(&bytes)
+        let source = self.url(base_url);
+        let bytes = fetch_bytes(&source)?;
+        Ok(Module { source, bytes })
     }
 }
 

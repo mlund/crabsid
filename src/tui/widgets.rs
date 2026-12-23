@@ -3,6 +3,7 @@
 
 //! Display state structs for VU meters and oscilloscopes.
 
+use crate::engine::{Trace, Voices};
 use std::time::Instant;
 
 /// Number of samples to display in oscilloscope (downsampled from player buffer)
@@ -16,7 +17,7 @@ const PEAK_HOLD_MS: u128 = 500;
 const SCOPE_PERSISTENCE: f32 = 0.6;
 
 /// VU meter state with smoothed decay for visual appeal.
-/// Supports dynamic voice count (3/6/9 for 1/2/3 SIDs).
+/// The voice count follows the tune.
 pub struct VuMeter {
     pub levels: Vec<f32>,
     pub peaks: Vec<f32>,
@@ -34,14 +35,18 @@ impl VuMeter {
         }
     }
 
-    /// Update meters with new envelope values, applying smoothing.
+    /// Update meters with new levels, applying smoothing.
     /// Resizes internal storage if voice count changes.
-    pub fn update(&mut self, envelope: &[u8]) {
-        self.resize_if_needed(envelope.len());
+    /// An idle player has no voices; the meters then keep their shape.
+    pub fn update(&mut self, Voices { voices, .. }: &Voices) {
+        if voices.is_empty() {
+            return;
+        }
+        self.resize_if_needed(voices.len());
 
         let now = Instant::now();
-        for (i, &env) in envelope.iter().enumerate() {
-            let target = f32::from(env) / 255.0;
+        for (i, voice) in voices.iter().enumerate() {
+            let target = voice.level;
 
             // Fast attack, slow decay for classic VU behavior
             self.levels[i] = if target > self.levels[i] {
@@ -75,10 +80,12 @@ impl VuMeter {
     }
 }
 
-/// Per-voice envelope scope buffers.
-/// Supports dynamic voice count (3/6/9 for 1/2/3 SIDs).
+/// Per-voice scope buffers.
+/// The voice count follows the tune.
 pub struct VoiceScopes {
     pub samples: Vec<Vec<f32>>,
+    /// What the samples are, and so their range.
+    pub trace: Trace,
 }
 
 impl VoiceScopes {
@@ -88,24 +95,24 @@ impl VoiceScopes {
             samples: (0..voice_count)
                 .map(|_| vec![0.0; SCOPE_DISPLAY_SAMPLES])
                 .collect(),
+            trace: Trace::default(),
         }
     }
 
-    /// Downsample from player envelope buffers to display resolution.
+    /// Fits the player's scopes to the display resolution.
     /// Applies persistence smoothing for easier reading.
-    pub fn update(&mut self, raw_samples: &[Vec<f32>]) {
-        self.resize_if_needed(raw_samples.len());
+    pub fn update(&mut self, Voices { voices, trace }: &Voices) {
+        if voices.is_empty() {
+            return;
+        }
+        self.resize_if_needed(voices.len());
+        self.trace = *trace;
 
-        for (display, raw) in self.samples.iter_mut().zip(raw_samples.iter()) {
-            if raw.is_empty() {
-                continue;
-            }
-            let step = raw.len() / SCOPE_DISPLAY_SAMPLES;
-            if step == 0 {
-                continue;
-            }
+        for (display, voice) in self.samples.iter_mut().zip(voices) {
+            let raw = &voice.scope;
             for (i, sample) in display.iter_mut().enumerate() {
-                let new_val = raw.get(i * step).copied().unwrap_or(0.0);
+                let nearest = i * raw.len() / SCOPE_DISPLAY_SAMPLES;
+                let new_val = raw.get(nearest).copied().unwrap_or(0.0);
                 // Blend old and new for persistence effect
                 *sample = sample.mul_add(SCOPE_PERSISTENCE, new_val * (1.0 - SCOPE_PERSISTENCE));
             }
@@ -122,5 +129,55 @@ impl VoiceScopes {
     /// Returns the number of voices being tracked.
     pub fn voice_count(&self) -> usize {
         self.samples.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Voice;
+
+    /// Updates needed for the persistence blend to settle.
+    const SETTLE: usize = 100;
+
+    fn voices(count: usize, scope: Vec<f32>) -> Voices {
+        Voices {
+            voices: vec![Voice { level: 1.0, scope }; count],
+            trace: Trace::Waveform,
+        }
+    }
+
+    macro_rules! scope_length_tests {
+        ($($name:ident: $length:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    let ramp = (0..$length).map(|i| i as f32 / $length as f32).collect();
+                    let mut scopes = VoiceScopes::with_voice_count(3);
+                    let tune = voices(4, ramp);
+                    (0..SETTLE).for_each(|_| scopes.update(&tune));
+                    assert_eq!((scopes.voice_count(), scopes.trace), (4, Trace::Waveform));
+                    let shown = &scopes.samples[3];
+                    assert!((shown[SCOPE_DISPLAY_SAMPLES / 2] - 0.5).abs() < 0.02);
+                    assert!(shown[SCOPE_DISPLAY_SAMPLES - 1] > 0.95);
+                }
+            )*
+        };
+    }
+
+    // Engines choose their own history length; all of it must be shown.
+    scope_length_tests! {
+        scope_shorter_than_the_display: 100,
+        scope_longer_than_the_display: 1024,
+        scope_not_a_multiple_of_the_display: 700,
+    }
+
+    #[test]
+    fn idle_player_leaves_the_widgets_their_shape() {
+        let mut meter = VuMeter::with_voice_count(3);
+        let mut scopes = VoiceScopes::with_voice_count(3);
+        meter.update(&Voices::default());
+        scopes.update(&Voices::default());
+        assert_eq!((meter.voice_count(), scopes.voice_count()), (3, 3));
     }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-use crate::sid_file::SidFile;
+use crate::engine::Module;
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
@@ -17,7 +17,7 @@ const DEFAULT_PLAYLIST: &[&str] = &[
     "H/Hannula_Antti/Eternity_2SID.sid",
 ];
 
-/// A single entry in a playlist, representing a SID tune source.
+/// A single entry in a playlist, naming where a tune is.
 #[derive(Debug, Clone)]
 pub struct PlaylistEntry {
     /// Original source (file path or URL)
@@ -51,12 +51,12 @@ impl PlaylistEntry {
         self.source.starts_with("http://") || self.source.starts_with("https://")
     }
 
-    /// Loads the SID file from this entry's source.
-    pub fn load(&self) -> io::Result<SidFile> {
+    /// Fetches the music file from disk or the network.
+    pub fn load(&self) -> io::Result<Module> {
         if self.is_url() {
             load_from_url(&self.source)
         } else {
-            SidFile::load(&self.source)
+            Module::read(&self.source)
         }
     }
 }
@@ -77,8 +77,8 @@ pub(crate) fn extract_filename(path: &str) -> String {
     path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
 }
 
-/// Fetches and parses a SID file from a URL.
-fn load_from_url(url: &str) -> io::Result<SidFile> {
+/// Fetches a music file from a URL.
+fn load_from_url(url: &str) -> io::Result<Module> {
     let response = ureq::get(url)
         .call()
         .map_err(|e| io::Error::other(e.to_string()))?;
@@ -86,10 +86,13 @@ fn load_from_url(url: &str) -> io::Result<SidFile> {
     let mut bytes = Vec::new();
     response.into_body().into_reader().read_to_end(&mut bytes)?;
 
-    SidFile::parse(&bytes)
+    Ok(Module {
+        source: url.to_string(),
+        bytes,
+    })
 }
 
-/// A playlist of SID tunes loaded from an m3u file.
+/// A playlist loaded from an m3u file.
 #[derive(Debug, Clone, Default)]
 pub struct Playlist {
     pub entries: Vec<PlaylistEntry>,
@@ -216,6 +219,14 @@ mod tests {
         with_subsong: "file.sid@3" => ("file.sid", Some(3)),
         url_with_subsong: "https://example.com/tune.sid@2" => ("https://example.com/tune.sid", Some(2)),
         invalid_subsong: "file.sid@abc" => ("file.sid@abc", None),
+    }
+
+    // Whether a file is music is for the engines to say, not the playlist.
+    #[test]
+    fn entry_loads_any_file() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+        let module = PlaylistEntry::new(path).unwrap().load().unwrap();
+        assert_eq!(module.bytes, fs::read(path).unwrap());
     }
 
     macro_rules! filename_tests {
