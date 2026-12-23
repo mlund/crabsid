@@ -4,7 +4,7 @@
 //! The user's own files.
 
 use super::{Collection, Entry, below, read_folder};
-use crate::engine::{Formats, HEAD_BYTES, Module};
+use crate::engine::{Formats, HEAD_BYTES, LARGEST_FILE, Module};
 use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -51,14 +51,18 @@ impl Collection for LocalFiles {
 
 fn head(path: &Path) -> io::Result<Vec<u8>> {
     let mut head = Vec::new();
-    let most = HEAD_BYTES as u64;
-    File::open(path)?.take(most).read_to_end(&mut head)?;
+    let file = File::open(path)?;
+    if file.metadata()?.len() > LARGEST_FILE {
+        return Err(io::ErrorKind::FileTooLarge.into());
+    }
+    file.take(HEAD_BYTES as u64).read_to_end(&mut head)?;
     Ok(head)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collection::Kind;
     use crate::collection::testing::{TempFolder, collection_contract_tests};
     use crate::engine::TuneInfo;
     use crate::engine::testing::FakeFormat;
@@ -90,6 +94,17 @@ mod tests {
             .map(|e| e.name)
             .collect();
         assert_eq!(names, ["no extension", "TUNE.by name"]);
+    }
+
+    #[test]
+    fn huge_files_are_not_music() {
+        let folder = TempFolder::new();
+        for (name, length) in [("TUNE.a", LARGEST_FILE), ("TUNE.b", LARGEST_FILE + 1)] {
+            let file = File::create(folder.path().join(name)).unwrap();
+            file.set_len(length).unwrap();
+        }
+        let listed = files_in(folder.path()).list("").unwrap();
+        assert_eq!(listed, [Entry::new("", "TUNE.a", Kind::Tune)]);
     }
 
     // A playlist has one line for each tune.

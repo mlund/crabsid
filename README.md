@@ -4,7 +4,7 @@
 [![Downloads](https://img.shields.io/github/downloads/mlund/crabsid/total)](https://github.com/mlund/crabsid/releases)
 [![License](https://img.shields.io/github/license/mlund/crabsid)](LICENSE)
 
-A TUI and command-line SID music player for C64 SID music playback. Written in Rust and emulates the MOS 6502 CPU and MOS 6581/8580 SID chip using ReSid. Supports multi-SID tunes with 2-3 chips for 6-9 voice playback.
+A TUI and command-line player for C64 SID and Amiga music. Written in Rust and emulates the MOS 6502 CPU and MOS 6581/8580 SID chip using ReSid. Supports multi-SID tunes with 2-3 chips for 6-9 voice playback. Amiga music is played by the original Amiga players from [UADE](https://zakalwe.fi/uade/), on an emulated Amiga.
 
 <img width="800" alt="Image" src="https://github.com/user-attachments/assets/e496456b-5052-46b0-9340-f498795074ff" />
 
@@ -19,13 +19,14 @@ A TUI and command-line SID music player for C64 SID music playback. Written in R
 - ⏭️ **Multi-Song Navigation** — Prev/next subsong controls
 - 🌐 **HVSC Browser** — Browse and stream directly from the High Voltage SID Collection
 - 🔍 **HVSC Search** — Search across 50,000+ SID files by path, title, or artist
+- 🕹️ **Amiga Music** — ProTracker, AHX, Future Player and many more formats, in stereo
 - ⏱️ **Songlengths** — Auto-advances using HVSC song duration database
 - 📁 **Local Files** — Browse the music in your home folder
 - 💾 **Offline** — Played HVSC tunes and visited folders are kept for next time, or use a local HVSC copy with `file://` URLs
 - 📋 **Playlist Support** — M3U playlists with local files and URLs
 - 🖥️ **Terminal UI** — Powered by ratatui
-  - 📊 VU meters showing per-voice envelope levels (3/6/9 voices)
-  - 〰️ Oscilloscope displaying envelope waveforms for all voices
+  - 📊 VU meters for every voice
+  - 〰️ Oscilloscopes showing SID envelopes and Amiga waveforms
   - 🔄 Real-time chip model switching (per-SID for multi-SID tunes)
   - 🎨 Color schemes (C64, Dracula, Monokai, Gruvbox, and more)
 - 🦀 **Written in pure Rust** with shameless use of coding agents
@@ -62,6 +63,7 @@ cargo install --git https://github.com/mlund/crabsid
 crabsid                          # Start with your playlist
 crabsid music.sid                # Play file and add to playlist
 crabsid music.sid --song 3       # Play subsong 3
+crabsid mod.title                # Play Amiga music
 crabsid music.sid --chip 8580    # Force 8580 chip emulation
 crabsid -l mylist.m3u            # Load playlist
 crabsid --no-tui music.sid       # Headless mode
@@ -76,7 +78,7 @@ crabsid --hvsc-url file:///path/to/HVSC/C64Music  # Use local HVSC
 | `Space` | Pause/Resume                     |
 | `1-9`   | Jump to subsong 1-9              |
 | `+/-`   | Next/previous subsong            |
-| `s`     | Cycle SID chip model (6581/8580) |
+| `s`     | Cycle SID chip model (6581/8580); no effect on Amiga music |
 | `c`     | Color scheme picker              |
 | `a`     | Add current song to playlist     |
 
@@ -107,9 +109,19 @@ crabsid --hvsc-url file:///path/to/HVSC/C64Music  # Use local HVSC
 | `--playtime <SECS>`     | Max song duration before auto-advance (default: 180) |
 | `--no-tui`              | Disable TUI, simple text output                      |
 
+## Amiga Music
+
+Amiga files play from *Local files*, playlists and the command line.
+
+- *Local files* shows those that are recognised by their content or by a name such as `fp.title`. Others, such as `title.fp`, still open from the command line or a playlist.
+- Some formats keep their samples in a second file, such as `smpl.title` for `mdat.title`. Keep both in the same folder.
+- Packed files and archives must be unpacked first.
+- Song lengths are not known, so every tune stops after `--playtime` (3 minutes unless you set it), if it has not ended by then.
+- Large modules from the first, 15-sample trackers are not shown in *Local files*, but still open.
+
 ## Limitations
 
-The emulator covers all frame-driven and CIA-driven PSID tunes, and the CIA1-Timer-A subset of RSID files (≈80% of the RSID corpus).
+The SID emulator covers all frame-driven and CIA-driven PSID tunes, and the CIA1-Timer-A subset of RSID files (≈80% of the RSID corpus).
 Tunes that need anything else are skipped with a clear error.
 
 Out of scope today:
@@ -124,6 +136,7 @@ Out of scope today:
 
 The `crabsid` crate is licensed under the GNU General Public License v3.0 due to its dependency on `residfp-rs`.
 Individual source files are MIT licensed.
+The Amiga players from UADE, which are built into the program, have licenses of their own: see [COPYING.uade](https://github.com/mlund/uade-rs/blob/master/COPYING.uade).
 
 ## Architecture
 
@@ -131,7 +144,7 @@ Individual source files are MIT licensed.
 flowchart TB
     subgraph Input
         CLI[CLI args]
-        SID[.sid file]
+        SID[Music file]
         M3U[.m3u playlist]
         HVSC[(HVSC online<br/>or a local copy)]
         LOCAL[(Local files)]
@@ -148,10 +161,13 @@ flowchart TB
         CIA -.IRQ.-> CPU
     end
 
+    AMIGA[Amiga Engine<br/>UADE's players on a 68020 + Paula]
+
     PLAYER[Player<br/>pause, errors, silence]
     ENGINE{{Engine interface<br/>stereo audio, tune info, voices}}
     PLAYER --> ENGINE
     ENGINE --> Core
+    ENGINE --> AMIGA
 
     subgraph Audio["Audio Thread (cpal callback)"]
         AUDIO[cpal stream]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! CrabSid - A SID music player for Commodore 64 .sid files.
+//! CrabSid - A player for music from old computers.
 
 #![deny(missing_docs)]
 
@@ -27,9 +27,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Parser)]
-#[command(name = "crabsid", version, about = "C64 SID music player in pure Rust")]
+#[command(
+    name = "crabsid",
+    version,
+    about = "Player for music from old computers, in pure Rust"
+)]
 struct Args {
-    /// SID file(s) to play or add to playlist
+    /// Music file(s) to play or add to playlist
     #[arg(name = "FILE")]
     files: Vec<PathBuf>,
 

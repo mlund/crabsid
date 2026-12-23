@@ -374,6 +374,7 @@ dependencies = [
  "residfp",
  "serde",
  "toml",
+ "uade",
  "ureq",
 ]
 
@@ -565,6 +566,24 @@ name = "either"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "48c757948c5ede0e46177b7add2e67155f70e33c07fea8284df6576da70b3719"
+
+[[package]]
+name = "emu198x-commodore-paula-8364"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "817109df169d19715408da1dd680a5fa09c2b633763b2e1b399c3aa88f075776"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "emu198x-mos-cia-8520"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "da28d1805c69739a3a5eff3587261a362f1ecb9fd93b3791bb132543d12688d7"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "equivalent"
@@ -993,6 +1012,12 @@ checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
 dependencies = [
  "hashbrown 0.16.1",
 ]
+
+[[package]]
+name = "m68k"
+version = "0.18.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bf6e97d26f51fa4d2f8b19cf9bcfe62f6f6e32cd6cc8bfcde1fe5710fa36ed98"
 
 [[package]]
 name = "mac_address"
@@ -2160,6 +2185,16 @@ name = "typenum"
 version = "1.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40ce102ab67701b8526c123c1bab5cbe42d7040ccfd0f64af1a385808d2f43de"
+
+[[package]]
+name = "uade"
+version = "0.3.0"
+source = "git+https://github.com/mlund/uade-rs?rev=5524174#5524174f3ca4366efa1aba6a83e982e79ec9b51f"
+dependencies = [
+ "emu198x-commodore-paula-8364",
+ "emu198x-mos-cia-8520",
+ "m68k",
+]
 
 [[package]]
 name = "ucd-trie"

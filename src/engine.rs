@@ -163,7 +163,11 @@ impl fmt::Display for EngineError {
 impl Error for EngineError {}
 
 /// Enough of a file for [`Format::recognises`] to tell.
-pub const HEAD_BYTES: usize = 4096;
+pub const HEAD_BYTES: usize = 64 * 1024;
+
+/// Nothing larger is listed: all the music here fits a small computer's memory,
+/// while a film may well have a name like a tune's.
+pub const LARGEST_FILE: u64 = 8 * 1024 * 1024;
 
 /// A family of music files, and how to start one. Holds the user's preferences
 /// for them, so that nobody else has to know what there is to prefer.
@@ -273,8 +277,12 @@ pub mod testing {
     }
 
     pub fn module(bytes: &[u8]) -> Module {
+        module_from("", bytes)
+    }
+
+    pub fn module_from(source: &str, bytes: &[u8]) -> Module {
         Module {
-            source: String::new(),
+            source: source.into(),
             bytes: bytes.to_vec(),
         }
     }
