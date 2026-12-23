@@ -87,16 +87,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     collections.extend(local_files(&formats));
     let browser = Browser::new(collections);
 
-    // The CLI wins over the playlist; with neither, the player stays idle and
-    // the TUI starts in the browser so the user can pick a tune.
-    let (first, stored_subsong) = if let Some(file) = args.files.first() {
-        (Some(Module::read(file)?), None)
-    } else if let Some(entry) = playlist.entries.first() {
-        (Some(browser.fetch(&entry.source)?), entry.subsong)
-    } else {
-        (None, None)
-    };
-
     // Probe the audio device first so engines render at the device rate.
     let audio = AudioOutput::probe()?;
 
@@ -104,14 +94,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut player = Player::new(Box::new(move |module, subsong| {
         formats.open(module, subsong, sample_rate)
     }));
-    if let Some(module) = first {
-        let started = match args.song {
-            Some(_) => player.play(&module, args.song),
-            None => player.play_from_playlist(&module, stored_subsong),
-        };
-        // A string, as `main` prints other errors in their debug form.
-        started.map_err(|why| why.to_string())?;
-    }
+    let started = start_first(&mut player, &args.files, args.song, &playlist, &browser);
+    // The rest of a saved playlist may still play, and the TUI is where to see
+    // which. Files the user asked for, or nobody to tell, make it an error.
+    let start_error = match started {
+        Err(why) if args.files.is_empty() && !args.no_tui => Some(why.to_string()),
+        started => started.map(|()| None)?,
+    };
 
     // The callback runs on cpal's internal audio thread.
     let _stream = audio.start(player.audio_source())?;
@@ -126,6 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             playlist,
             playlist_path,
             focus_collections,
+            start_error,
             playlist_modified,
             browser,
             playtime_secs: args.playtime,
@@ -137,6 +127,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+/// Starts the first file on the command line, or else the first in the playlist.
+/// With neither, the player stays idle so that the user can pick a tune.
+fn start_first(
+    player: &mut Player,
+    files: &[PathBuf],
+    song: Option<u16>,
+    playlist: &Playlist,
+    browser: &Browser,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (module, stored_subsong) = if let Some(file) = files.first() {
+        (Module::read(file)?, None)
+    } else if let Some(entry) = playlist.entries.first() {
+        (browser.fetch(&entry.source)?, entry.subsong)
+    } else {
+        return Ok(());
+    };
+    let started = match song {
+        Some(_) => player.play(&module, song),
+        None => player.play_from_playlist(&module, stored_subsong),
+    };
+    // A string, as `main` prints other errors in their debug form.
+    started.map_err(|why| why.to_string().into())
 }
 
 fn run_simple(tune: &TuneInfo) -> ! {
