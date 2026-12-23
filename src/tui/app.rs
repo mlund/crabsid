@@ -131,7 +131,18 @@ impl App {
         // why it cannot be done.
         let _ = app.browser.prepare(false);
         app.update_song_timeout();
+        if let Some(why) = config.start_error {
+            app.skip_first(&why);
+        }
         app
+    }
+
+    /// Reports that the first playlist entry cannot be played. The next one
+    /// starts when the user has read it, as after any other tune.
+    fn skip_first(&mut self, why: &str) {
+        self.ended = true;
+        self.show_error(format!("Skipped: {why}"));
+        self.give_up_after_last();
     }
 
     pub fn scheme(&self) -> &ColorScheme {
@@ -504,6 +515,21 @@ mod tests {
     /// An app playing the first of `kinds`, with one playlist entry for each.
     /// `name` keeps tests running at the same time out of each other's files.
     fn app_playing(name: &str, kinds: &[u8]) -> App {
+        let mut app = App::new(config(playlist_of(name, kinds), Browser::new(vec![])));
+        app.load_selected();
+        app
+    }
+
+    /// An app whose first playlist entry could not be started.
+    fn app_failing_to_start(name: &str, kinds: &[u8]) -> App {
+        let config = config(playlist_of(name, kinds), Browser::new(vec![]));
+        App::new(TuiConfig {
+            start_error: Some("not supported".into()),
+            ..config
+        })
+    }
+
+    fn playlist_of(name: &str, kinds: &[u8]) -> Playlist {
         let dir = std::env::temp_dir().join(format!("crabsid-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut playlist = Playlist::default();
@@ -512,15 +538,14 @@ mod tests {
             std::fs::write(&path, [*kind]).unwrap();
             playlist.add(path.to_str().unwrap(), None);
         }
-        let mut app = App::new(config(playlist, Browser::new(vec![])));
-        app.load_selected();
-        app
+        playlist
     }
 
     fn config(playlist: Playlist, browser: Browser) -> TuiConfig {
         TuiConfig {
             player: Player::new(Box::new(|module, _| open(module))),
             focus_collections: playlist.is_empty(),
+            start_error: None,
             playlist,
             playlist_path: PathBuf::new(),
             playlist_modified: false,
@@ -620,6 +645,25 @@ mod tests {
         app.update();
         dismiss_error(&mut app);
         assert!(matches!(app.popup, Popup::None), "tried again");
+    }
+
+    // Such as a SID tune, in a build without the C64.
+    #[test]
+    fn bad_first_entry_at_startup_can_be_skipped() {
+        let mut app = app_failing_to_start("startup", &[WILL_NOT_OPEN, STEADY]);
+        app.update();
+        assert_eq!(app.playlist_browser.selected_index(), 0);
+        dismiss_error(&mut app);
+        assert_playing!(app, STEADY);
+        assert_eq!(app.playlist_browser.selected_index(), 1);
+    }
+
+    #[test]
+    fn only_entry_failing_at_startup_leaves_the_player_idle() {
+        let mut app = app_failing_to_start("startup-only", &[WILL_NOT_OPEN]);
+        dismiss_error(&mut app);
+        assert!(matches!(app.popup, Popup::None));
+        assert_playing!(app, "");
     }
 
     #[test]

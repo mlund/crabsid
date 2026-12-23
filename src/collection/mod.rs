@@ -5,19 +5,16 @@
 //! Callers see only [`Collection`], so a new archive never reaches the UI.
 
 mod cache;
-mod hvsc;
 mod local;
 
 use crate::engine::{Module, TuneInfo};
-use cache::Cache;
-use hvsc::Hvsc;
-use local::LocalFiles;
+use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
-use std::{fs, iter};
 
-pub use hvsc::DEFAULT_URL as DEFAULT_HVSC_URL;
+pub use cache::Cache;
+pub use local::LocalFiles;
 
 /// Somewhere music is kept, as a tree of folders.
 ///
@@ -84,7 +81,7 @@ impl Entry {
         }
     }
 
-    fn new(folder: &str, name: &str, kind: Kind) -> Self {
+    pub fn new(folder: &str, name: &str, kind: Kind) -> Self {
         let path = match folder {
             "" => name.to_string(),
             _ => format!("{folder}/{name}"),
@@ -97,25 +94,13 @@ impl Entry {
     }
 
     /// The tune at `path`, for an index that knows only that.
-    fn tune(path: &str) -> Self {
+    pub fn tune(path: &str) -> Self {
         Self {
             path: path.to_string(),
             name: path.rsplit('/').next().unwrap_or(path).to_string(),
             kind: Kind::Tune,
         }
     }
-}
-
-/// Every collection there is, for the current user.
-pub fn all(hvsc_url: &str) -> Vec<Box<dyn Collection>> {
-    let caches = dirs::cache_dir().map(|folder| folder.join("crabsid"));
-    if let Some(folder) = &caches {
-        hvsc::remove_outdated_cache(folder);
-    }
-    let cache = Cache::new(caches.map(|folder| folder.join("hvsc")));
-    let hvsc: Box<dyn Collection> = Box::new(Hvsc::new(hvsc_url, cache));
-    let local = dirs::home_dir().map(|home| Box::new(LocalFiles::new(home)) as _);
-    iter::once(hvsc).chain(local).collect()
 }
 
 /// Loads the tune a playlist or the user names, from the collection it belongs
@@ -134,7 +119,7 @@ pub fn fetch(collections: &[Box<dyn Collection>], source: &str) -> io::Result<Mo
 }
 
 /// The contents of a URL or a file.
-fn read(source: &str) -> io::Result<Vec<u8>> {
+pub fn read(source: &str) -> io::Result<Vec<u8>> {
     if !is_url(source) {
         return fs::read(source);
     }
@@ -153,14 +138,18 @@ pub fn is_url(source: &str) -> bool {
 }
 
 /// The path in a `file://` URL.
-fn local_path(url: &str) -> Option<&str> {
+pub fn local_path(url: &str) -> Option<&str> {
     url.strip_prefix("file://")
 }
 
 /// Lists `folder` below `top` on disk, with the files that are `wanted`.
 /// Leaves out hidden files, and names that a playlist cannot hold: those with
 /// line breaks or invalid Unicode.
-fn read_folder(top: &Path, folder: &str, wanted: impl Fn(&Path) -> bool) -> io::Result<Vec<Entry>> {
+pub fn read_folder(
+    top: &Path,
+    folder: &str,
+    wanted: impl Fn(&Path) -> bool,
+) -> io::Result<Vec<Entry>> {
     let entries = fs::read_dir(below(top, folder)?)?
         .flatten()
         .filter_map(|file| {
@@ -201,7 +190,7 @@ fn below(top: &Path, path: &str) -> io::Result<PathBuf> {
 }
 
 /// Folders first, then by name whatever the case.
-fn sorted(mut entries: Vec<Entry>) -> Vec<Entry> {
+pub fn sorted(mut entries: Vec<Entry>) -> Vec<Entry> {
     entries.sort_by_cached_key(|entry| (entry.kind, entry.name.to_lowercase()));
     entries
 }
@@ -211,19 +200,6 @@ pub mod testing {
     use super::*;
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
-
-    /// The smallest file that an engine will open.
-    pub const TUNE: &[u8] = &{
-        let mut file = [0; 0x80];
-        file[0] = b'P';
-        file[1] = b'S';
-        file[2] = b'I';
-        file[3] = b'D';
-        // Version 2, whose data starts at 0x7C.
-        file[5] = 2;
-        file[7] = 0x7C;
-        file
-    };
 
     /// A collection in memory. Anything with "broken" in its name fails, and
     /// each tune contains its own path.
@@ -358,41 +334,30 @@ pub mod testing {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::testing::{TUNE, TempFolder};
-    use super::*;
-
-    fn music() -> TempFolder {
+    /// A folder for [`collection_contract_tests`], full of copies of `tune`.
+    pub fn music(tune: &[u8]) -> TempFolder {
         let folder = TempFolder::new();
-        folder.write("MUSICIANS/b.sid", TUNE);
-        folder.write("MUSICIANS/A.sid", TUNE);
-        folder.write("MUSICIANS/Zed/deep.sid", [TUNE, b"deep"].concat());
-        folder.write("MUSICIANS/.hidden.sid", TUNE);
+        folder.write("MUSICIANS/b.sid", tune);
+        folder.write("MUSICIANS/A.sid", tune);
+        folder.write("MUSICIANS/Zed/deep.sid", [tune, b"deep"].concat());
+        folder.write("MUSICIANS/.hidden.sid", tune);
         folder.write("MUSICIANS/notes.txt", "no music");
         folder
     }
 
-    fn local_hvsc(folder: &TempFolder) -> Box<dyn Collection> {
-        let url = format!("file://{}", folder.path().display());
-        Box::new(Hvsc::new(&url, Cache::new(None)))
-    }
-
-    fn local_files(folder: &TempFolder) -> Box<dyn Collection> {
-        Box::new(LocalFiles::new(folder.path().to_path_buf()))
-    }
-
-    /// What every collection must do, whatever is behind it.
-    macro_rules! contract_tests {
-        ($($name:ident: $open:expr,)*) => {
+    /// What every collection must do, whatever is behind it. `$open` makes one
+    /// of a folder with copies of `$tune`.
+    macro_rules! collection_contract_tests {
+        ($($name:ident: $tune:expr, $open:expr,)*) => {
             $(mod $name {
                 use super::*;
+                use $crate::collection::testing::music;
+                use $crate::collection::{Entry, Kind, fetch};
 
                 #[test]
                 fn lists_folders_first_then_tunes() {
-                    let folder = music();
+                    let folder = music($tune);
                     let entries = $open(&folder).list("MUSICIANS").unwrap();
                     let expected = [
                         ("MUSICIANS/Zed", "Zed", Kind::Folder),
@@ -409,7 +374,7 @@ mod tests {
 
                 #[test]
                 fn top_leads_to_the_tunes() {
-                    let folder = music();
+                    let folder = music($tune);
                     let collection = $open(&folder);
                     let top = collection.list("").unwrap();
                     let musicians = top.iter().find(|entry| entry.name == "MUSICIANS").unwrap();
@@ -419,8 +384,8 @@ mod tests {
                 // Invariant: a tune's source loads the same tune again.
                 #[test]
                 fn source_leads_back_to_the_tune() {
-                    let folder = music();
-                    let collections = [$open(&folder)];
+                    let folder = music($tune);
+                    let collections = [Box::new($open(&folder)) as Box<dyn Collection>];
                     let path = "MUSICIANS/Zed/deep.sid";
                     let tune = collections[0].fetch(path).unwrap();
                     assert!(tune.bytes.ends_with(b"deep"));
@@ -433,7 +398,7 @@ mod tests {
 
                 #[test]
                 fn missing_things_are_errors() {
-                    let folder = music();
+                    let folder = music($tune);
                     let collection = $open(&folder);
                     assert!(collection.list("GAMES/none").is_err());
                     assert!(collection.fetch("GAMES/none.sid").is_err());
@@ -442,17 +407,20 @@ mod tests {
             })*
         };
     }
+    pub(crate) use collection_contract_tests;
+}
 
-    contract_tests! {
-        hvsc_on_disk: local_hvsc,
-        files_on_disk: local_files,
-    }
+#[cfg(test)]
+mod tests {
+    use super::testing::TempFolder;
+    use super::*;
 
     // Playlists name files outside every collection.
     #[test]
     fn unclaimed_files_are_read_directly() {
-        let folder = music();
-        let path = folder.path().join("MUSICIANS/notes.txt");
+        let folder = TempFolder::new();
+        folder.write("notes.txt", "no music");
+        let path = folder.path().join("notes.txt");
         let module = fetch(&[], path.to_str().unwrap()).unwrap();
         assert_eq!(module.bytes, b"no music");
     }

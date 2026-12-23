@@ -34,6 +34,8 @@ pub struct TuiConfig {
     pub playlist: Playlist,
     pub playlist_path: PathBuf,
     pub focus_collections: bool,
+    /// Why the first playlist entry is not playing, if it should be.
+    pub start_error: Option<String>,
     pub playlist_modified: bool,
     pub browser: Browser,
     pub playtime_secs: u64,

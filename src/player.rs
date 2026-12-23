@@ -288,10 +288,7 @@ mod tests {
     }
 
     fn module(kind: u8) -> Module {
-        Module {
-            source: String::new(),
-            bytes: vec![kind],
-        }
+        crate::engine::testing::module(&[kind])
     }
 
     fn player_with(tap: &Tap) -> Player {

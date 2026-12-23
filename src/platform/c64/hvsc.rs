@@ -4,9 +4,9 @@
 //! The High Voltage SID Collection, online or as a local copy, with titles
 //! from STIL and song lengths from Songlengths.
 
-use super::cache::Cache;
-use super::{Collection, Entry, Kind, local_path, read, read_folder, sorted};
-use crate::engine::{self, Module, TuneInfo};
+use super::sid;
+use crate::collection::{Cache, Collection, Entry, Kind, local_path, read, read_folder, sorted};
+use crate::engine::{Module, TuneInfo};
 use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
@@ -134,7 +134,7 @@ impl Collection for Hvsc {
     fn fetch(&self, path: &str) -> io::Result<Module> {
         Ok(Module {
             source: self.url(path),
-            bytes: self.file(path, engine::is_sound)?,
+            bytes: self.file(path, sid::is_sound)?,
         })
     }
 
@@ -405,10 +405,27 @@ fn parse_listing(page: &[u8], folder: &str) -> Vec<Entry> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::{TUNE as SID, TempFolder};
     use super::*;
+    use crate::collection::testing::{TempFolder, collection_contract_tests};
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    /// The smallest file that counts as sound.
+    const SID: &[u8] = &{
+        let mut file = [0; 0x80];
+        file[0] = b'P';
+        file[1] = b'S';
+        file[2] = b'I';
+        file[3] = b'D';
+        // Version 2, whose data starts at 0x7C.
+        file[5] = 2;
+        file[7] = 0x7C;
+        file
+    };
+
+    collection_contract_tests! {
+        on_disk: SID, open,
+    }
 
     macro_rules! stil_tests {
         ($($name:ident: $path:expr => ($title:expr, $artist:expr),)*) => {

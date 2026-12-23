@@ -1,21 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-use crate::collection::{self, DEFAULT_HVSC_URL};
+use crate::collection;
 use std::fs;
 use std::io;
 use std::path::Path;
-
-/// Default songs for a new playlist.
-const DEFAULT_PLAYLIST: &[&str] = &[
-    "L/Lft/To_Die_For.sid",
-    "M/Mitch_and_Dane/Dane/Hexadecimal_2SID.sid",
-    "D/Da_Blondie/Back_to_the_Roots.sid",
-    "0-9/20CC/van_Santen_Edwin/Spijkerhoek.sid@1",
-    "L/Laxity/Stinsens_Last_Night_of_89.sid@1",
-    "M/Mitch_and_Dane/Dane/Wasted_All_These_Years.sid@1",
-    "H/Hannula_Antti/Eternity_2SID.sid",
-];
 
 /// A single entry in a playlist, naming where a tune is.
 #[derive(Debug, Clone)]
@@ -70,25 +59,18 @@ pub struct Playlist {
 }
 
 impl Playlist {
-    /// Loads a playlist from an m3u file, creating with defaults if file doesn't exist.
-    pub fn load_or_create<P: AsRef<Path>>(path: P) -> io::Result<Self> {
+    /// Loads a playlist from an m3u file, or makes one of `starter_tunes`, written
+    /// as in such a file, if there is none.
+    pub fn load_or_create<P: AsRef<Path>>(path: P, starter_tunes: &[String]) -> io::Result<Self> {
         match Self::load(path) {
-            Ok(playlist) => Ok(playlist),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::with_defaults()),
-            Err(e) => Err(e),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self {
+                entries: starter_tunes
+                    .iter()
+                    .filter_map(|tune| PlaylistEntry::new(tune))
+                    .collect(),
+            }),
+            loaded => loaded,
         }
-    }
-
-    /// Creates a playlist with default songs.
-    fn with_defaults() -> Self {
-        let entries = DEFAULT_PLAYLIST
-            .iter()
-            .filter_map(|s| {
-                let source = format!("{DEFAULT_HVSC_URL}/MUSICIANS/{s}");
-                PlaylistEntry::new(&source)
-            })
-            .collect();
-        Self { entries }
     }
 
     /// Loads a playlist from an m3u file.
@@ -204,6 +186,32 @@ mod tests {
         let resolved = folder.path().join("sub/c.sid").display().to_string();
         assert_eq!(sources, [urls[0], urls[1], &absolute, &resolved]);
         assert_eq!(playlist.entries[3].subsong, Some(2));
+    }
+
+    #[test]
+    fn starter_tunes_only_fill_a_new_playlist() {
+        let folder = TempFolder::new();
+        let path = folder.path().join("list.m3u");
+        let starters = ["https://example.com/a@2".to_string()];
+        let new = Playlist::load_or_create(&path, &starters).unwrap();
+        let entry = &new.entries[0];
+        assert_eq!(
+            (new.len(), entry.source.as_str(), entry.subsong),
+            (1, "https://example.com/a", Some(2))
+        );
+        // An emptied playlist stays empty.
+        folder.write("list.m3u", "");
+        let old = Playlist::load_or_create(&path, &starters).unwrap();
+        assert!(old.is_empty());
+    }
+
+    // Otherwise saving would replace it with the starter tunes.
+    #[test]
+    fn unreadable_playlist_is_not_a_new_one() {
+        let folder = TempFolder::new();
+        folder.write("list.m3u", b"\xFF not UTF-8");
+        let path = folder.path().join("list.m3u");
+        assert!(Playlist::load_or_create(&path, &[]).is_err());
     }
 
     #[test]
