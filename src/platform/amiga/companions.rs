@@ -3,9 +3,9 @@
 
 //! Files that a player reads besides the module, such as its samples.
 
-use super::file_name;
 use crate::collection::path_on_disk;
 use crate::engine::Module;
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -24,7 +24,8 @@ pub struct Companions {
     players: Players,
     /// Some players read it again, by name, wherever it came from.
     module: Arc<Module>,
-    /// Absent for tunes from the network.
+    /// Absent for tunes from the network, whose files can only be packed with
+    /// them.
     folder: Option<PathBuf>,
 }
 
@@ -39,16 +40,24 @@ impl Companions {
 
     fn is_module(&self, path: CompanionPath<'_>) -> bool {
         matches!(path, CompanionPath::Module(path)
-            if path.eq_ignore_ascii_case(&file_name(&self.module.source)))
+            if path.eq_ignore_ascii_case(&file_name(&self.module)))
     }
 
     fn on_disk(&self, path: CompanionPath<'_>) -> Option<PathBuf> {
-        let folder = self.folder.as_ref()?;
-        match path {
-            CompanionPath::Module(path) => find(folder, path),
-            CompanionPath::Instrument(path) => find(&child(folder, OsStr::new(INSTRUMENTS))?, path),
-            _ => None,
-        }
+        find(self.folder.as_ref()?, &beside(path)?)
+    }
+
+    fn packed(&self, path: CompanionPath<'_>) -> Option<&[u8]> {
+        self.module.siblings.as_ref()?.find(&beside(path)?)
+    }
+}
+
+/// Where a file is from the module's folder, if it is there at all.
+fn beside(path: CompanionPath<'_>) -> Option<Cow<'_, str>> {
+    match path {
+        CompanionPath::Module(path) => Some(path.into()),
+        CompanionPath::Instrument(path) => Some(format!("{INSTRUMENTS}/{path}").into()),
+        _ => None,
     }
 }
 
@@ -59,12 +68,35 @@ impl CompanionFiles for Companions {
         }
         self.players
             .load(path)
+            .or_else(|| self.packed(path).map(<[u8]>::to_vec))
             .or_else(|| fs::read(self.on_disk(path)?).ok())
     }
 
     fn exists(&mut self, path: CompanionPath<'_>) -> bool {
-        self.is_module(path) || self.players.exists(path) || self.on_disk(path).is_some()
+        self.is_module(path)
+            || self.players.exists(path)
+            || self.packed(path).is_some()
+            || self.on_disk(path).is_some()
     }
+}
+
+/// The module's own name, by which players derive those of other files.
+pub fn file_name(module: &Module) -> String {
+    match &module.siblings {
+        Some(siblings) => siblings.file_name().to_string(),
+        None => last_part(&module.source),
+    }
+}
+
+/// The last part of a path or URL, without what a web address may add to it.
+fn last_part(source: &str) -> String {
+    let from_web = path_on_disk(source).is_none();
+    let source = match source.split_once(['?', '#']) {
+        Some((address, _)) if from_web => address,
+        _ => source,
+    };
+    let name = Path::new(source).file_name().unwrap_or_default();
+    name.to_string_lossy().into_owned()
 }
 
 fn folder_of(source: &str) -> Option<PathBuf> {
@@ -114,6 +146,19 @@ mod tests {
         folder
     }
 
+    /// The same files as in [`music`], from an archive.
+    fn packed() -> Companions {
+        let files = [
+            ("secret", "secret"),
+            ("tunes/mdat.x", "as loaded"),
+            ("tunes/SMPL.x", "samples"),
+            ("tunes/Instruments/Drum", "drum"),
+        ];
+        let files = files.map(|(path, text)| (path.into(), text.into()));
+        let module = Module::packed("ftp://example.com/a.lha/x", "tunes/mdat.x", files.into());
+        Companions::new(Players::all(), Arc::new(module.unwrap()))
+    }
+
     fn companions_of(source: &str) -> Companions {
         let module = module_from(source, b"as loaded");
         Companions::new(Players::all(), Arc::new(module))
@@ -130,16 +175,18 @@ mod tests {
                 #[test]
                 fn $name() {
                     let folder = music();
-                    let mut companions = companions(&folder);
                     let expected: Option<&[u8]> = $expected;
-                    assert_eq!(companions.load($path).as_deref(), expected);
-                    assert_eq!(companions.exists($path), expected.is_some());
+                    for mut companions in [companions(&folder), packed()] {
+                        assert_eq!(companions.load($path).as_deref(), expected);
+                        assert_eq!(companions.exists($path), expected.is_some());
+                    }
                 }
             )*
         };
     }
 
     companion_tests! {
+        the_module_itself: CompanionPath::Module("MDAT.x") => Some(b"as loaded"),
         beside_the_module: CompanionPath::Module("smpl.x") => Some(b"samples"),
         in_a_folder_beside_it: CompanionPath::Module("instruments/drum") => Some(b"drum"),
         instruments_volume: CompanionPath::Instrument("DRUM") => Some(b"drum"),

@@ -20,9 +20,10 @@ A TUI and command-line player for C64 SID and Amiga music. Written in Rust and e
 - 🌐 **HVSC Browser** — Browse and stream directly from the High Voltage SID Collection
 - 🔍 **HVSC Search** — Search across 50,000+ SID files by path, title, or artist
 - 🕹️ **Amiga Music** — ProTracker, AHX, Future Player and many more formats, in stereo
+- 🗃️ **UnExoticA Browser** — Browse, search and play the Amiga game and demo music of [UnExoticA](https://www.exotica.org.uk/wiki/UnExoticA)
 - ⏱️ **Songlengths** — Auto-advances using HVSC song duration database
 - 📁 **Local Files** — Browse the music in your home folder
-- 💾 **Offline** — Played HVSC tunes and visited folders are kept for next time, or use a local HVSC copy with `file://` URLs
+- 💾 **Offline** — Played HVSC tunes, visited folders and opened UnExoticA archives are kept for next time, or use a local HVSC copy with `file://` URLs
 - 📋 **Playlist Support** — M3U playlists with local files and URLs
 - 🖥️ **Terminal UI** — Powered by ratatui
   - 📊 VU meters for every voice
@@ -89,7 +90,7 @@ crabsid --hvsc-url file:///path/to/HVSC/C64Music  # Use local HVSC
 | `Up/Down`        | Navigate                         |
 | `Enter`          | Play file / Enter directory      |
 | `Left/Backspace` | Go up / Remove from playlist     |
-| `/`              | Search HVSC (Esc to cancel)      |
+| `/`              | Search HVSC and UnExoticA (Esc to cancel) |
 | `r`              | Download HVSC titles, song lengths and tunes afresh |
 
 ### General
@@ -111,11 +112,15 @@ crabsid --hvsc-url file:///path/to/HVSC/C64Music  # Use local HVSC
 
 ## Amiga Music
 
-Amiga files play from *Local files*, playlists and the command line.
+Amiga files play from *UnExoticA*, *Local files*, playlists and the command line.
+
+- *UnExoticA* has about 1,900 archives of game and demo music, sorted by composer. Opening one downloads it, usually in a second or two; the largest take half a minute, during which the keyboard does not respond. It is then kept for next time.
+- The list of archives comes with crabsid, so browsing and searching work offline. Audio tracks from game CDs are left out.
+- UnExoticA asks that you download from one of its mirrors if you want all of it.
 
 - *Local files* shows those that are recognised by their content or by a name such as `fp.title`. Others, such as `title.fp`, still open from the command line or a playlist.
 - Some formats keep their samples in a second file, such as `smpl.title` for `mdat.title`. Keep both in the same folder.
-- Packed files and archives must be unpacked first.
+- Archives and packed files of your own must be unpacked first. Packed files inside UnExoticA's archives are not shown.
 - Song lengths are not known, so every tune stops after `--playtime` (3 minutes unless you set it), if it has not ended by then.
 - Large modules from the first, 15-sample trackers are not shown in *Local files*, but still open.
 
@@ -147,6 +152,7 @@ flowchart TB
         SID[Music file]
         M3U[.m3u playlist]
         HVSC[(HVSC online<br/>or a local copy)]
+        UNEXOTICA[(UnExoticA online)]
         LOCAL[(Local files)]
     end
 
@@ -190,6 +196,7 @@ flowchart TB
     M3U --> PLAYLIST
     COLLECTION{{Collection interface<br/>folders, tunes, search, song lengths}}
     HVSC --> COLLECTION
+    UNEXOTICA --> COLLECTION
     LOCAL --> COLLECTION
     COLLECTION --> BROWSER
 

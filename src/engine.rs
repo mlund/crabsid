@@ -6,6 +6,7 @@
 
 use std::error::Error;
 use std::path::Path;
+use std::sync::Arc;
 use std::{fmt, fs, io};
 
 /// One stereo sample, left then right, each within ±1.0.
@@ -124,16 +125,73 @@ pub struct Module {
     /// Path or URL it came from: some formats load companion files next to it.
     pub source: String,
     pub bytes: Vec<u8>,
+    /// The files it was packed with, if it is from an archive.
+    #[allow(dead_code, reason = "only formats with several files need it")]
+    pub siblings: Option<Siblings>,
+}
+
+/// The files of an archive, and which of them is the module.
+#[derive(Debug, Clone)]
+#[allow(dead_code, reason = "only formats with several files need it")]
+pub struct Siblings {
+    path: String,
+    /// Shared, as every subsong starts from a copy of the module.
+    files: Arc<[(String, Vec<u8>)]>,
+}
+
+#[allow(dead_code, reason = "only formats with several files need it")]
+impl Siblings {
+    /// The module's own name.
+    pub fn file_name(&self) -> &str {
+        self.path.rsplit('/').next().unwrap_or(&self.path)
+    }
+
+    /// The file at `path` below the module's folder, whatever the case, as on
+    /// an Amiga. Paths are compared as they are, so `..` leads nowhere.
+    pub fn find(&self, path: &str) -> Option<&[u8]> {
+        let folder = &self.path[..self.path.len() - self.file_name().len()];
+        let wanted = format!("{folder}{path}");
+        let exact = self.files.iter().find(|(name, _)| *name == wanted);
+        let similar = || {
+            let mut files = self.files.iter();
+            files.find(|(name, _)| name.eq_ignore_ascii_case(&wanted))
+        };
+        exact.or_else(similar).map(|(_, bytes)| bytes.as_slice())
+    }
 }
 
 impl Module {
+    /// A module that has to do without other files, unless `source` is on disk.
+    pub fn new(source: impl Into<String>, bytes: Vec<u8>) -> Self {
+        Self {
+            source: source.into(),
+            bytes,
+            siblings: None,
+        }
+    }
+
+    /// The module at `path` among the `files` of an archive, if it is there.
+    #[allow(dead_code, reason = "only collections of archives need it")]
+    pub fn packed(
+        source: impl Into<String>,
+        path: &str,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Option<Self> {
+        let (_, bytes) = files.iter().find(|(name, _)| name == path)?;
+        Some(Self {
+            source: source.into(),
+            bytes: bytes.clone(),
+            siblings: Some(Siblings {
+                path: path.to_string(),
+                files: files.into(),
+            }),
+        })
+    }
+
     /// Reads a file from disk.
     pub fn read(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
-        Ok(Self {
-            source: path.to_string_lossy().into_owned(),
-            bytes: fs::read(path)?,
-        })
+        Ok(Self::new(path.to_string_lossy(), fs::read(path)?))
     }
 }
 
@@ -293,10 +351,7 @@ pub mod testing {
     }
 
     pub fn module_from(source: &str, bytes: &[u8]) -> Module {
-        Module {
-            source: source.into(),
-            bytes: bytes.to_vec(),
-        }
+        Module::new(source, bytes.to_vec())
     }
 
     /// Renders `frames` in buffers of `size`, which start out as noise, so that

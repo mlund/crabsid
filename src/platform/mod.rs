@@ -41,7 +41,7 @@ impl Options {
         self.c64.install(caches, &mut kit);
         // After the C64, whose files always show what they are.
         #[cfg(feature = "amiga")]
-        amiga::install(&mut kit);
+        amiga::install(caches, &mut kit);
         kit
     }
 }
@@ -69,6 +69,14 @@ mod tests {
     use super::testing::parse;
     use crate::engine::EngineError;
     use crate::engine::testing::{SAMPLE_RATE, module};
+
+    #[cfg(feature = "amiga")]
+    #[test]
+    fn amiga_builds_have_unexotica() {
+        let kit = parse(&[]).expect("parses").install(None);
+        let mut names = kit.collections.iter().map(|collection| collection.name());
+        assert!(names.any(|name| name == "UnExoticA"));
+    }
 
     // Invariant: a build works with any set of platforms, even none.
     #[test]

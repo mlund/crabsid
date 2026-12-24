@@ -3,8 +3,7 @@
 
 //! Plays a tune with the Amiga player that UADE has for it.
 
-use super::companions::Companions;
-use super::file_name;
+use super::companions::{Companions, file_name};
 use super::resample::Resampler;
 use super::scopes::Scopes;
 use super::subsongs::Subsongs;
@@ -78,7 +77,7 @@ impl UadeEngine {
         sample_rate: u32,
     ) -> Result<Self, EngineError> {
         let tune = Tune {
-            name: file_name(&module.source),
+            name: file_name(&module),
             module,
             players: players.clone(),
             player: players.get(player.name()),

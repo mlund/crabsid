@@ -19,15 +19,16 @@ mos6502 = { version = "0.9", optional = true }
 ratatui = "0.30"
 residfp = { git = "https://github.com/mlund/residfp", features = ["ekv-filter"], optional = true }
 serde = { version = "1", features = ["derive"] }
+suppaftp = { version = "13.1", default-features = false, optional = true }
 toml = "0.8"
-uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", optional = true }
+uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", features = ["lha"], optional = true }
 ureq = "3"
 
 [features]
 default = ["c64", "amiga"]
 # Platforms; nothing outside src/platform may need one.
 c64 = ["dep:mos6502", "dep:residfp"]
-amiga = ["dep:uade"]
+amiga = ["dep:suppaftp", "dep:uade"]
 
 # Emulating an Amiga is too slow for tests otherwise.
 [profile.dev.package]

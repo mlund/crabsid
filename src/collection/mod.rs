@@ -9,6 +9,7 @@ mod cache;
 mod local;
 
 use crate::engine::{Module, TuneInfo};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -42,7 +43,7 @@ pub trait Collection {
         Ok(())
     }
 
-    /// Tunes matching `query`, or `None` without an index to search.
+    /// Tunes, or folders of them, matching `query`, or `None` without an index to search.
     fn search(&self, _query: &str) -> Option<Vec<Entry>> {
         None
     }
@@ -95,13 +96,13 @@ impl Entry {
         }
     }
 
-    /// The tune at `path`, for an index that knows only that.
+    /// What is at `path`, for an index that knows only that.
     #[allow(dead_code, reason = "only collections with an index need it")]
-    pub fn tune(path: &str) -> Self {
+    pub fn at(path: &str, kind: Kind) -> Self {
         Self {
             path: path.to_string(),
             name: path.rsplit('/').next().unwrap_or(path).to_string(),
-            kind: Kind::Tune,
+            kind,
         }
     }
 }
@@ -114,10 +115,7 @@ pub fn fetch(collections: &[Box<dyn Collection>], source: &str) -> io::Result<Mo
         .find_map(|collection| Some((collection, collection.locate(source)?)));
     match found {
         Some((collection, path)) => collection.fetch(&path),
-        None => Ok(Module {
-            source: source.to_string(),
-            bytes: read(source)?,
-        }),
+        None => Ok(Module::new(source, read(source)?)),
     }
 }
 
@@ -204,10 +202,30 @@ pub fn sorted(mut entries: Vec<Entry>) -> Vec<Entry> {
     entries
 }
 
+/// What is right below `folder`, for an index that knows only the `paths` of
+/// everything. Their last parts are of the kind `last`.
+#[allow(dead_code, reason = "only collections with an index need it")]
+pub fn level<'a>(folder: &str, paths: impl Iterator<Item = &'a str>, last: Kind) -> Vec<Entry> {
+    let below = |path: &'a str| match folder {
+        "" => Some(path),
+        _ => path.strip_prefix(folder)?.strip_prefix('/'),
+    };
+    let names: BTreeSet<_> = paths
+        .filter_map(below)
+        .map(|rest| match rest.split_once('/') {
+            Some((name, _)) => (name, Kind::Folder),
+            None => (rest, last),
+        })
+        .collect();
+    let entries = names
+        .into_iter()
+        .map(|(name, kind)| Entry::new(folder, name, kind));
+    sorted(entries.collect())
+}
+
 #[cfg(test)]
 pub mod testing {
     use super::*;
-    use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// A collection in memory. Anything with "broken" in its name fails, and
@@ -259,19 +277,7 @@ pub mod testing {
 
         fn list(&self, folder: &str) -> io::Result<Vec<Entry>> {
             check(folder)?;
-            let below = |path: &&'static str| match folder {
-                "" => Some(*path),
-                _ => path.strip_prefix(folder)?.strip_prefix('/'),
-            };
-            let entry = |rest: &str| match rest.split_once('/') {
-                Some((name, _)) => (name.to_string(), Kind::Folder),
-                None => (rest.to_string(), Kind::Tune),
-            };
-            let names: BTreeSet<_> = self.paths.iter().filter_map(below).map(entry).collect();
-            let entries = names
-                .iter()
-                .map(|(name, kind)| Entry::new(folder, name, *kind));
-            Ok(sorted(entries.collect()))
+            Ok(level(folder, self.paths.iter().copied(), Kind::Tune))
         }
 
         fn fetch(&self, path: &str) -> io::Result<Module> {
@@ -279,10 +285,8 @@ pub mod testing {
             if !self.paths.contains(&path) {
                 return Err(io::ErrorKind::NotFound.into());
             }
-            Ok(Module {
-                source: format!("{}://{path}", self.name),
-                bytes: path.into(),
-            })
+            let source = format!("{}://{path}", self.name);
+            Ok(Module::new(source, path.into()))
         }
 
         fn locate(&self, source: &str) -> Option<String> {
@@ -299,7 +303,7 @@ pub mod testing {
         fn search(&self, query: &str) -> Option<Vec<Entry>> {
             let found = self.paths.iter().filter(|path| path.contains(query));
             self.ready
-                .then(|| found.map(|path| Entry::tune(path)).collect())
+                .then(|| found.map(|path| Entry::at(path, Kind::Tune)).collect())
         }
 
         fn label(&self, entry: &Entry) -> String {
