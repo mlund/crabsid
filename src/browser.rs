@@ -34,6 +34,11 @@ pub struct Browser {
     /// affect what plays next.
     folder: Option<Loading<Listing>>,
     tune: Option<(Loading<Module>, Origin)>,
+    /// What plays on, wherever the user looks. None until a tune is chosen.
+    queue: Option<Queue>,
+    /// The queue of the tune the user chose, until that arrives. If it never
+    /// does, the old one goes on.
+    chosen: Option<Queue>,
 }
 
 /// What is known about a collection's index.
@@ -140,6 +145,13 @@ enum Place {
     Results { query: String, found: usize },
 }
 
+/// The rows of a folder or search that play one after another.
+struct Queue {
+    rows: Vec<Row>,
+    /// The latest one that played, or was about to.
+    current: usize,
+}
+
 #[derive(Clone)]
 struct Row {
     collection: usize,
@@ -171,6 +183,8 @@ impl Browser {
             collections: collections.into(),
             folder: None,
             tune: None,
+            queue: None,
+            chosen: None,
         }
     }
 
@@ -220,7 +234,10 @@ impl Browser {
         let kind = row.entry.kind;
         match kind {
             Kind::Folder => self.open_folder(row),
-            Kind::Tune => self.open_tune(row, Origin::Chosen),
+            Kind::Tune => {
+                self.chosen = Some(here.queue());
+                self.open_tune(row, Origin::Chosen);
+            }
         }
         Some(kind)
     }
@@ -297,7 +314,12 @@ impl Browser {
                 self.tune = Some((tune, origin));
                 None
             }
-            (Ok(Ok(module)), _) => Some(News::Tune(module, origin)),
+            (Ok(Ok(module)), _) => {
+                if matches!(origin, Origin::Chosen) {
+                    self.queue = self.chosen.take();
+                }
+                Some(News::Tune(module, origin))
+            }
             (Ok(Err(why)), Origin::Chosen) => Some(could_not_open(&why)),
             (Ok(Err(why)), _) => Some(News::Trouble(Trouble::Skipped(why, origin))),
         }
@@ -357,20 +379,22 @@ impl Browser {
         }
     }
 
-    /// Selects the tune after the selected one, starting over at the end, and
-    /// starts loading it. It stays selected if that fails, so that the next call
-    /// moves on.
+    /// Starts loading the tune after the latest one, starting over at the end. If
+    /// that fails, the next call moves on.
     pub fn next_tune(&mut self) {
-        let here = self.here_mut();
-        let count = here.rows.len();
-        let next = (1..count)
-            .map(|offset| (here.selected + offset) % count)
-            .find(|&i| here.rows[i].entry.kind == Kind::Tune);
-        if let Some(next) = next {
-            here.selected = next;
-            let row = here.rows[next].clone();
-            self.open_tune(row, Origin::Next);
-        }
+        let mut new = None;
+        let queue = match &mut self.queue {
+            Some(queue) => queue,
+            None => new.insert(self.here().queue()),
+        };
+        let latest = queue.rows.get(queue.current).map(Row::id);
+        let (Some(latest), Some(row)) = (latest, queue.advance()) else {
+            return;
+        };
+        // Only now, as a place without tunes is no queue.
+        self.queue = new.or(self.queue.take());
+        self.here_mut().follow(&latest, &row.id());
+        self.open_tune(row, Origin::Next);
     }
 
     /// Starts loading a tune from a playlist.
@@ -455,6 +479,34 @@ impl Listing {
             rows,
             selected: 0,
         }
+    }
+
+    /// Everything here, with the selected row as the latest to play.
+    fn queue(&self) -> Queue {
+        Queue {
+            rows: self.rows.clone(),
+            current: self.selected,
+        }
+    }
+
+    /// Moves the selection along with the music, unless the user has moved it, or
+    /// is somewhere else.
+    fn follow(&mut self, from: &Id, to: &Id) {
+        let is_on = self.rows.get(self.selected).map(Row::id).as_ref() == Some(from);
+        if is_on && let Some(i) = self.rows.iter().position(|row| row.id() == *to) {
+            self.selected = i;
+        }
+    }
+}
+
+impl Queue {
+    /// Moves on to the next tune, starting over at the end.
+    fn advance(&mut self) -> Option<Row> {
+        let count = self.rows.len();
+        self.current = (1..count)
+            .map(|offset| (self.current + offset) % count)
+            .find(|&i| self.rows[i].entry.kind == Kind::Tune)?;
+        Some(self.rows[self.current].clone())
     }
 }
 
@@ -878,6 +930,14 @@ mod tests {
     fn sources(browser: &mut Browser, count: usize) -> Vec<String> {
         let next = |_| next_tune(browser).unwrap().unwrap().source;
         (0..count).map(next).collect()
+    }
+
+    #[test]
+    fn place_without_tunes_does_not_become_the_queue() {
+        let mut browser = browser();
+        assert!(next_tune(&mut browser).unwrap().is_none());
+        enter(&mut browser).unwrap();
+        assert!(next_tune(&mut browser).unwrap().is_some());
     }
 
     #[test]

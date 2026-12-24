@@ -7,7 +7,7 @@ use crate::browser::{Browser, News, Origin, Trouble, Turn};
 use crate::collection::Kind;
 use crate::engine::{EngineError, Module};
 use crate::player::{Event, Player};
-use crate::playlist::Playlist;
+use crate::playlist::{Playlist, PlaylistEntry};
 use ratatui::widgets::ListState;
 use std::collections::VecDeque;
 use std::io;
@@ -41,6 +41,12 @@ pub enum Popup {
 pub struct PlaylistBrowser {
     pub playlist: Playlist,
     pub state: ListState,
+    /// The entry to play next, apart from the selected one: looking around must
+    /// not change the order. None until something has played from here.
+    next: Option<usize>,
+    /// The entry the user chose, until it arrives. If it never does, the queue
+    /// goes on as before.
+    chosen: Option<usize>,
 }
 
 impl PlaylistBrowser {
@@ -49,7 +55,12 @@ impl PlaylistBrowser {
         if !playlist.is_empty() {
             state.select(Some(0));
         }
-        Self { playlist, state }
+        Self {
+            playlist,
+            state,
+            next: None,
+            chosen: None,
+        }
     }
 
     pub fn selected_index(&self) -> usize {
@@ -65,8 +76,62 @@ impl PlaylistBrowser {
         self.state.select(Some((i + 1).min(len - 1)));
     }
 
-    fn is_at_end(&self) -> bool {
-        self.selected_index() + 1 >= self.playlist.len()
+    /// The entry to play next; the last one repeats.
+    fn upcoming(&self) -> usize {
+        let next = self.next.unwrap_or_else(|| self.selected_index() + 1);
+        next.min(self.playlist.len().saturating_sub(1))
+    }
+
+    /// Takes the selected entry out of turn.
+    fn choose(&mut self) -> Option<(&PlaylistEntry, Turn)> {
+        let index = self.selected_index();
+        self.chosen = Some(index);
+        if self.next == Some(index) {
+            self.next = Some(index + 1);
+        }
+        self.entry(index)
+    }
+
+    /// Takes the entry whose turn it is. The selection follows, unless the user
+    /// has moved it.
+    fn advance(&mut self) -> Option<(&PlaylistEntry, Turn)> {
+        let index = self.upcoming();
+        if self.selected_index() + 1 == index {
+            self.state.select(Some(index));
+        }
+        self.chosen = None;
+        self.next = Some(index + 1);
+        self.entry(index)
+    }
+
+    fn entry(&self, index: usize) -> Option<(&PlaylistEntry, Turn)> {
+        let entry = self.playlist.entries.get(index)?;
+        let turn = Turn {
+            subsong: entry.subsong,
+            is_last: self.upcoming() == index,
+        };
+        Some((entry, turn))
+    }
+
+    /// Notes that the entry taken last is here.
+    const fn arrived(&mut self) {
+        if let Some(index) = self.chosen.take() {
+            self.next = Some(index + 1);
+        }
+    }
+
+    fn remove_selected(&mut self) {
+        let index = self.selected_index();
+        self.playlist.remove(index);
+        let len = self.playlist.len();
+        if len > 0 && index >= len {
+            self.state.select(Some(len - 1));
+        }
+        for place in [&mut self.next, &mut self.chosen].into_iter().flatten() {
+            if index < *place {
+                *place -= 1;
+            }
+        }
     }
 
     pub fn select_prev(&mut self) {
@@ -157,11 +222,9 @@ impl App {
     /// Starts with the first entry, as if another tune had just ended: if it
     /// cannot be played, the next one is.
     fn start_playlist(&mut self, subsong: Option<u16>) {
-        if let Some(entry) = self.playlist_browser.playlist.entries.first() {
-            let turn = Turn {
-                subsong: subsong.or(entry.subsong),
-                is_last: self.playlist_browser.is_at_end(),
-            };
+        self.playlist_browser.next = Some(0);
+        if let Some((entry, mut turn)) = self.playlist_browser.advance() {
+            turn.subsong = subsong.or(turn.subsong);
             self.stage = Stage::Ended;
             self.browser.load(&entry.source, turn);
         }
@@ -283,8 +346,9 @@ impl App {
         self.reset_song_timer();
         match self.browser_focus {
             BrowserFocus::Playlist => {
-                self.playlist_browser.select_next();
-                self.load_playlist_selected();
+                if let Some((entry, turn)) = self.playlist_browser.advance() {
+                    self.browser.load(&entry.source, turn);
+                }
             }
             BrowserFocus::Collections => self.browser.next_tune(),
         }
@@ -385,7 +449,9 @@ impl App {
     pub fn load_selected(&mut self) {
         let opened = match self.browser_focus {
             BrowserFocus::Playlist => {
-                self.load_playlist_selected();
+                if let Some((entry, turn)) = self.playlist_browser.choose() {
+                    self.browser.load(&entry.source, turn);
+                }
                 Some(Kind::Tune)
             }
             BrowserFocus::Collections => self.browser.enter(),
@@ -394,20 +460,12 @@ impl App {
         self.keep_paused &= opened != Some(Kind::Tune);
     }
 
-    fn load_playlist_selected(&mut self) {
-        let selected = self.playlist_browser.selected_index();
-        if let Some(entry) = self.playlist_browser.playlist.entries.get(selected) {
-            let turn = Turn {
-                subsong: entry.subsong,
-                is_last: self.playlist_browser.is_at_end(),
-            };
-            self.browser.load(&entry.source, turn);
-        }
-    }
-
     fn play_module(&mut self, module: Module, origin: Origin) {
         let subsong = match origin {
-            Origin::Playlist(turn) => turn.subsong,
+            Origin::Playlist(turn) => {
+                self.playlist_browser.arrived();
+                turn.subsong
+            }
             Origin::Chosen | Origin::Next => None,
         };
         if let Err(why) = self.player.play_from_playlist(&module, subsong) {
@@ -435,13 +493,7 @@ impl App {
         if self.browser_focus != BrowserFocus::Playlist {
             return;
         }
-        let idx = self.playlist_browser.selected_index();
-        self.playlist_browser.playlist.remove(idx);
-
-        let len = self.playlist_browser.playlist.len();
-        if len > 0 && idx >= len {
-            self.playlist_browser.state.select(Some(len - 1));
-        }
+        self.playlist_browser.remove_selected();
         self.playlist_modified = true;
     }
 
@@ -1008,6 +1060,152 @@ mod tests {
     typing_survives_tests! {
         typing_survives_a_tune_that_does_not_open: "0 a", &[KeyCode::Down, KeyCode::Enter];
         typing_survives_a_crash: "2 a", &[];
+    }
+
+    /// Ends the current tune, and gives the next one time to start.
+    fn play_on(app: &mut App) {
+        app.song_elapsed = Shelf::LENGTH;
+        settle(app);
+    }
+
+    // Invariant: looking around never changes what plays next.
+    macro_rules! queue_order_tests {
+        ($($name:ident: $keys:expr => $next:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let tunes = ["0 a", "0 b", "0 c", "0 d", "other/0 x", "other/0 y"];
+                let mut app = app_behind(&Gate::default(), &tunes);
+                add_to_playlist(&mut app, &tunes[..4]);
+                press(&mut app, &$keys);
+                play_on(&mut app);
+                let next = format!("Shelf://{}", $next);
+                assert_eq!(app.current_source, Some(next));
+            }
+        )*};
+    }
+
+    queue_order_tests! {
+        playlist_goes_on_wherever_the_cursor_is:
+            [KeyCode::Tab, KeyCode::Enter, KeyCode::Down, KeyCode::Down] => "0 b";
+        folder_goes_on_wherever_the_cursor_is: [KeyCode::Down, KeyCode::Down] => "0 b";
+        folder_goes_on_after_the_user_left_it: [KeyCode::Left] => "0 b";
+    }
+
+    #[test]
+    fn looking_elsewhere_starts_nothing_after_an_only_tune() {
+        let mut app = app_browsing(&["one/0 a", "two/0 b", "two/0 c"]);
+        choose(&mut app, "one");
+        choose(&mut app, "0 a*");
+        press(&mut app, &[KeyCode::Left]);
+        choose(&mut app, "two");
+        for _ in 0..3 {
+            play_on(&mut app);
+        }
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://one/0 a"));
+    }
+
+    // "0 b" plays. Removing any entry, that one too, keeps the order of the rest.
+    macro_rules! removal_tests {
+        ($($name:ident: $removed:expr => $left:expr, cursor $cursor:expr, then $next:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let tunes = ["0 a", "0 b", "0 c", "0 d"];
+                let mut app = app_behind(&Gate::default(), &tunes);
+                add_to_playlist(&mut app, &tunes);
+                press(&mut app, &[KeyCode::Tab, KeyCode::Down, KeyCode::Enter, KeyCode::Up]);
+                press(&mut app, &[KeyCode::Down; $removed]);
+                press(&mut app, &[KeyCode::Backspace]);
+                let entries = &app.playlist_browser.playlist.entries;
+                let left: Vec<_> = entries.iter().map(|entry| &entry.source[8..]).collect();
+                assert_eq!(left, $left);
+                assert_eq!(app.playlist_browser.selected_index(), $cursor);
+                play_on(&mut app);
+                let next = format!("Shelf://{}", $next);
+                assert_eq!(app.current_source, Some(next));
+            }
+        )*};
+    }
+
+    removal_tests! {
+        removing_an_earlier_entry: 0 => ["0 b", "0 c", "0 d"], cursor 0, then "0 c";
+        removing_the_playing_entry: 1 => ["0 a", "0 c", "0 d"], cursor 1, then "0 c";
+        removing_the_next_entry: 2 => ["0 a", "0 b", "0 d"], cursor 2, then "0 d";
+        removing_the_last_entry: 3 => ["0 a", "0 b", "0 c"], cursor 2, then "0 c";
+    }
+
+    #[test]
+    fn only_entry_can_be_removed() {
+        let mut app = app_behind(&Gate::default(), &["0 a"]);
+        add_to_playlist(&mut app, &["0 a"]);
+        press(
+            &mut app,
+            &[KeyCode::Tab, KeyCode::Enter, KeyCode::Backspace],
+        );
+        assert!(app.playlist_browser.playlist.is_empty());
+        play_on(&mut app);
+        assert_eq!(app.browser.loading(), None);
+    }
+
+    // The user gave it up, so its turn is over too.
+    #[test]
+    fn cancelled_choice_of_the_next_entry_is_passed_over() {
+        let gate = Gate::default();
+        let tunes = ["0 a", "0 stuck", "0 c"];
+        let mut app = app_behind(&gate, &tunes);
+        add_to_playlist(&mut app, &tunes);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter, KeyCode::Esc]);
+        play_on(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 c"));
+    }
+
+    #[test]
+    fn scrolling_during_a_download_keeps_the_order() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 stuck", "0 c", "0 d"]);
+        add_to_playlist(&mut app, &["0 a", "0 stuck", "0 c", "0 d"]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        app.song_elapsed = Shelf::LENGTH;
+        app.update();
+        press_at_once(&mut app, &[KeyCode::Down]);
+        gate.open();
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 stuck"));
+        play_on(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 c"));
+    }
+
+    // Invariant: after a cancel, the queue goes on as before.
+    #[test]
+    fn cancelled_choice_does_not_move_the_queue() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 b", "0 c", "0 stuck"]);
+        add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 stuck"]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Down]);
+        press_at_once(&mut app, &[KeyCode::Enter, KeyCode::Esc]);
+        play_on(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 b"));
+    }
+
+    #[test]
+    fn cursor_follows_the_music_unless_moved() {
+        let mut app = app_behind(&Gate::default(), &["0 a", "0 b", "0 c", "0 d"]);
+        add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 d"]);
+        for focus in [BrowserFocus::Collections, BrowserFocus::Playlist] {
+            app.browser_focus = focus;
+            let row = |app: &App| match focus {
+                BrowserFocus::Collections => app.browser.view().selected.unwrap(),
+                BrowserFocus::Playlist => app.playlist_browser.selected_index(),
+            };
+            press(&mut app, &[KeyCode::Enter]);
+            play_on(&mut app);
+            assert_eq!(row(&app), 1);
+            press(&mut app, &[KeyCode::Down, KeyCode::Down]);
+            play_on(&mut app);
+            assert_eq!(row(&app), 3);
+            assert_eq!(app.current_source.as_deref(), Some("Shelf://0 c"));
+        }
     }
 
     #[test]
