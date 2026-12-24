@@ -27,7 +27,7 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
 
     match key {
         KeyCode::Char('q') if app.request_quit() => return Some(Ok(())),
-        KeyCode::Esc => app.browser.close_search(),
+        KeyCode::Esc => app.cancel(),
         KeyCode::Char(' ') => app.toggle_pause(),
         KeyCode::Char('s') => app.cycle_hardware(),
         KeyCode::Char('c') => app.open_color_picker(),

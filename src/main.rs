@@ -13,6 +13,7 @@ mod engine;
 mod platform;
 mod player;
 mod playlist;
+mod task;
 mod tui;
 
 use audio::AudioOutput;
@@ -27,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
+use tui::Start;
 
 /// How often to ask whether the tune has ended, without a TUI.
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
@@ -94,8 +96,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let formats = Arc::new(kit.formats);
     let mut collections = kit.collections;
     collections.extend(local_files(&formats));
-    let browser = Browser::new(collections);
-
     // Probe the audio device first so engines render at the device rate.
     let audio = AudioOutput::probe()?;
 
@@ -103,12 +103,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut player = Player::new(Box::new(move |module, subsong| {
         formats.open(module, subsong, sample_rate)
     }));
-    let started = start_first(&mut player, &args.files, args.song, &playlist, &browser);
-    // The rest of a saved playlist may still play, and the TUI is where to see
-    // which. Files the user asked for, or nobody to tell, make it an error.
-    let start_error = match started {
-        Err(why) if args.files.is_empty() && !args.no_tui => Some(why.to_string()),
-        started => started.map(|()| None)?,
+    // Files the user asked for, or nobody to tell, make a problem an error. The
+    // TUI starts a playlist itself, without waiting for downloads.
+    let start = if args.files.is_empty() && !args.no_tui {
+        Start::Playlist(args.song)
+    } else {
+        start_first(&mut player, &args.files, args.song, &playlist, &collections)?;
+        Start::AsIs
     };
 
     // The callback runs on cpal's internal audio thread.
@@ -124,9 +125,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             playlist,
             playlist_path,
             focus_collections,
-            start_error,
+            start,
             playlist_modified,
-            browser,
+            browser: Browser::new(collections),
             playtime_secs: args.playtime,
             color_scheme: user_config.color_scheme,
         };
@@ -145,12 +146,15 @@ fn start_first(
     files: &[PathBuf],
     song: Option<u16>,
     playlist: &Playlist,
-    browser: &Browser,
+    collections: &[Box<dyn Collection>],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (module, stored_subsong) = if let Some(file) = files.first() {
         (Module::read(file)?, None)
     } else if let Some(entry) = playlist.entries.first() {
-        (browser.fetch(&entry.source)?, entry.subsong)
+        (
+            collection::fetch(collections, &entry.source)?,
+            entry.subsong,
+        )
     } else {
         return Ok(());
     };

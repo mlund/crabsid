@@ -23,7 +23,8 @@ serde = { version = "1", features = ["derive"] }
 suppaftp = { version = "13.1", default-features = false, optional = true }
 toml = "0.8"
 uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", features = ["lha"], optional = true }
-ureq = "3"
+# 3.6 needs a C library for encryption, and CMake to build it.
+ureq = "~3.5"
 
 [features]
 default = ["c64", "amiga"]

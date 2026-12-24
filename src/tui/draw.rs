@@ -156,7 +156,7 @@ fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
     let tune = app.player.info();
     let label = Style::default().fg(scheme.text_secondary);
 
-    let remaining = app.song_timeout.saturating_sub(app.song_elapsed_total());
+    let remaining = app.song_timeout().saturating_sub(app.song_elapsed_total());
     let mins = remaining.as_secs() / 60;
     let secs = remaining.as_secs() % 60;
     let time_str = format!(" [{mins}:{secs:02}]");
@@ -484,6 +484,17 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     let dim = Style::default().fg(scheme.text_secondary);
     let sep = Style::default().fg(scheme.border_dim);
 
+    if let Some(name) = app.browser.loading() {
+        let spans = vec![
+            Span::styled(" Esc", key),
+            Span::styled(" Cancel ", dim),
+            Span::styled("\u{2502} ", sep),
+            Span::styled(format!("Loading {name}..."), dim),
+        ];
+        frame.render_widget(Paragraph::new(Line::from(spans)), area);
+        return;
+    }
+
     let spans = vec![
         Span::styled(" h", key),
         Span::styled(" Help ", dim),
@@ -629,7 +640,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("s", "Hardware", "/", "Search"),
         row!("c", "Colors", "Tab", "Switch panel"),
         row!("a", "Add to list", "BS", "Remove item"),
-        row!("r", "Refresh", "", ""),
+        row!("r", "Refresh", "Esc", "Stop loading"),
         Line::from("─────────────────┴────────────────"),
         Line::from(vec![
             Span::styled(" h/?", key),

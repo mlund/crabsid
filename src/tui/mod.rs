@@ -25,8 +25,17 @@ use std::time::{Duration, Instant};
 use crate::browser::Browser;
 use crate::player::Player;
 use crate::playlist::Playlist;
+use crate::task;
 
 const TARGET_FPS: u64 = 30;
+
+/// What plays when the TUI opens.
+pub enum Start {
+    /// Whatever the player has already.
+    AsIs,
+    /// The first playlist entry, at this subsong instead of its own.
+    Playlist(Option<u16>),
+}
 
 /// Configuration for the TUI.
 pub struct TuiConfig {
@@ -34,8 +43,8 @@ pub struct TuiConfig {
     pub playlist: Playlist,
     pub playlist_path: PathBuf,
     pub focus_collections: bool,
-    /// Why the first playlist entry is not playing, if it should be.
-    pub start_error: Option<String>,
+    /// What to play first.
+    pub start: Start,
     pub playlist_modified: bool,
     pub browser: Browser,
     pub playtime_secs: u64,
@@ -48,6 +57,7 @@ pub fn run_tui(config: TuiConfig) -> io::Result<usize> {
     enable_raw_mode()?;
 
     let terminal = ratatui::init();
+    task::keep_crashes_quiet();
     let app = App::new(config);
     let result = run_app(terminal, app);
 

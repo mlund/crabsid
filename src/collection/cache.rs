@@ -5,6 +5,7 @@
 
 use md5::{Digest, Md5};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, io};
 
 /// Extension of a file still being written.
@@ -56,8 +57,17 @@ impl Cache {
         }
     }
 
-    /// Forgets every download.
-    pub fn clear(&self) {
+    /// Keeps `files`, given with their URLs, and forgets everything else. They are
+    /// safe on disk first, as the program may end at any time.
+    pub fn renew(&self, files: &[(&str, &[u8])]) {
+        for (url, bytes) in files {
+            self.put(url, bytes);
+        }
+        let kept: Vec<_> = files.iter().filter_map(|(url, _)| self.path(url)).collect();
+        self.clear_except(&kept);
+    }
+
+    fn clear_except(&self, kept: &[PathBuf]) {
         let Some(files) = self
             .folder
             .as_ref()
@@ -68,7 +78,7 @@ impl Cache {
         for path in files
             .flatten()
             .map(|file| file.path())
-            .filter(|path| is_ours(path))
+            .filter(|path| is_ours(path) && !is_being_written(path) && !kept.contains(path))
         {
             let _ = fs::remove_file(path);
         }
@@ -89,13 +99,30 @@ fn store(path: &Path, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(folder)?;
     }
     let partial = partial(path);
-    fs::write(&partial, bytes)?;
-    fs::rename(&partial, path)
+    let result = fs::write(&partial, bytes).and_then(|()| fs::rename(&partial, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&partial);
+    }
+    result
 }
 
-/// Tells processes apart, as two may download the same file at once.
+/// A name of its own each time, as the same file may be downloaded twice at once,
+/// by this process or another.
 fn partial(path: &Path) -> PathBuf {
-    path.with_extension(format!("{PARTIAL}-{}", std::process::id()))
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let unique = COUNT.fetch_add(1, Ordering::Relaxed);
+    path.with_extension(format!("{}{unique}", own_partial()))
+}
+
+/// Whether another thread is at it, which would lose its download.
+fn is_being_written(path: &Path) -> bool {
+    let extension = path.extension().unwrap_or_default().to_string_lossy();
+    extension.starts_with(&own_partial())
+}
+
+/// How the extensions of this process's partial files start.
+fn own_partial() -> String {
+    format!("{PARTIAL}-{}-", std::process::id())
 }
 
 /// Whether [`Cache`] made this file; anything else in the folder is left alone.
@@ -197,14 +224,32 @@ mod tests {
         fs::write(partial(&path), &BYTES[..1]).unwrap();
         assert_eq!(get(&cache, URL, BYTES), (BYTES.to_vec(), true));
         assert_eq!(get(&cache, URL, b"new"), (BYTES.to_vec(), false));
-        assert!(!partial(&path).exists());
+    }
+
+    // Invariant: kept files are whole, even if several downloads end at once.
+    #[test]
+    fn simultaneous_downloads_do_not_mix() {
+        const LENGTHS: [usize; 4] = [1 << 20, 3 << 19, 1 << 19, 1];
+        let folder = TempFolder::new();
+        let cache = cache_in(&folder);
+        for _ in 0..20 {
+            std::thread::scope(|scope| {
+                for (letter, length) in (b'a'..).zip(LENGTHS) {
+                    let cache = &cache;
+                    scope.spawn(move || cache.put(URL, &vec![letter; length]));
+                }
+            });
+            let kept = fs::read(cache.path(URL).unwrap()).unwrap();
+            let expected = LENGTHS[usize::from(kept[0] - b'a')];
+            assert!(kept.len() == expected && kept.iter().all(|byte| *byte == kept[0]));
+        }
     }
 
     #[test]
-    fn clear_forgets_downloads_but_nothing_else() {
+    fn renewing_forgets_downloads_but_nothing_else() {
         let folder = TempFolder::new();
         let cache = cache_in(&folder);
-        cache.clear();
+        cache.renew(&[]);
         get(&cache, URL, BYTES);
         let path = cache.path(URL).unwrap();
         let long_word = "z".repeat(32);
@@ -213,11 +258,36 @@ mod tests {
         for stranger in &strangers {
             fs::write(stranger, "mine").unwrap();
         }
-        fs::write(partial(&path), "half").unwrap();
-        cache.clear();
+        let left_by_a_crash = path.with_extension("partial-0-0");
+        let being_written = partial(&path);
+        for half in [&left_by_a_crash, &being_written] {
+            fs::write(half, "half").unwrap();
+        }
+        cache.renew(&[]);
         assert!(strangers.iter().all(|stranger| stranger.exists()));
-        assert!(!partial(&path).exists());
+        assert!(!left_by_a_crash.exists() && being_written.exists());
         assert_eq!(get(&cache, URL, b"new"), (b"new".to_vec(), true));
+    }
+
+    #[test]
+    fn failed_writes_leave_nothing_behind() {
+        let folder = TempFolder::new();
+        let cache = cache_in(&folder);
+        // In the way, so that the last step fails.
+        fs::create_dir_all(cache.path(URL).unwrap().join("x")).unwrap();
+        cache.put(URL, BYTES);
+        let left = fs::read_dir(cache.path(URL).unwrap().parent().unwrap()).unwrap();
+        assert_eq!(left.count(), 1);
+    }
+
+    #[test]
+    fn renewing_keeps_what_is_new() {
+        let folder = TempFolder::new();
+        let cache = cache_in(&folder);
+        get(&cache, "old", BYTES);
+        cache.renew(&[(URL, b"new")]);
+        assert_eq!(get(&cache, URL, BYTES), (b"new".to_vec(), false));
+        assert_eq!(get(&cache, "old", b"newer"), (b"newer".to_vec(), true));
     }
 
     macro_rules! no_disk_tests {
@@ -231,7 +301,7 @@ mod tests {
                     for _ in 0..2 {
                         assert_eq!(get(&cache, URL, BYTES), (BYTES.to_vec(), true));
                     }
-                    cache.clear();
+                    cache.renew(&[]);
                 }
             )*
         };

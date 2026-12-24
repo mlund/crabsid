@@ -3,18 +3,20 @@
 
 //! Application state and logic.
 
-use crate::browser::Browser;
+use crate::browser::{Browser, News, Origin, Trouble, Turn};
+use crate::collection::Kind;
 use crate::engine::{EngineError, Module};
 use crate::player::{Event, Player};
-use crate::playlist::Playlist;
+use crate::playlist::{Playlist, PlaylistEntry};
 use ratatui::widgets::ListState;
+use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::TuiConfig;
 use super::theme::{ColorScheme, SCHEMES};
 use super::widgets::{VoiceScopes, VuMeter};
+use super::{Start, TuiConfig};
 
 /// Which browser panel has focus.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,12 @@ pub enum Popup {
 pub struct PlaylistBrowser {
     pub playlist: Playlist,
     pub state: ListState,
+    /// The entry to play next, apart from the selected one: looking around must
+    /// not change the order. None until something has played from here.
+    next: Option<usize>,
+    /// The entry the user chose, until it arrives. If it never does, the queue
+    /// goes on as before.
+    chosen: Option<usize>,
 }
 
 impl PlaylistBrowser {
@@ -47,7 +55,12 @@ impl PlaylistBrowser {
         if !playlist.is_empty() {
             state.select(Some(0));
         }
-        Self { playlist, state }
+        Self {
+            playlist,
+            state,
+            next: None,
+            chosen: None,
+        }
     }
 
     pub fn selected_index(&self) -> usize {
@@ -63,14 +76,84 @@ impl PlaylistBrowser {
         self.state.select(Some((i + 1).min(len - 1)));
     }
 
-    fn is_at_end(&self) -> bool {
-        self.selected_index() + 1 >= self.playlist.len()
+    /// The entry to play next; the last one repeats.
+    fn upcoming(&self) -> usize {
+        let next = self.next.unwrap_or_else(|| self.selected_index() + 1);
+        next.min(self.playlist.len().saturating_sub(1))
+    }
+
+    /// Takes the selected entry out of turn.
+    fn choose(&mut self) -> Option<(&PlaylistEntry, Turn)> {
+        let index = self.selected_index();
+        self.chosen = Some(index);
+        if self.next == Some(index) {
+            self.next = Some(index + 1);
+        }
+        self.entry(index)
+    }
+
+    /// Takes the entry whose turn it is. The selection follows, unless the user
+    /// has moved it.
+    fn advance(&mut self) -> Option<(&PlaylistEntry, Turn)> {
+        let index = self.upcoming();
+        if self.selected_index() + 1 == index {
+            self.state.select(Some(index));
+        }
+        self.chosen = None;
+        self.next = Some(index + 1);
+        self.entry(index)
+    }
+
+    fn entry(&self, index: usize) -> Option<(&PlaylistEntry, Turn)> {
+        let entry = self.playlist.entries.get(index)?;
+        let turn = Turn {
+            subsong: entry.subsong,
+            is_last: self.upcoming() == index,
+        };
+        Some((entry, turn))
+    }
+
+    /// Notes that the entry taken last is here.
+    const fn arrived(&mut self) {
+        if let Some(index) = self.chosen.take() {
+            self.next = Some(index + 1);
+        }
+    }
+
+    fn remove_selected(&mut self) {
+        let index = self.selected_index();
+        self.playlist.remove(index);
+        let len = self.playlist.len();
+        if len > 0 && index >= len {
+            self.state.select(Some(len - 1));
+        }
+        for place in [&mut self.next, &mut self.chosen].into_iter().flatten() {
+            if index < *place {
+                *place -= 1;
+            }
+        }
     }
 
     pub fn select_prev(&mut self) {
         self.state
             .select(Some(self.selected_index().saturating_sub(1)));
     }
+}
+
+/// How far the current tune is. The end is remembered until another starts, since
+/// a pause, a download or an error popup may delay moving on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Playing,
+    Ended,
+    /// Nothing follows, unless the user asks for it.
+    Stopped,
+}
+
+enum Untold {
+    Trouble(Trouble),
+    /// The current tune broke off.
+    Crash(String),
 }
 
 /// Voices drawn before the first tune says how many it has.
@@ -80,9 +163,11 @@ const IDLE_VOICES: usize = 3;
 pub struct App {
     pub player: Player,
     pub paused: bool,
-    /// The tune has ended. Remembered until another starts, since a pause or an
-    /// error popup may delay moving on.
-    ended: bool,
+    stage: Stage,
+    /// Whether the user paused after asking for that tune.
+    keep_paused: bool,
+    /// What has to be told once no popup is open.
+    untold: VecDeque<Untold>,
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
     pub playlist_browser: PlaylistBrowser,
@@ -95,12 +180,11 @@ pub struct App {
     pub color_scheme: usize,
     pub song_elapsed: Duration,
     pub song_resumed_at: Instant,
-    pub song_timeout: Duration,
     pub default_timeout: Duration,
 }
 
 impl App {
-    /// Creates the application, and loads the collections' indexes.
+    /// Creates the application, and starts loading the collections' indexes.
     pub fn new(config: TuiConfig) -> Self {
         let browser_focus = if config.focus_collections {
             BrowserFocus::Collections
@@ -111,7 +195,9 @@ impl App {
         let mut app = Self {
             player: config.player,
             paused: false,
-            ended: false,
+            stage: Stage::Playing,
+            keep_paused: false,
+            untold: VecDeque::new(),
             vu_meter: VuMeter::with_voice_count(IDLE_VOICES),
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
             playlist_browser: PlaylistBrowser::new(config.playlist),
@@ -124,25 +210,24 @@ impl App {
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
             song_elapsed: Duration::ZERO,
             song_resumed_at: Instant::now(),
-            song_timeout: Duration::from_secs(config.playtime_secs),
             default_timeout: Duration::from_secs(config.playtime_secs),
         };
-        // No popup, which would pause the music: only a search needs to say
-        // why it cannot be done.
-        let _ = app.browser.prepare(false);
-        app.update_song_timeout();
-        if let Some(why) = config.start_error {
-            app.skip_first(&why);
+        app.browser.prepare(false);
+        if let Start::Playlist(subsong) = config.start {
+            app.start_playlist(subsong);
         }
         app
     }
 
-    /// Reports that the first playlist entry cannot be played. The next one
-    /// starts when the user has read it, as after any other tune.
-    fn skip_first(&mut self, why: &str) {
-        self.ended = true;
-        self.show_error(format!("Skipped: {why}"));
-        self.give_up_after_last();
+    /// Starts with the first entry, as if another tune had just ended: if it
+    /// cannot be played, the next one is.
+    fn start_playlist(&mut self, subsong: Option<u16>) {
+        self.playlist_browser.next = Some(0);
+        if let Some((entry, mut turn)) = self.playlist_browser.advance() {
+            turn.subsong = subsong.or(turn.subsong);
+            self.stage = Stage::Ended;
+            self.browser.load(&entry.source, turn);
+        }
     }
 
     pub fn scheme(&self) -> &ColorScheme {
@@ -166,15 +251,14 @@ impl App {
 
     /// Times a tune or subsong that has just started.
     fn start_song_clock(&mut self) {
-        self.ended = false;
-        self.update_song_timeout();
+        self.stage = Stage::Playing;
         self.reset_song_timer();
     }
 
-    /// Looks up how long the current subsong lasts, falling back to default_timeout.
-    fn update_song_timeout(&mut self) {
+    /// How long the current subsong may play, whenever its length gets known.
+    pub fn song_timeout(&self) -> Duration {
         let known = self.browser.song_length(self.player.info());
-        self.song_timeout = known.unwrap_or(self.default_timeout);
+        known.unwrap_or(self.default_timeout)
     }
 
     pub fn update(&mut self) {
@@ -184,15 +268,67 @@ impl App {
         self.paused = snapshot.paused;
 
         match snapshot.event {
-            Some(Event::Ended) => self.ended = true,
-            Some(Event::Failed(why)) => self.show_error(format!("Playback error: {why}")),
+            Some(Event::Ended) => self.stage = Stage::Ended,
+            Some(Event::Failed(why)) => self.untold.push_back(Untold::Crash(why)),
             None => {}
         }
 
-        // An open error popup holds the queue so the message can be read.
-        let held = self.paused || matches!(self.popup, Popup::Error(_));
-        if !held && (self.ended || self.song_elapsed_total() >= self.song_timeout) {
+        self.receive_news();
+
+        // An error, open or yet to be told, holds the queue so it can be read.
+        let held = self.paused || self.has_error() || !self.untold.is_empty();
+        if !held && self.is_over() {
             self.advance_song();
+        }
+    }
+
+    const fn has_error(&self) -> bool {
+        matches!(self.popup, Popup::Error(_))
+    }
+
+    fn is_over(&self) -> bool {
+        match self.stage {
+            Stage::Playing => self.song_elapsed_total() >= self.song_timeout(),
+            Stage::Ended => true,
+            Stage::Stopped => false,
+        }
+    }
+
+    /// Acts on what the browser came up with. Music starts behind any popup but
+    /// an error; whatever needs a popup waits until there is none.
+    fn receive_news(&mut self) {
+        if self.has_error() {
+            return;
+        }
+        match self.browser.poll() {
+            Some(News::Tune(module, origin)) => self.play_module(module, origin),
+            Some(News::Trouble(trouble)) => self.untold.push_back(Untold::Trouble(trouble)),
+            None => {}
+        }
+        if matches!(self.popup, Popup::None)
+            && let Some(untold) = self.untold.pop_front()
+        {
+            self.tell(untold);
+        }
+    }
+
+    fn tell(&mut self, untold: Untold) {
+        match untold {
+            Untold::Crash(why) => self.show_error(format!("Playback error: {why}")),
+            Untold::Trouble(Trouble::Skipped(why, origin)) => self.skip(&why, origin),
+            Untold::Trouble(Trouble::Problem(why)) => self.notify(why),
+        }
+    }
+
+    /// Reports a tune that cannot be played. The next one starts when the user
+    /// has read it.
+    fn skip(&mut self, why: &io::Error, origin: Origin) {
+        self.show_error(format!("Skipped: {why}"));
+        // After the last entry there is nothing to move on to, and trying again
+        // would only repeat the error.
+        let was_last = matches!(origin, Origin::Playlist(turn) if turn.is_last);
+        if was_last && self.is_over() {
+            self.stage = Stage::Stopped;
         }
     }
 
@@ -200,33 +336,33 @@ impl App {
     fn advance_song(&mut self) {
         if self.has_next_song() {
             self.next_song();
-        } else {
-            // Reset timer before attempting load to prevent infinite loop if all files fail
-            self.reset_song_timer();
-            match self.browser_focus {
-                BrowserFocus::Playlist => {
-                    self.playlist_browser.select_next();
-                    self.load_playlist_selected();
-                    self.give_up_after_last();
-                }
-                BrowserFocus::Collections => {
-                    let next = self.browser.next_tune();
-                    self.play_found(next);
+            return;
+        }
+        // Either the next one already, or one that the user would rather have.
+        if self.browser.is_tune_coming() {
+            return;
+        }
+        // Once, even if the next tune fails.
+        self.reset_song_timer();
+        match self.browser_focus {
+            BrowserFocus::Playlist => {
+                if let Some((entry, turn)) = self.playlist_browser.advance() {
+                    self.browser.load(&entry.source, turn);
                 }
             }
+            BrowserFocus::Collections => self.browser.next_tune(),
         }
-    }
-
-    /// Forgets that the tune ended if the last entry just failed: there is
-    /// nothing to move on to, and trying again would only repeat the error.
-    fn give_up_after_last(&mut self) {
-        let failed = matches!(self.popup, Popup::Error(_));
-        if failed && self.playlist_browser.is_at_end() {
-            self.ended = false;
+        if self.browser.is_tune_coming() {
+            self.stage = Stage::Ended;
         }
     }
 
     pub fn toggle_pause(&mut self) {
+        self.flip_pause();
+        self.keep_paused = self.paused && self.browser.is_tune_coming();
+    }
+
+    fn flip_pause(&mut self) {
         // Read the clock before the state that decides whether it runs.
         let elapsed = self.song_elapsed_total();
         self.player.toggle_pause();
@@ -251,7 +387,8 @@ impl App {
     /// Restarts at `song`; does nothing if the tune has no such subsong.
     pub fn goto_song(&mut self, song: u16) {
         match self.player.select_subsong(song) {
-            Ok(()) => {}
+            // Asking for music, like choosing a tune.
+            Ok(()) => self.keep_paused = false,
             Err(EngineError::NoSuchSubsong { .. }) => return,
             Err(why) => self.show_error(format!("Init error: {why}")),
         }
@@ -290,68 +427,57 @@ impl App {
         }
     }
 
+    /// Stops the loading, if there is any, or else closes the search.
+    pub fn cancel(&mut self) {
+        match self.browser.cancel() {
+            Some(Kind::Tune) => self.stay_with_this_tune(),
+            Some(Kind::Folder) => {}
+            None => self.browser.close_search(),
+        }
+    }
+
+    /// Keeps the next one from loading right away again.
+    fn stay_with_this_tune(&mut self) {
+        match self.stage {
+            // The user gave up a choice, so the queue goes on as before.
+            Stage::Playing if self.is_over() => self.reset_song_timer(),
+            Stage::Ended => self.stage = Stage::Stopped,
+            _ => {}
+        }
+    }
+
     pub fn load_selected(&mut self) {
-        match self.browser_focus {
-            BrowserFocus::Playlist => self.load_playlist_selected(),
-            BrowserFocus::Collections => {
-                match self.browser.enter() {
-                    // Whatever was playing is not affected.
-                    Err(why) => self.notify(format!("Could not open: {why}")),
-                    selected => self.play_found(selected),
+        let opened = match self.browser_focus {
+            BrowserFocus::Playlist => {
+                if let Some((entry, turn)) = self.playlist_browser.choose() {
+                    self.browser.load(&entry.source, turn);
                 }
+                Some(Kind::Tune)
             }
-        }
+            BrowserFocus::Collections => self.browser.enter(),
+        };
+        // Choosing a tune is asking for music.
+        self.keep_paused &= opened != Some(Kind::Tune);
     }
 
-    pub fn load_playlist_selected(&mut self) {
-        let start_idx = self.playlist_browser.selected_index();
-        let len = self.playlist_browser.playlist.len();
-        if len == 0 {
-            return;
-        }
-
-        for offset in 0..len {
-            let idx = (start_idx + offset) % len;
-            let entry = &self.playlist_browser.playlist.entries[idx];
-            let subsong = entry.subsong;
-
-            match self.browser.fetch(&entry.source) {
-                Ok(module) => {
-                    if self.play_module(module, subsong) {
-                        self.playlist_browser.state.select(Some(idx));
-                        return;
-                    }
-                }
-                Err(e) => self.show_error(format!("Skipped: {e}")),
+    fn play_module(&mut self, module: Module, origin: Origin) {
+        let subsong = match origin {
+            Origin::Playlist(turn) => {
+                self.playlist_browser.arrived();
+                turn.subsong
             }
-            // Stop if error popup is showing
-            if matches!(self.popup, Popup::Error(_)) {
-                self.playlist_browser.state.select(Some(idx));
-                return;
-            }
-        }
-    }
-
-    /// Plays what the browser came up with, if that was a tune.
-    fn play_found(&mut self, found: io::Result<Option<Module>>) {
-        match found {
-            Ok(Some(module)) => {
-                self.play_module(module, None);
-            }
-            Ok(None) => {}
-            Err(why) => self.show_error(format!("Skipped: {why}")),
-        }
-    }
-
-    /// Attempts to play a module. Returns false, with a popup, if it cannot.
-    fn play_module(&mut self, module: Module, subsong: Option<u16>) -> bool {
+            Origin::Chosen | Origin::Next => None,
+        };
         if let Err(why) = self.player.play_from_playlist(&module, subsong) {
-            self.show_error(format!("Skipped: {why}"));
-            return false;
+            let trouble = Trouble::Skipped(io::Error::other(why.to_string()), origin);
+            self.untold.push_back(Untold::Trouble(trouble));
+            return;
         }
         self.start_song_clock();
         self.current_source = Some(module.source);
-        true
+        if self.keep_paused {
+            self.flip_pause();
+        }
     }
 
     pub fn add_current_to_playlist(&mut self) {
@@ -367,13 +493,7 @@ impl App {
         if self.browser_focus != BrowserFocus::Playlist {
             return;
         }
-        let idx = self.playlist_browser.selected_index();
-        self.playlist_browser.playlist.remove(idx);
-
-        let len = self.playlist_browser.playlist.len();
-        if len > 0 && idx >= len {
-            self.playlist_browser.state.select(Some(len - 1));
-        }
+        self.playlist_browser.remove_selected();
         self.playlist_modified = true;
     }
 
@@ -385,10 +505,7 @@ impl App {
 
     /// Renews the collections' indexes, such as titles and song lengths.
     pub fn refresh_collections(&mut self) {
-        if let Err(why) = self.browser.prepare(true) {
-            self.notify(format!("Refresh failed: {why}"));
-        }
-        self.update_song_timeout();
+        self.browser.prepare(true);
     }
 
     pub fn start_search(&mut self) {
@@ -442,7 +559,7 @@ impl App {
         self.notify(msg);
         // Pause playback so user can read the error
         if !self.player.is_paused() {
-            self.toggle_pause();
+            self.flip_pause();
         }
     }
 
@@ -464,7 +581,8 @@ impl App {
 mod tests {
     use super::super::input::handle_key;
     use super::*;
-    use crate::collection::testing::Shelf;
+    use crate::collection::Collection;
+    use crate::collection::testing::{Gate, Shelf, wait_until};
     use crate::engine::{Engine, Frame, Progress, TuneInfo, Voices};
     use crossterm::event::KeyCode;
 
@@ -507,10 +625,10 @@ mod tests {
         }
     }
 
-    fn open(module: &Module) -> Result<Box<dyn Engine>, EngineError> {
+    fn open(module: &Module, subsong: Option<u16>) -> Result<Box<dyn Engine>, EngineError> {
         match module.bytes[0] {
             WILL_NOT_OPEN => Err(EngineError::Failed("will not open".into())),
-            kind => Ok(Box::new(Fake(kind, 1))),
+            kind => Ok(Box::new(Fake(kind, subsong.unwrap_or(1)))),
         }
     }
 
@@ -519,16 +637,19 @@ mod tests {
     fn app_playing(name: &str, kinds: &[u8]) -> App {
         let mut app = App::new(config(playlist_of(name, kinds), Browser::new(vec![])));
         app.load_selected();
+        settle(&mut app);
         app
     }
 
-    /// An app whose first playlist entry could not be started.
-    fn app_failing_to_start(name: &str, kinds: &[u8]) -> App {
+    /// An app that starts with its playlist.
+    fn app_starting(name: &str, kinds: &[u8], subsong: Option<u16>) -> App {
         let config = config(playlist_of(name, kinds), Browser::new(vec![]));
-        App::new(TuiConfig {
-            start_error: Some("not supported".into()),
+        let mut app = App::new(TuiConfig {
+            start: Start::Playlist(subsong),
             ..config
-        })
+        });
+        settle(&mut app);
+        app
     }
 
     fn playlist_of(name: &str, kinds: &[u8]) -> Playlist {
@@ -545,9 +666,9 @@ mod tests {
 
     fn config(playlist: Playlist, browser: Browser) -> TuiConfig {
         TuiConfig {
-            player: Player::new(Box::new(|module, _| open(module))),
+            player: Player::new(Box::new(open)),
             focus_collections: playlist.is_empty(),
-            start_error: None,
+            start: Start::AsIs,
             playlist,
             playlist_path: PathBuf::new(),
             playlist_modified: false,
@@ -564,8 +685,15 @@ mod tests {
             Shelf::with_index("Shelf", tunes),
             Shelf::plain("Plain", &["0"]),
         ];
+        let mut app = app_with_index(shelves);
+        press(&mut app, &[KeyCode::Enter]);
+        app
+    }
+
+    /// An app whose collections are ready, with one of them having an index.
+    fn app_with_index(shelves: Vec<Box<dyn Collection>>) -> App {
         let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
-        app.load_selected();
+        update_until(&mut app, |app| app.song_timeout() == Shelf::LENGTH);
         app
     }
 
@@ -575,22 +703,41 @@ mod tests {
             Shelf::with_index("broken", &["one"]),
             Shelf::with_index("Fine", &["one"]),
         ];
-        let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
-        press(
-            &mut app,
-            &[KeyCode::Char('/'), KeyCode::Char('o'), KeyCode::Enter],
-        );
-        let Popup::Error(message) = &app.popup else {
-            panic!("no message");
-        };
-        assert_eq!(message, "Not searched: broken: broken");
+        let mut app = app_with_index(shelves);
+        wait_until(|| {
+            app.close_popup();
+            search(&mut app, "o");
+            matches!(&app.popup, Popup::Error(why) if why == "Not searched: broken: broken")
+        });
         assert_eq!(app.browser.view().title, "Search: o (1 found)");
     }
 
+    /// Presses keys as someone who waits for each to have its effect.
     fn press(app: &mut App, keys: &[KeyCode]) {
+        for key in keys {
+            press_at_once(app, &[*key]);
+            settle(app);
+        }
+    }
+
+    fn press_at_once(app: &mut App, keys: &[KeyCode]) {
         for key in keys {
             assert!(handle_key(app, *key).is_none());
         }
+    }
+
+    fn update_until(app: &mut App, done: impl Fn(&App) -> bool) {
+        wait_until(|| {
+            app.update();
+            done(app)
+        });
+    }
+
+    /// Updates until nothing is left to arrive, or an error holds it up.
+    fn settle(app: &mut App) {
+        update_until(app, |app| {
+            app.browser.loading().is_none() || app.has_error()
+        });
     }
 
     /// One callback from the sound card.
@@ -601,8 +748,12 @@ mod tests {
     fn dismiss_error(app: &mut App) {
         assert!(matches!(app.popup, Popup::Error(_)), "no error shown");
         app.close_popup();
+        dismiss_pause(app);
+    }
+
+    fn dismiss_pause(app: &mut App) {
         app.toggle_pause();
-        app.update();
+        settle(app);
     }
 
     macro_rules! assert_playing {
@@ -614,10 +765,10 @@ mod tests {
     #[test]
     fn end_of_tune_starts_the_next() {
         let mut app = app_playing("end", &[ENDS, STEADY]);
-        app.update();
+        settle(&mut app);
         assert_playing!(app, ENDS);
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         assert_playing!(app, STEADY);
     }
 
@@ -626,14 +777,14 @@ mod tests {
         let mut app = app_playing("subsongs", &[ENDS_TWICE, STEADY]);
         app.song_elapsed = Duration::from_secs(100);
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         // One end must move one step, however often the display updates.
-        app.update();
+        settle(&mut app);
         assert_playing!(app, ENDS_TWICE);
         assert_eq!(app.player.info().subsong, 2);
         assert!(app.song_elapsed_total() < Duration::from_secs(100));
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         assert_playing!(app, STEADY);
     }
 
@@ -644,7 +795,7 @@ mod tests {
         app.browser_next();
         play_buffer(&app);
         app.load_selected();
-        app.update();
+        settle(&mut app);
         dismiss_error(&mut app);
         assert_playing!(app, STEADY);
     }
@@ -653,7 +804,7 @@ mod tests {
     fn bad_entry_after_an_end_can_be_skipped() {
         let mut app = app_playing("skip", &[ENDS, WILL_NOT_OPEN, STEADY]);
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         dismiss_error(&mut app);
         assert_playing!(app, STEADY);
     }
@@ -662,16 +813,30 @@ mod tests {
     fn bad_last_entry_is_tried_only_once() {
         let mut app = app_playing("last", &[ENDS, WILL_NOT_OPEN]);
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         dismiss_error(&mut app);
         assert!(matches!(app.popup, Popup::None), "tried again");
+    }
+
+    #[test]
+    fn playlist_starts_by_itself_at_the_wanted_subsong() {
+        let app = app_starting("starts", &[ENDS_TWICE, STEADY], Some(2));
+        assert_playing!(app, ENDS_TWICE);
+        assert_eq!(app.player.info().subsong, 2);
+        assert_eq!(app.playlist_browser.selected_index(), 0);
+    }
+
+    #[test]
+    fn empty_playlist_starts_nothing() {
+        let app = app_starting("empty", &[], None);
+        assert_playing!(app, "");
     }
 
     // Such as a SID tune, in a build without the C64.
     #[test]
     fn bad_first_entry_at_startup_can_be_skipped() {
-        let mut app = app_failing_to_start("startup", &[WILL_NOT_OPEN, STEADY]);
-        app.update();
+        let mut app = app_starting("startup", &[WILL_NOT_OPEN, STEADY], None);
+        settle(&mut app);
         assert_eq!(app.playlist_browser.selected_index(), 0);
         dismiss_error(&mut app);
         assert_playing!(app, STEADY);
@@ -680,7 +845,7 @@ mod tests {
 
     #[test]
     fn only_entry_failing_at_startup_leaves_the_player_idle() {
-        let mut app = app_failing_to_start("startup-only", &[WILL_NOT_OPEN]);
+        let mut app = app_starting("startup-only", &[WILL_NOT_OPEN], None);
         dismiss_error(&mut app);
         assert!(matches!(app.popup, Popup::None));
         assert_playing!(app, "");
@@ -691,10 +856,10 @@ mod tests {
         let mut app = app_playing("pause", &[ENDS, STEADY]);
         play_buffer(&app);
         app.toggle_pause();
-        app.update();
+        settle(&mut app);
         assert!(app.player.is_paused());
         app.toggle_pause();
-        app.update();
+        settle(&mut app);
         assert_playing!(app, STEADY);
     }
 
@@ -702,7 +867,7 @@ mod tests {
     fn crash_shows_an_error_and_pauses() {
         let mut app = app_playing("crash", &[CRASHES, STEADY]);
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         assert!(matches!(&app.popup, Popup::Error(why) if why.contains("crashed")));
         assert!(app.paused && app.player.is_paused());
         assert_playing!(app, CRASHES);
@@ -714,20 +879,37 @@ mod tests {
         press(&mut app, &[KeyCode::Down, KeyCode::Enter]);
         assert_playing!(app, ENDS);
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         assert_playing!(app, STEADY);
         assert_eq!(app.current_source.as_deref(), Some("Shelf://0 steady"));
+    }
+
+    // Invariant: no key and no frame waits for an index.
+    #[test]
+    fn everything_works_while_an_index_loads() {
+        let gate = Gate::default();
+        let shelf = Shelf::gated("stuck", &["0 a"], &gate);
+        let mut app = App::new(config(Playlist::default(), Browser::new(vec![shelf])));
+        press(
+            &mut app,
+            &[KeyCode::Char('r'), KeyCode::Enter, KeyCode::Enter],
+        );
+        assert_playing!(app, STEADY);
+        assert_eq!(app.song_timeout(), Duration::from_secs(180));
+        gate.open();
+        update_until(&mut app, |app| app.song_timeout() == Shelf::LENGTH);
+        assert_eq!(app.browser.view().rows, [("0 a*".into(), Kind::Tune)]);
     }
 
     // Lengths come from the collections, also for the tune playing at the start.
     #[test]
     fn known_song_length_moves_on() {
         let mut app = app_browsing(&["0 first", "2 second"]);
-        assert_eq!(app.song_timeout, Shelf::LENGTH);
+        assert_eq!(app.song_timeout(), Shelf::LENGTH);
         press(&mut app, &[KeyCode::Enter]);
-        assert_eq!(app.song_timeout, Shelf::LENGTH);
+        assert_eq!(app.song_timeout(), Shelf::LENGTH);
         app.song_elapsed = Shelf::LENGTH;
-        app.update();
+        settle(&mut app);
         assert_playing!(app, CRASHES);
         assert!(app.song_elapsed_total() < Shelf::LENGTH);
     }
@@ -737,10 +919,510 @@ mod tests {
         let mut app = app_browsing(&["1 a", "3 b", "broken", "0 c"]);
         choose(&mut app, "1 a*");
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         dismiss_error(&mut app);
         dismiss_error(&mut app);
         assert_playing!(app, STEADY);
+    }
+
+    // Invariant: no key and no frame waits for a collection.
+    #[test]
+    fn everything_works_while_a_tune_loads() {
+        let gate = Gate::default();
+        let shelf = Shelf::gated("Shelf", &["0 steady", "1 stuck"], &gate);
+        let mut app = app_with_index(vec![shelf]);
+        press(&mut app, &[KeyCode::Enter]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
+        for key in "sh?c+-1r".chars().map(KeyCode::Char) {
+            press_at_once(&mut app, &[key, KeyCode::Esc]);
+            press_at_once(&mut app, &[KeyCode::Up, KeyCode::Down, KeyCode::Enter]);
+            app.update();
+        }
+        assert!(app.current_source.is_none(), "did not wait");
+        gate.open();
+        settle(&mut app);
+        assert_playing!(app, ENDS);
+    }
+
+    #[test]
+    fn escape_cancels_before_it_closes_a_search() {
+        let gate = Gate::default();
+        let shelf = Shelf::gated("Shelf", &["0 steady", "1 stuck"], &gate);
+        let mut app = app_with_index(vec![shelf]);
+        search(&mut app, "stuck");
+        press_at_once(&mut app, &[KeyCode::Enter, KeyCode::Esc]);
+        assert!(app.browser.loading().is_none());
+        assert_eq!(app.browser.view().title, "Search: stuck (1 found)");
+        press(&mut app, &[KeyCode::Esc]);
+        assert_eq!(app.browser.view().title, "Collections (/ to search)");
+    }
+
+    /// An app playing the first of `tunes` in a folder, where everything
+    /// "stuck" waits for `gate`.
+    fn app_behind(gate: &Gate, tunes: &[&'static str]) -> App {
+        let shelf = Shelf::gated("Shelf", tunes, gate);
+        let mut app = app_with_index(vec![shelf]);
+        press(&mut app, &[KeyCode::Enter]);
+        choose(&mut app, &format!("{}*", tunes[0]));
+        app
+    }
+
+    /// Many frames, long enough for anything that is on its way to arrive.
+    fn update_for_long(app: &mut App) {
+        for _ in 0..50 {
+            app.update();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    // Invariant: the end of a tune moves on once, however long that takes.
+    #[test]
+    fn slow_next_tune_is_not_passed_over() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["1 a", "2 stuck", "2 z"]);
+        play_buffer(&app);
+        update_for_long(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://1 a"));
+        gate.open();
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://2 stuck"));
+    }
+
+    #[test]
+    fn slow_playlist_entry_plays_its_subsong() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "4 stuck"]);
+        let playlist = &mut app.playlist_browser.playlist;
+        playlist.add("Shelf://4 stuck", Some(2));
+        press_at_once(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        assert_eq!(app.browser.loading(), Some("4 stuck"));
+        gate.open();
+        settle(&mut app);
+        assert_playing!(app, ENDS_TWICE);
+        assert_eq!(app.player.info().subsong, 2);
+    }
+
+    #[test]
+    fn next_tune_starts_behind_a_popup() {
+        let mut app = app_browsing(&["1 a", "0 b"]);
+        choose(&mut app, "1 a*");
+        press(&mut app, &[KeyCode::Char('h')]);
+        play_buffer(&app);
+        settle(&mut app);
+        assert_playing!(app, STEADY);
+        assert!(matches!(app.popup, Popup::Help));
+    }
+
+    #[test]
+    fn pause_holds_when_a_tune_arrives() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "1 stuck"]);
+        press_at_once(
+            &mut app,
+            &[KeyCode::Down, KeyCode::Enter, KeyCode::Char(' ')],
+        );
+        gate.open();
+        settle(&mut app);
+        assert_playing!(app, ENDS);
+        assert!(app.player.is_paused());
+        // But choosing a tune is asking for music.
+        press(&mut app, &[KeyCode::Enter]);
+        assert!(!app.player.is_paused());
+    }
+
+    fn add_to_playlist(app: &mut App, names: &[&str]) {
+        for name in names {
+            let source = format!("Shelf://{name}");
+            app.playlist_browser.playlist.add(&source, None);
+        }
+    }
+
+    // Invariant: a message never takes the place of an open popup.
+    macro_rules! typing_survives_tests {
+        ($($name:ident: $first:expr, $keys:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let gate = Gate::default();
+                let mut app = app_behind(&gate, &[$first, "3 stuck"]);
+                press_at_once(&mut app, $keys);
+                press_at_once(&mut app, &[KeyCode::Char('/'), KeyCode::Char('x')]);
+                play_buffer(&app);
+                gate.open();
+                settle(&mut app);
+                assert!(matches!(&app.popup, Popup::Search(query) if query == "x"));
+                press_at_once(&mut app, &[KeyCode::Esc]);
+                app.update();
+                assert!(app.has_error() && app.player.is_paused());
+            }
+        )*};
+    }
+
+    typing_survives_tests! {
+        typing_survives_a_tune_that_does_not_open: "0 a", &[KeyCode::Down, KeyCode::Enter];
+        typing_survives_a_crash: "2 a", &[];
+    }
+
+    /// Ends the current tune, and gives the next one time to start.
+    fn play_on(app: &mut App) {
+        app.song_elapsed = Shelf::LENGTH;
+        settle(app);
+    }
+
+    // Invariant: looking around never changes what plays next.
+    macro_rules! queue_order_tests {
+        ($($name:ident: $keys:expr => $next:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let tunes = ["0 a", "0 b", "0 c", "0 d", "other/0 x", "other/0 y"];
+                let mut app = app_behind(&Gate::default(), &tunes);
+                add_to_playlist(&mut app, &tunes[..4]);
+                press(&mut app, &$keys);
+                play_on(&mut app);
+                let next = format!("Shelf://{}", $next);
+                assert_eq!(app.current_source, Some(next));
+            }
+        )*};
+    }
+
+    queue_order_tests! {
+        playlist_goes_on_wherever_the_cursor_is:
+            [KeyCode::Tab, KeyCode::Enter, KeyCode::Down, KeyCode::Down] => "0 b";
+        folder_goes_on_wherever_the_cursor_is: [KeyCode::Down, KeyCode::Down] => "0 b";
+        folder_goes_on_after_the_user_left_it: [KeyCode::Left] => "0 b";
+    }
+
+    #[test]
+    fn looking_elsewhere_starts_nothing_after_an_only_tune() {
+        let mut app = app_browsing(&["one/0 a", "two/0 b", "two/0 c"]);
+        choose(&mut app, "one");
+        choose(&mut app, "0 a*");
+        press(&mut app, &[KeyCode::Left]);
+        choose(&mut app, "two");
+        for _ in 0..3 {
+            play_on(&mut app);
+        }
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://one/0 a"));
+    }
+
+    // "0 b" plays. Removing any entry, that one too, keeps the order of the rest.
+    macro_rules! removal_tests {
+        ($($name:ident: $removed:expr => $left:expr, cursor $cursor:expr, then $next:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let tunes = ["0 a", "0 b", "0 c", "0 d"];
+                let mut app = app_behind(&Gate::default(), &tunes);
+                add_to_playlist(&mut app, &tunes);
+                press(&mut app, &[KeyCode::Tab, KeyCode::Down, KeyCode::Enter, KeyCode::Up]);
+                press(&mut app, &[KeyCode::Down; $removed]);
+                press(&mut app, &[KeyCode::Backspace]);
+                let entries = &app.playlist_browser.playlist.entries;
+                let left: Vec<_> = entries.iter().map(|entry| &entry.source[8..]).collect();
+                assert_eq!(left, $left);
+                assert_eq!(app.playlist_browser.selected_index(), $cursor);
+                play_on(&mut app);
+                let next = format!("Shelf://{}", $next);
+                assert_eq!(app.current_source, Some(next));
+            }
+        )*};
+    }
+
+    removal_tests! {
+        removing_an_earlier_entry: 0 => ["0 b", "0 c", "0 d"], cursor 0, then "0 c";
+        removing_the_playing_entry: 1 => ["0 a", "0 c", "0 d"], cursor 1, then "0 c";
+        removing_the_next_entry: 2 => ["0 a", "0 b", "0 d"], cursor 2, then "0 d";
+        removing_the_last_entry: 3 => ["0 a", "0 b", "0 c"], cursor 2, then "0 c";
+    }
+
+    #[test]
+    fn only_entry_can_be_removed() {
+        let mut app = app_behind(&Gate::default(), &["0 a"]);
+        add_to_playlist(&mut app, &["0 a"]);
+        press(
+            &mut app,
+            &[KeyCode::Tab, KeyCode::Enter, KeyCode::Backspace],
+        );
+        assert!(app.playlist_browser.playlist.is_empty());
+        play_on(&mut app);
+        assert_eq!(app.browser.loading(), None);
+    }
+
+    // The user gave it up, so its turn is over too.
+    #[test]
+    fn cancelled_choice_of_the_next_entry_is_passed_over() {
+        let gate = Gate::default();
+        let tunes = ["0 a", "0 stuck", "0 c"];
+        let mut app = app_behind(&gate, &tunes);
+        add_to_playlist(&mut app, &tunes);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter, KeyCode::Esc]);
+        play_on(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 c"));
+    }
+
+    #[test]
+    fn scrolling_during_a_download_keeps_the_order() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 stuck", "0 c", "0 d"]);
+        add_to_playlist(&mut app, &["0 a", "0 stuck", "0 c", "0 d"]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        app.song_elapsed = Shelf::LENGTH;
+        app.update();
+        press_at_once(&mut app, &[KeyCode::Down]);
+        gate.open();
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 stuck"));
+        play_on(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 c"));
+    }
+
+    // Invariant: after a cancel, the queue goes on as before.
+    #[test]
+    fn cancelled_choice_does_not_move_the_queue() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 b", "0 c", "0 stuck"]);
+        add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 stuck"]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Down]);
+        press_at_once(&mut app, &[KeyCode::Enter, KeyCode::Esc]);
+        play_on(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 b"));
+    }
+
+    #[test]
+    fn cursor_follows_the_music_unless_moved() {
+        let mut app = app_behind(&Gate::default(), &["0 a", "0 b", "0 c", "0 d"]);
+        add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 d"]);
+        for focus in [BrowserFocus::Collections, BrowserFocus::Playlist] {
+            app.browser_focus = focus;
+            let row = |app: &App| match focus {
+                BrowserFocus::Collections => app.browser.view().selected.unwrap(),
+                BrowserFocus::Playlist => app.playlist_browser.selected_index(),
+            };
+            press(&mut app, &[KeyCode::Enter]);
+            play_on(&mut app);
+            assert_eq!(row(&app), 1);
+            press(&mut app, &[KeyCode::Down, KeyCode::Down]);
+            play_on(&mut app);
+            assert_eq!(row(&app), 3);
+            assert_eq!(app.current_source.as_deref(), Some("Shelf://0 c"));
+        }
+    }
+
+    #[test]
+    fn failed_choice_does_not_stop_the_queue() {
+        let mut app = app_behind(&Gate::default(), &["0 a", "0 b"]);
+        add_to_playlist(&mut app, &["0 a", "0 b", "broken"]);
+        press(
+            &mut app,
+            &[KeyCode::Tab, KeyCode::Down, KeyCode::Down, KeyCode::Enter],
+        );
+        dismiss_error(&mut app);
+        press(&mut app, &[KeyCode::Up, KeyCode::Up]);
+        app.song_elapsed = Shelf::LENGTH;
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 b"));
+    }
+
+    #[test]
+    fn broken_last_entry_is_reported_once() {
+        let mut app = app_behind(&Gate::default(), &["0 a"]);
+        add_to_playlist(&mut app, &["0 a", "broken"]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        app.song_elapsed = Shelf::LENGTH;
+        settle(&mut app);
+        dismiss_error(&mut app);
+        app.song_elapsed = Shelf::LENGTH;
+        settle(&mut app);
+        assert!(!app.has_error());
+    }
+
+    #[test]
+    fn scrolling_while_an_entry_fails_does_not_stop_the_queue() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["1 a", "0 z"]);
+        add_to_playlist(&mut app, &["1 a", "2 stuck broken", "0 z"]);
+        press_at_once(&mut app, &[KeyCode::Tab]);
+        play_buffer(&app);
+        app.update();
+        press_at_once(&mut app, &[KeyCode::Down]);
+        gate.open();
+        settle(&mut app);
+        dismiss_error(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 z"));
+    }
+
+    #[test]
+    fn pause_for_an_error_ends_with_the_chosen_tune() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["2 a", "4 stuck"]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
+        play_buffer(&app);
+        app.update();
+        assert!(app.has_error());
+        press_at_once(&mut app, &[KeyCode::Esc]);
+        gate.open();
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://4 stuck"));
+        assert!(!app.player.is_paused());
+    }
+
+    #[test]
+    fn pause_that_ended_does_not_come_back_with_the_tune() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 stuck"]);
+        let keys = [
+            KeyCode::Down,
+            KeyCode::Enter,
+            KeyCode::Char(' '),
+            KeyCode::Char(' '),
+        ];
+        press_at_once(&mut app, &keys);
+        gate.open();
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 stuck"));
+        assert!(!app.player.is_paused());
+    }
+
+    // Invariant: after a cancel, the music goes on as before.
+    #[test]
+    fn cancelling_a_choice_leaves_the_clock_alone() {
+        const PLAYED: Duration = Duration::from_millis(500);
+        assert!(PLAYED < Shelf::LENGTH);
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 stuck"]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
+        app.song_elapsed = PLAYED;
+        press_at_once(&mut app, &[KeyCode::Esc]);
+        assert!(app.song_elapsed_total() >= PLAYED);
+    }
+
+    // The error is about a folder, but the user should have time to read it.
+    #[test]
+    fn open_error_holds_the_queue() {
+        let mut app = app_behind(&Gate::default(), &["1 a", "broken/x", "2 z"]);
+        press(&mut app, &[KeyCode::Up; 3]);
+        choose(&mut app, "broken");
+        assert!(app.has_error());
+        play_buffer(&app);
+        update_for_long(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://1 a"));
+        assert_eq!(app.browser.loading(), None);
+    }
+
+    #[test]
+    fn failed_refresh_is_reported() {
+        let shelves = vec![Shelf::with_index("broken", &["0 a"])];
+        let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
+        press_at_once(&mut app, &[KeyCode::Char('r')]);
+        update_until(&mut app, App::has_error);
+        assert!(matches!(&app.popup, Popup::Error(why) if why == "Refresh failed: broken"));
+    }
+
+    #[test]
+    fn picking_a_subsong_ends_the_pause() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 stuck"]);
+        let keys = [
+            KeyCode::Down,
+            KeyCode::Enter,
+            KeyCode::Char(' '),
+            KeyCode::Char('1'),
+        ];
+        press_at_once(&mut app, &keys);
+        gate.open();
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 stuck"));
+        assert!(!app.player.is_paused());
+    }
+
+    #[test]
+    fn looking_around_does_not_change_where_a_tune_is_from() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["1 a", "folder/0 b"]);
+        let playlist = &mut app.playlist_browser.playlist;
+        playlist.add("Shelf://2 stuck broken", None);
+        press_at_once(&mut app, &[KeyCode::Tab, KeyCode::Enter, KeyCode::Tab]);
+        press_at_once(&mut app, &[KeyCode::Up, KeyCode::Enter]);
+        play_buffer(&app);
+        gate.open();
+        settle(&mut app);
+        dismiss_error(&mut app);
+        // It was the last entry, so nothing follows.
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://1 a"));
+    }
+
+    // The failed tune was not from the playlist, which is at its end.
+    #[test]
+    fn failure_counts_for_the_list_it_came_from() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["1 a", "2 stuck broken", "2 z"]);
+        app.playlist_browser.playlist.add("Shelf://0 last", None);
+        play_buffer(&app);
+        app.update();
+        press_at_once(&mut app, &[KeyCode::Tab]);
+        gate.open();
+        settle(&mut app);
+        press_at_once(&mut app, &[KeyCode::Esc, KeyCode::Tab]);
+        dismiss_pause(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://2 z"));
+    }
+
+    // Invariant: what arrives never takes the place of an open popup.
+    #[test]
+    fn news_waits_until_a_popup_is_closed() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 stuck broken"]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
+        press_at_once(&mut app, &[KeyCode::Char('/'), KeyCode::Char('x')]);
+        gate.open();
+        update_for_long(&mut app);
+        assert!(matches!(&app.popup, Popup::Search(query) if query == "x"));
+        press_at_once(&mut app, &[KeyCode::Esc]);
+        settle(&mut app);
+        assert!(matches!(&app.popup, Popup::Error(why) if why.contains("broken")));
+    }
+
+    #[test]
+    fn cancelling_the_next_tune_leaves_the_player_idle() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["1 a", "2 stuck", "2 z"]);
+        play_buffer(&app);
+        app.update();
+        press_at_once(&mut app, &[KeyCode::Esc]);
+        // Not even once the time is up.
+        app.song_elapsed = Shelf::LENGTH;
+        gate.open();
+        update_for_long(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://1 a"));
+        assert_eq!(app.browser.loading(), None);
+    }
+
+    // Such as a tune without an end, stopped by the clock.
+    #[test]
+    fn cancelling_after_the_time_is_up_starts_the_clock_again() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["0 a", "0 stuck"]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
+        app.song_elapsed = Shelf::LENGTH;
+        app.update();
+        press_at_once(&mut app, &[KeyCode::Esc]);
+        app.update();
+        assert_eq!(app.browser.loading(), None);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 a"));
+        assert!(app.song_elapsed_total() < Shelf::LENGTH);
+    }
+
+    #[test]
+    fn end_of_a_tune_waits_for_the_one_the_user_chose() {
+        let gate = Gate::default();
+        let mut app = app_behind(&gate, &["1 a", "2 b", "2 stuck"]);
+        press_at_once(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
+        play_buffer(&app);
+        update_for_long(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://1 a"));
+        gate.open();
+        settle(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://2 stuck"));
     }
 
     fn choose(app: &mut App, label: &str) {
@@ -783,7 +1465,7 @@ mod tests {
         );
         assert_eq!(app.browser.view().title, "Search: q (2 found)");
         play_buffer(&app);
-        app.update();
+        settle(&mut app);
         assert_eq!(app.current_source.as_deref(), Some("Shelf://1 qs"));
         press(&mut app, &[KeyCode::Esc]);
         assert_eq!(app.browser.view().title, "Shelf");

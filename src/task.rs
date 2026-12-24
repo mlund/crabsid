@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Mikael Lund
+
+//! Slow work that nobody waits for.
+
+use std::io;
+use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+use std::{panic, thread};
+
+/// Tells the threads of tasks from others.
+const THREAD: &str = "task";
+
+/// Work going on elsewhere. Dropping it forgets the result, but the work goes on
+/// to its end, as a download may still be of use to the cache.
+pub struct Task<T>(Receiver<io::Result<T>>);
+
+impl<T: Send + 'static> Task<T> {
+    pub fn start(work: impl FnOnce() -> io::Result<T> + Send + 'static) -> Self {
+        // With room for the result, so that the thread never waits for us.
+        let (done, result) = sync_channel(1);
+        let failed = done.clone();
+        let thread = thread::Builder::new().name(THREAD.into());
+        let thread = thread.spawn(move || done.send(work()));
+        if let Err(why) = thread {
+            let _ = failed.send(Err(why));
+        }
+        Self(result)
+    }
+
+    /// The result, or the task again if it is not done. Never waits.
+    pub fn poll(self) -> Result<io::Result<T>, Self> {
+        match self.0.try_recv() {
+            Ok(result) => Ok(result),
+            Err(TryRecvError::Empty) => Err(self),
+            Err(TryRecvError::Disconnected) => Ok(Err(io::Error::other("crashed while loading"))),
+        }
+    }
+}
+
+/// Leaves crashes in tasks to whoever polls them. Reporting them here as well would
+/// also close the interface. Other crashes still need that, as they end the program.
+pub fn keep_crashes_quiet() {
+    let report = panic::take_hook();
+    panic::set_hook(Box::new(move |why| {
+        if thread::current().name() != Some(THREAD) {
+            report(why);
+        }
+    }));
+}

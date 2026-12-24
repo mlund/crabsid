@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn has_no_index() {
         let folder = TempFolder::new();
-        let mut files = files_in(folder.path());
+        let files = files_in(folder.path());
         assert!(files.prepare(true).is_ok());
         assert_eq!(files.search("tune"), None);
         assert_eq!(files.label(&Entry::top("tune")), "tune");

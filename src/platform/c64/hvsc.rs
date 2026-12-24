@@ -8,7 +8,9 @@ use super::sid;
 use crate::collection::{Cache, Collection, Entry, Kind, local_path, read, read_folder, sorted};
 use crate::engine::{Module, TuneInfo};
 use std::collections::HashMap;
+use std::mem::swap;
 use std::path::Path;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 use std::time::Duration;
 use std::{fs, io, thread};
 
@@ -29,6 +31,12 @@ pub struct Hvsc {
     /// Without a `/` at the end.
     base_url: String,
     cache: Cache,
+    /// Locked only to look something up or to swap, never while loading.
+    index: RwLock<Index>,
+}
+
+#[derive(Default)]
+struct Index {
     stil: Option<StilDatabase>,
     lengths: Option<SonglengthsDatabase>,
 }
@@ -45,9 +53,25 @@ impl Hvsc {
                 None => cache.section(&base_url),
             },
             base_url,
-            stil: None,
-            lengths: None,
+            index: RwLock::default(),
         }
+    }
+
+    fn index(&self) -> RwLockReadGuard<'_, Index> {
+        self.index.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts what there is of `new` in the place of the old.
+    fn replace_index(&self, mut new: Index) {
+        let mut index = self.index.write().unwrap_or_else(PoisonError::into_inner);
+        if new.stil.is_some() {
+            swap(&mut index.stil, &mut new.stil);
+        }
+        if new.lengths.is_some() {
+            swap(&mut index.lengths, &mut new.lengths);
+        }
+        // Freeing the old ones takes a while, and nobody should wait for it.
+        drop(index);
     }
 
     fn url(&self, path: &str) -> String {
@@ -102,11 +126,10 @@ impl Hvsc {
     /// Only now that they are here: without network, the old files are all
     /// there is.
     fn renew_cache(&self, stil: &[u8], lengths: Option<&[u8]>) {
-        self.cache.clear();
-        self.cache.put(&self.url(STIL), stil);
-        if let Some(lengths) = lengths {
-            self.cache.put(&self.url(SONGLENGTHS), lengths);
-        }
+        let (stil_url, lengths_url) = (self.url(STIL), self.url(SONGLENGTHS));
+        let mut files = vec![(stil_url.as_str(), stil)];
+        files.extend(lengths.map(|lengths| (lengths_url.as_str(), lengths)));
+        self.cache.renew(&files);
     }
 }
 
@@ -139,10 +162,15 @@ impl Collection for Hvsc {
         Some(path.to_string())
     }
 
-    fn prepare(&mut self, refresh: bool) -> io::Result<()> {
+    fn prepare(&self, refresh: bool) -> io::Result<()> {
         // About 9 MB, so both at once.
         let (stil, lengths) = thread::scope(|scope| {
-            let stil = scope.spawn(|| self.database(STIL, is_stil, refresh, StilDatabase::parse));
+            // Under the same name, so that a crash is handled as one in here.
+            let name = thread::current().name().unwrap_or_default().to_string();
+            let thread = thread::Builder::new().name(name);
+            let stil = thread.spawn_scoped(scope, || {
+                self.database(STIL, is_stil, refresh, StilDatabase::parse)
+            });
             let load = |refresh| {
                 let parse = SonglengthsDatabase::parse;
                 self.database(SONGLENGTHS, is_songlengths, refresh, parse)
@@ -151,26 +179,33 @@ impl Collection for Hvsc {
             // time. Old ones are better than none.
             let lengths = load(refresh).or_else(|_| load(false)).ok();
             let crashed = |_| Err(io::Error::other("STIL could not be read"));
-            (stil.join().unwrap_or_else(crashed), lengths)
+            let stil = stil.and_then(|stil| stil.join().unwrap_or_else(crashed));
+            (stil, lengths)
         });
         if refresh && let Ok((stil, _)) = &stil {
             self.renew_cache(stil, lengths.as_ref().map(|(bytes, _)| bytes.as_slice()));
         }
-        if let Some((_, lengths)) = lengths {
-            self.lengths = Some(lengths);
-        }
-        self.stil = Some(stil?.1);
-        Ok(())
+        let (stil, why) = match stil {
+            Ok((_, stil)) => (Some(stil), Ok(())),
+            Err(why) => (None, Err(why)),
+        };
+        self.replace_index(Index {
+            stil,
+            lengths: lengths.map(|(_, lengths)| lengths),
+        });
+        why
     }
 
     fn search(&self, query: &str) -> Option<Vec<Entry>> {
-        let mut paths = self.stil.as_ref()?.search(query);
+        let index = self.index();
+        let mut paths = index.stil.as_ref()?.search(query);
         paths.sort_unstable();
         Some(paths.into_iter().map(entry_in_stil).collect())
     }
 
     fn label(&self, entry: &Entry) -> String {
-        let title = self
+        let index = self.index();
+        let title = index
             .stil
             .as_ref()
             .filter(|_| entry.kind == Kind::Tune)
@@ -182,7 +217,8 @@ impl Collection for Hvsc {
     }
 
     fn song_length(&self, tune: &TuneInfo) -> Option<Duration> {
-        let lengths = self.lengths.as_ref()?.get(tune.md5.as_ref()?)?;
+        let index = self.index();
+        let lengths = index.lengths.as_ref()?.get(tune.md5.as_ref()?)?;
         // Subsongs are 1-indexed, the slice is 0-indexed
         lengths
             .get(usize::from(tune.subsong.checked_sub(1)?))
@@ -530,7 +566,7 @@ mod tests {
     #[test]
     fn titles_and_search_come_with_the_index() {
         let folder = small_hvsc(b"Sm\xF6rg\xE5s");
-        let mut hvsc = open(&folder);
+        let hvsc = open(&folder);
         assert_eq!(hvsc.label(&tune()), "Smorgas.sid");
         assert_eq!(hvsc.search("ahlen"), None);
         hvsc.prepare(false).unwrap();
@@ -541,18 +577,20 @@ mod tests {
         assert_eq!(hvsc.search("Hubbard"), Some(vec![]));
     }
 
+    fn length(hvsc: &Hvsc, subsong: u16, md5: &str) -> Option<Duration> {
+        hvsc.song_length(&TuneInfo {
+            subsong,
+            md5: Some(md5.into()),
+            ..TuneInfo::default()
+        })
+    }
+
     #[test]
     fn lengths_go_by_content_and_subsong() {
         let folder = small_hvsc(b"x");
-        let mut hvsc = open(&folder);
+        let hvsc = open(&folder);
         hvsc.prepare(false).unwrap();
-        let length = |subsong, md5: &str| {
-            hvsc.song_length(&TuneInfo {
-                subsong,
-                md5: Some(md5.into()),
-                ..TuneInfo::default()
-            })
-        };
+        let length = |subsong, md5| length(&hvsc, subsong, md5);
         assert_eq!(length(1, MD5), Some(Duration::from_secs(10)));
         assert_eq!(length(2, MD5), Some(Duration::from_millis(62_500)));
         assert_eq!(length(3, MD5), None);
@@ -565,19 +603,46 @@ mod tests {
     #[test]
     fn failed_refresh_keeps_the_index() {
         let folder = small_hvsc(b"Old");
-        let mut hvsc = open(&folder);
+        let hvsc = open(&folder);
         hvsc.prepare(false).unwrap();
         fs::remove_dir_all(folder.path().join("DOCUMENTS")).unwrap();
         assert!(hvsc.prepare(true).is_err());
         assert_eq!(hvsc.label(&tune()), "Smorgas - Old");
-        assert!(hvsc.lengths.is_some());
+        assert!(length(&hvsc, 1, MD5).is_some());
+    }
+
+    // Invariant: the old index serves for as long as a refresh takes.
+    #[test]
+    fn index_can_be_used_during_a_slow_refresh() {
+        const LONG: Duration = Duration::from_millis(300);
+        let folder = TempFolder::new();
+        let url = serve(&[INDEX, INDEX]);
+        let kept = cached(&url, &folder);
+        kept.prepare(false).unwrap();
+        // The same address again, but now nobody answers.
+        let server = TcpListener::bind(url.trim_start_matches("http://")).unwrap();
+        thread::scope(|scope| {
+            let refresh = scope.spawn(|| kept.prepare(true));
+            let clients = [server.accept().unwrap(), server.accept().unwrap()];
+            let closing = scope.spawn(move || {
+                thread::sleep(LONG);
+                drop(clients);
+                drop(server);
+            });
+            assert_eq!(kept.label(&entry_in_stil("/a.sid")), "a - New");
+            assert_eq!(kept.search("new").unwrap().len(), 1);
+            assert!(!refresh.is_finished(), "waited for the refresh");
+            closing.join().unwrap();
+            assert!(refresh.join().unwrap().is_err());
+        });
+        assert_eq!(kept.label(&entry_in_stil("/a.sid")), "a - New");
     }
 
     #[test]
     fn missing_lengths_are_not_an_error() {
         let folder = small_hvsc(b"Title");
         fs::remove_file(folder.path().join(SONGLENGTHS)).unwrap();
-        let mut hvsc = open(&folder);
+        let hvsc = open(&folder);
         hvsc.prepare(false).unwrap();
         assert_eq!(hvsc.label(&tune()), "Smorgas - Title");
     }
@@ -626,7 +691,7 @@ mod tests {
         cached(&url, &folder).prepare(true).unwrap();
         assert!(cached(&url, &folder).fetch(TUNE).is_err());
         // From here on without network, as after a restart.
-        let mut again = cached(&url, &folder);
+        let again = cached(&url, &folder);
         again.prepare(false).unwrap();
         assert_eq!(again.label(&entry_in_stil("/a.sid")), "a - New");
     }
@@ -648,7 +713,7 @@ mod tests {
         const BUSY: &[u8] = b"Too many requests";
         let folder = TempFolder::new();
         let url = serve(&[SID, INDEX, INDEX, BUSY, BUSY]);
-        let mut hvsc = cached(&url, &folder);
+        let hvsc = cached(&url, &folder);
         hvsc.fetch(TUNE).unwrap();
         hvsc.prepare(false).unwrap();
         assert!(hvsc.prepare(true).is_err());
@@ -664,15 +729,10 @@ mod tests {
         let url = serve(&[INDEX, INDEX, NEW_TITLES, NEW_TITLES]);
         cached(&url, &folder).prepare(false).unwrap();
         cached(&url, &folder).prepare(true).unwrap();
-        let mut again = cached(&url, &folder);
+        let again = cached(&url, &folder);
         again.prepare(false).unwrap();
         assert_eq!(again.label(&entry_in_stil("/a.sid")), "a - Newer");
-        let tune = TuneInfo {
-            subsong: 1,
-            md5: Some(MD5.into()),
-            ..TuneInfo::default()
-        };
-        assert_eq!(again.song_length(&tune), Some(Duration::from_secs(10)));
+        assert_eq!(length(&again, 1, MD5), Some(Duration::from_secs(10)));
     }
 
     const PAGE: &[u8] = b"<a href=\"Tune.sid\">Tune.sid</a>";
