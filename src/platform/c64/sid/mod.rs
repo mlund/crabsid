@@ -697,11 +697,6 @@ mod tests {
         };
     }
 
-    fn load_fixture(name: &str) -> SidFile {
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name);
-        SidFile::load(path).expect("load fixture sid")
-    }
-
     #[test]
     fn envelope_samples_rotate_oldest_first() {
         let sid = test_sid!();
@@ -770,9 +765,10 @@ mod tests {
     }
 
     #[test]
-    fn glitch_fixture_stays_within_i16_range() {
+    fn real_tune_stays_within_i16_range() {
         const START_SONG: u16 = 1;
-        let sid = load_fixture("Glitch.sid");
+        const TUNE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/Hexadecimal_2SID.sid");
+        let sid = SidFile::load(TUNE).expect("load fixture sid");
         let mut player = SidEngine::new(sid, START_SONG, 44_100, FAST).expect("player init");
 
         let mut buffer = vec![[0.0; 2]; 1024];

@@ -163,7 +163,20 @@ pub fn path_on_disk(source: &str) -> Option<&str> {
 
 /// The path in a `file://` URL.
 pub fn local_path(url: &str) -> Option<&str> {
-    url.strip_prefix("file://")
+    let path = url.strip_prefix("file://")?;
+    Some(if cfg!(windows) {
+        from_drive(path)
+    } else {
+        path
+    })
+}
+
+/// Drops the slash that URLs put before a drive, as in `/C:/music`.
+fn from_drive(path: &str) -> &str {
+    match path.as_bytes() {
+        [b'/', drive, b':', ..] if drive.is_ascii_alphabetic() => &path[1..],
+        _ => path,
+    }
 }
 
 /// Lists `folder` below `top` on disk, with the files that are `wanted`.
@@ -407,7 +420,10 @@ pub mod testing {
             let path = std::env::temp_dir().join(name);
             std::fs::create_dir_all(&path).unwrap();
             // macOS reaches its temporary folder through a link.
-            Self(path.canonicalize().unwrap())
+            let path = path.canonicalize().unwrap();
+            // Windows marks such paths, and then takes no slashes in them.
+            let path = path.to_string_lossy();
+            Self(path.strip_prefix(r"\\?\").unwrap_or(&path).into())
         }
 
         pub fn path(&self) -> &Path {
@@ -512,6 +528,28 @@ mod tests {
     use std::time::Instant;
 
     // Playlists name files outside every collection.
+    #[test]
+    fn drives_lose_the_slash_of_a_url() {
+        for (path, expected) in [
+            ("/C:/HVSC", "C:/HVSC"),
+            ("C:/HVSC", "C:/HVSC"),
+            ("/music", "/music"),
+            ("//server/music", "//server/music"),
+        ] {
+            assert_eq!(from_drive(path), expected);
+        }
+    }
+
+    #[test]
+    fn url_of_a_folder_leads_to_it() {
+        let folder = TempFolder::new();
+        folder.write("tune", "x");
+        let path = folder.path().to_str().unwrap().replace('\\', "/");
+        // Two slashes, and a third that the path has already, except on Windows.
+        let url = format!("file:///{}/tune", path.trim_start_matches('/'));
+        assert_eq!(read(&url).unwrap(), b"x");
+    }
+
     #[test]
     fn unclaimed_files_are_read_directly() {
         let folder = TempFolder::new();

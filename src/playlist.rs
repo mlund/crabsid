@@ -218,16 +218,15 @@ mod tests {
     fn file_name_ending_like_a_subsong_survives() {
         let folder = TempFolder::new();
         let path = folder.path().join("list.m3u");
+        let song = folder.path().join("song@3");
+        let song = song.to_str().unwrap();
         let mut playlist = Playlist::default();
-        assert!(playlist.add("/music/song@3", Some(1)));
-        assert!(!playlist.add("/music/song@3", Some(1)));
+        assert!(playlist.add(song, Some(1)));
+        assert!(!playlist.add(song, Some(1)));
         playlist.save(&path).unwrap();
         for playlist in [playlist, Playlist::load(&path).unwrap()] {
             let entry = &playlist.entries[0];
-            assert_eq!(
-                (entry.source.as_str(), entry.subsong),
-                ("/music/song@3", Some(1))
-            );
+            assert_eq!((entry.source.as_str(), entry.subsong), (song, Some(1)));
         }
     }
 
