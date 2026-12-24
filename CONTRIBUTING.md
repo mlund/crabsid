@@ -1,0 +1,18 @@
+# Contributing to CrabSID
+
+Bug reports and pull requests are welcome. For playback bugs, include the CrabSID version, operating system, tune and subsong, and what you expected to hear. Name the collection and path if you played it from a collection.
+
+## Human review and AI assistance
+
+Every change needs human review and approval before merging. AI tools may help write or review a change.
+
+- Read and understand everything you submit. Be ready to explain it and verify that it works.
+- Treat AI review as advice. Authors and maintainers remain responsible for reviewing changes and deciding what to merge.
+- Disclose substantial AI-written work in the pull request.
+- Write issues and reviews in your own words. Clearly label any AI-generated text you quote.
+
+## Before opening a pull request
+
+- Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`.
+- Test new behavior. For a bug fix, add a test that fails before the fix.
+- Follow the existing MIT license header in new Rust source files.
