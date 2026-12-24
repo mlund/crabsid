@@ -56,18 +56,13 @@ impl Hvsc {
 
     /// Reads a file that only changes with a new HVSC release, so worth keeping.
     fn file(&self, path: &str, is_right: Check) -> io::Result<Vec<u8>> {
-        self.cache
-            .get(&self.url(path), || self.download(path, is_right))
+        let url = self.url(path);
+        let check = |bytes: &[u8]| checked(path, bytes, is_right);
+        self.cache.get(&url, || read(&url), check)
     }
 
-    /// Servers may answer with a login page or a message instead, which would
-    /// otherwise be kept in place of the file.
     fn download(&self, path: &str, is_right: Check) -> io::Result<Vec<u8>> {
-        let bytes = read(&self.url(path))?;
-        if is_right(&bytes) {
-            return Ok(bytes);
-        }
-        Err(io::Error::other(format!("{path} is not what it should be")))
+        checked(path, &read(&self.url(path))?, is_right)
     }
 
     /// A folder's page, as fresh as possible: without network, the last one
@@ -79,7 +74,10 @@ impl Hvsc {
                 self.cache.put(&url, &page);
                 Ok(page)
             }
-            Err(why) => self.cache.get(&url, || Err(why)),
+            Err(why) => {
+                let check = |bytes: &[u8]| checked(path, bytes, is_listing);
+                self.cache.get(&url, || Err(why), check)
+            }
         }
     }
 
@@ -132,10 +130,8 @@ impl Collection for Hvsc {
     }
 
     fn fetch(&self, path: &str) -> io::Result<Module> {
-        Ok(Module {
-            source: self.url(path),
-            bytes: self.file(path, sid::is_sound)?,
-        })
+        let bytes = self.file(path, sid::is_sound)?;
+        Ok(Module::new(self.url(path), bytes))
     }
 
     fn locate(&self, source: &str) -> Option<String> {
@@ -202,9 +198,17 @@ pub fn remove_outdated_cache(folder: &Path) {
     }
 }
 
+/// Servers may answer with a login page or a message instead of the file.
+fn checked(path: &str, bytes: &[u8], is_right: Check) -> io::Result<Vec<u8>> {
+    if is_right(bytes) {
+        return Ok(bytes.to_vec());
+    }
+    Err(io::Error::other(format!("{path} is not what it should be")))
+}
+
 /// STIL writes paths with a `/` in front.
 fn entry_in_stil(path: &str) -> Entry {
-    Entry::tune(path.trim_start_matches('/'))
+    Entry::at(path.trim_start_matches('/'), Kind::Tune)
 }
 
 /// Whether there is at least one entry; the parser ignores anything else.

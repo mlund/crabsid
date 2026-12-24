@@ -9,7 +9,8 @@ use std::io;
 use std::ops::Range;
 use std::time::Duration;
 
-/// More matches than anyone scrolls through.
+/// More matches than anyone scrolls through, for each collection: one with many
+/// must not hide the others.
 const MOST_RESULTS: usize = 100;
 
 /// Where the user is among the collections.
@@ -123,29 +124,32 @@ impl Browser {
         }
     }
 
-    /// Shows the tunes matching `query`: in the current collection, or in all
-    /// of them from the top level.
+    /// Shows what matches `query`: in the current collection, or in all of them
+    /// from the top level. Says which had to be left out, if one has a problem.
     ///
     /// # Errors
     /// Why there is nothing to search here.
-    pub fn search(&mut self, query: &str) -> Result<(), String> {
-        let scope = self.search_scope();
-        let mut found = scope
-            .clone()
-            .filter_map(|i| Some(rows(i, self.collections[i].search(query)?)))
-            .peekable();
-        if found.peek().is_none() {
-            let why = scope.clone().find_map(|i| self.problems[i].clone());
+    pub fn search(&mut self, query: &str) -> Result<Option<String>, String> {
+        let (mut rows, mut found, mut searched) = (vec![], 0, false);
+        let mut problem = None;
+        for i in self.search_scope() {
+            if let Some(entries) = self.collections[i].search(query) {
+                searched = true;
+                found += entries.len();
+                rows.extend(self::rows(i, entries).into_iter().take(MOST_RESULTS));
+            } else if let Some(why) = &self.problems[i] {
+                problem = problem.or(Some((i, why.clone())));
+            }
+        }
+        if !searched {
+            let why = problem.map(|(_, why)| why);
             return Err(why.unwrap_or_else(|| "nothing here can be searched".into()));
         }
-        let mut rows: Vec<_> = found.flatten().collect();
-        let found = rows.len();
-        rows.truncate(MOST_RESULTS);
         self.close_search();
         let query = query.to_string();
         let place = Place::Results { query, found };
         self.trail.push(Listing::new(place, rows));
-        Ok(())
+        Ok(problem.map(|(i, why)| format!("{}: {why}", self.collections[i].name())))
     }
 
     /// Returns to the folder the search began in.
@@ -214,7 +218,7 @@ impl Browser {
                 }
             }
             Place::Results { query, found } if *found > here.rows.len() => {
-                format!("Search: {query} (first {MOST_RESULTS} of {found})")
+                format!("Search: {query} (first {} of {found})", here.rows.len())
             }
             Place::Results { query, found } => format!("Search: {query} ({found} found)"),
         }
@@ -457,6 +461,22 @@ mod tests {
         assert_eq!(browser.view().title, "Search: tune 100 (1 found)");
     }
 
+    // Invariant: many matches in one collection never hide those in another.
+    #[test]
+    fn every_collection_has_its_share_of_results() {
+        let names = (0..MOST_RESULTS + 1).map(|i| &*format!("tune {i}").leak());
+        let names: Vec<&'static str> = names.collect();
+        let mut browser = Browser::new(vec![
+            Shelf::with_index("Many", &names),
+            Shelf::with_index("Few", &["tune"]),
+        ]);
+        browser.prepare(false).unwrap();
+        browser.search("tune").unwrap();
+        let view = browser.view();
+        assert_eq!(view.title, "Search: tune (first 101 of 102)");
+        assert_eq!(view.rows.last().unwrap().0, "tune*");
+    }
+
     #[test]
     fn search_covers_the_current_collection_or_all() {
         let mut browser = Browser::new(vec![
@@ -497,7 +517,8 @@ mod tests {
             Shelf::with_index("Fine", &["one"]),
         ]);
         assert!(browser.prepare(false).is_err());
-        browser.search("one").unwrap();
+        let left_out = browser.search("one").unwrap();
+        assert_eq!(left_out.as_deref(), Some("broken: broken"));
         assert_eq!(browser.view().title, "Search: one (1 found)");
         browser.up();
         open(&mut browser, "broken");

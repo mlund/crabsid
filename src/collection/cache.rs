@@ -29,19 +29,23 @@ impl Cache {
         Self::new(self.path(name))
     }
 
-    /// The contents of `url`, using `download` only if they are not here yet.
-    pub fn get(
+    /// What `parse` makes of the contents of `url`, using `download` only if
+    /// they are not here yet, or damaged. Nothing that `parse` refuses is kept:
+    /// servers may answer with something else, such as a login page.
+    pub fn get<T>(
         &self,
         url: &str,
         download: impl FnOnce() -> io::Result<Vec<u8>>,
-    ) -> io::Result<Vec<u8>> {
-        let path = self.path(url);
-        if let Some(bytes) = path.as_ref().and_then(|path| fs::read(path).ok()) {
-            return Ok(bytes);
+        parse: impl Fn(&[u8]) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let kept = self.path(url).and_then(|path| fs::read(path).ok());
+        if let Some(parsed) = kept.and_then(|bytes| parse(&bytes).ok()) {
+            return Ok(parsed);
         }
         let bytes = download()?;
+        let parsed = parse(&bytes)?;
         self.put(url, &bytes);
-        Ok(bytes)
+        Ok(parsed)
     }
 
     /// Keeps `bytes` as the contents of `url`.
@@ -116,11 +120,20 @@ mod tests {
     /// Gets `url`, and says whether that took a download.
     fn get(cache: &Cache, url: &str, bytes: &[u8]) -> (Vec<u8>, bool) {
         let downloaded = Cell::new(false);
-        let got = cache.get(url, || {
+        let download = || {
             downloaded.set(true);
             Ok(bytes.to_vec())
-        });
+        };
+        let got = cache.get(url, download, whole);
         (got.unwrap(), downloaded.get())
+    }
+
+    /// Refuses only empty files.
+    fn whole(bytes: &[u8]) -> io::Result<Vec<u8>> {
+        match bytes {
+            b"" => Err(io::Error::other("empty")),
+            _ => Ok(bytes.to_vec()),
+        }
     }
 
     fn cache_in(folder: &TempFolder) -> Cache {
@@ -154,8 +167,24 @@ mod tests {
     fn failed_download_is_tried_again() {
         let folder = TempFolder::new();
         let cache = cache_in(&folder);
-        assert!(cache.get(URL, || Err(io::Error::other("offline"))).is_err());
+        assert!(
+            cache
+                .get(URL, || Err(io::Error::other("offline")), whole)
+                .is_err()
+        );
         assert_eq!(get(&cache, URL, BYTES), (BYTES.to_vec(), true));
+    }
+
+    // Invariant: a file that cannot be used is never kept, nor trusted.
+    #[test]
+    fn unusable_files_are_downloaded_again() {
+        let folder = TempFolder::new();
+        let cache = cache_in(&folder);
+        assert!(cache.get(URL, || Ok(vec![]), whole).is_err());
+        assert_eq!(get(&cache, URL, BYTES), (BYTES.to_vec(), true));
+        fs::write(cache.path(URL).unwrap(), "").unwrap();
+        assert_eq!(get(&cache, URL, BYTES), (BYTES.to_vec(), true));
+        assert_eq!(get(&cache, URL, b"new"), (BYTES.to_vec(), false));
     }
 
     // Invariant: a cached file is complete or absent.

@@ -8,18 +8,24 @@ mod engine;
 mod resample;
 mod scopes;
 mod subsongs;
+mod unexotica;
 
 use super::Kit;
-use crate::collection::path_on_disk;
+use crate::collection::Cache;
 use crate::engine::{Engine, EngineError, Format, LARGEST_FILE, Module};
-use companions::Companions;
+use companions::{Companions, file_name};
 use engine::UadeEngine;
 use std::path::Path;
 use std::sync::Arc;
 use uade::players::Players;
 use uade::{NotDetected, PlayerCatalog};
+use unexotica::Unexotica;
 
-pub fn install(kit: &mut Kit) {
+/// Sets up the Amiga. Downloads are kept below `caches`, if given.
+pub fn install(caches: Option<&Path>, kit: &mut Kit) {
+    let cache = Cache::new(caches.map(|folder| folder.join("unexotica")));
+    let archive = Unexotica::new(cache, Box::new(unexotica::from_server));
+    kit.collections.push(Box::new(archive));
     kit.formats.add(Uade::new());
 }
 
@@ -38,6 +44,11 @@ impl Uade {
         let players = Players::all();
         let catalog = players.catalog();
         Self { players, catalog }
+    }
+
+    /// Also by a name such as `title.fp`, which is no more than a hint.
+    fn may_play(&self, name: &str, bytes: &[u8]) -> bool {
+        self.catalog.detect(bytes, name).is_ok()
     }
 }
 
@@ -63,7 +74,7 @@ impl Format for Uade {
         if module.bytes.len() as u64 > LARGEST_FILE {
             return Err(EngineError::UnknownFormat);
         }
-        let name = file_name(&module.source);
+        let name = file_name(module);
         let module = Arc::new(module.clone());
         let mut companions = Companions::new(self.players.clone(), Arc::clone(&module));
         let found = self
@@ -81,17 +92,6 @@ fn refusal(why: NotDetected) -> EngineError {
         NotDetected::Packed => EngineError::Failed(Box::new(why)),
         _ => EngineError::UnknownFormat,
     }
-}
-
-/// The last part of a path or URL, without what a web address may add to it.
-fn file_name(source: &str) -> String {
-    let from_web = path_on_disk(source).is_none();
-    let source = match source.split_once(['?', '#']) {
-        Some((address, _)) if from_web => address,
-        _ => source,
-    };
-    let name = Path::new(source).file_name().unwrap_or_default();
-    name.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]

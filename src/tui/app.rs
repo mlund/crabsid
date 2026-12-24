@@ -405,8 +405,10 @@ impl App {
         if query.is_empty() {
             return;
         }
-        if let Err(why) = self.browser.search(&query) {
-            self.notify(format!("Search is not available: {why}"));
+        match self.browser.search(&query) {
+            Ok(None) => {}
+            Ok(Some(left_out)) => self.notify(format!("Not searched: {left_out}")),
+            Err(why) => self.notify(format!("Search is not available: {why}")),
         }
     }
 
@@ -565,6 +567,24 @@ mod tests {
         let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
         app.load_selected();
         app
+    }
+
+    #[test]
+    fn search_says_what_it_left_out() {
+        let shelves = vec![
+            Shelf::with_index("broken", &["one"]),
+            Shelf::with_index("Fine", &["one"]),
+        ];
+        let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
+        press(
+            &mut app,
+            &[KeyCode::Char('/'), KeyCode::Char('o'), KeyCode::Enter],
+        );
+        let Popup::Error(message) = &app.popup else {
+            panic!("no message");
+        };
+        assert_eq!(message, "Not searched: broken: broken");
+        assert_eq!(app.browser.view().title, "Search: o (1 found)");
     }
 
     fn press(app: &mut App, keys: &[KeyCode]) {

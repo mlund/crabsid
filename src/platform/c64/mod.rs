@@ -172,15 +172,16 @@ mod tests {
     #[test]
     fn hvsc_keeps_its_own_cache_folder() {
         const URL: &str = "https://example.invalid";
+        const TUNE: &[u8] = include_bytes!("../../../tests/Hexadecimal_2SID.sid");
         let folder = TempFolder::new();
         folder.write("STIL.txt", "from an early version");
         let tune = format!("{URL}/GAMES/a.sid");
         Cache::new(Some(folder.path().join("hvsc")))
             .section(URL)
-            .put(&tune, b"kept");
+            .put(&tune, TUNE);
         let kit = kit(&["--hvsc-url", URL], Some(folder.path()));
         let kept = kit.collections[0].fetch("GAMES/a.sid").expect("is kept");
-        assert_eq!(kept.bytes, b"kept");
+        assert_eq!(kept.bytes, TUNE);
         assert!(!folder.path().join("STIL.txt").exists());
     }
 
