@@ -23,7 +23,10 @@ pub use local::LocalFiles;
 ///
 /// Paths are relative to the top, `/`-separated, without a `/` at either end;
 /// the top itself is `""`.
-pub trait Collection {
+///
+/// What may be slow is called from other threads, so that nobody waits for it.
+/// Everything else must answer at once, even meanwhile.
+pub trait Collection: Send + Sync {
     /// Shown to the user.
     fn name(&self) -> &str;
 
@@ -39,7 +42,7 @@ pub trait Collection {
 
     /// Loads the index, if there is one; `refresh` replaces any saved copies.
     /// What an earlier call loaded survives an error. May be slow.
-    fn prepare(&mut self, _refresh: bool) -> io::Result<()> {
+    fn prepare(&self, _refresh: bool) -> io::Result<()> {
         Ok(())
     }
 
@@ -119,12 +122,26 @@ pub fn fetch(collections: &[Box<dyn Collection>], source: &str) -> io::Result<Mo
     }
 }
 
+/// How long a server may take for each step, such as sending some more. The whole
+/// may take longer, as some connections are slow.
+const PATIENCE: Duration = Duration::from_secs(15);
+
 /// The contents of a URL or a file.
 pub fn read(source: &str) -> io::Result<Vec<u8>> {
     if let Some(path) = path_on_disk(source) {
         return fs::read(path);
     }
-    let response = ureq::get(source).call().map_err(io::Error::other)?;
+    download(source, PATIENCE)
+}
+
+fn download(url: &str, patience: Duration) -> io::Result<Vec<u8>> {
+    let limits = ureq::Agent::config_builder()
+        .timeout_connect(Some(patience))
+        .timeout_recv_response(Some(patience))
+        .timeout_per_read(Some(patience))
+        .build();
+    let request = limits.new_agent().get(url);
+    let response = request.call().map_err(io::Error::other)?;
     let mut bytes = Vec::new();
     response.into_body().into_reader().read_to_end(&mut bytes)?;
     Ok(bytes)
@@ -226,44 +243,104 @@ pub fn level<'a>(folder: &str, paths: impl Iterator<Item = &'a str>, last: Kind)
 #[cfg(test)]
 pub mod testing {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, Condvar, Mutex};
+    use std::time::Instant;
 
-    /// A collection in memory. Anything with "broken" in its name fails, and
-    /// each tune contains its own path.
+    /// Far more than anything here takes, so that a hang is a failed test.
+    const DEADLINE: Duration = Duration::from_secs(2);
+
+    /// Calls `poll` until it is true.
+    pub fn wait_until(mut poll: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !poll() {
+            assert!(start.elapsed() < DEADLINE, "nothing happened");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Holds up everything called "stuck" until the test opens it.
+    #[derive(Clone, Default)]
+    pub struct Gate(Arc<(Mutex<bool>, Condvar)>, Arc<AtomicUsize>);
+
+    impl Gate {
+        pub fn open(&self) {
+            *self.0.0.lock().unwrap() = true;
+            self.0.1.notify_all();
+        }
+
+        /// How many have come so far, whether they are through or not.
+        pub fn guests(&self) -> usize {
+            self.1.load(Ordering::SeqCst)
+        }
+
+        pub fn wait_for_guests(&self, count: usize) {
+            wait_until(|| self.guests() >= count);
+        }
+
+        fn pass(&self, name: &str) {
+            if name.contains("stuck") {
+                self.1.fetch_add(1, Ordering::SeqCst);
+                let (is_open, opened) = &*self.0;
+                let guard = is_open.lock().unwrap();
+                let _ = opened.wait_timeout_while(guard, DEADLINE, |is_open| !*is_open);
+            }
+        }
+    }
+
+    /// A collection in memory. Anything with "broken" in its name fails,
+    /// "crash" panics, and each tune contains its own path.
     pub struct Shelf {
         name: &'static str,
         paths: Vec<&'static str>,
         has_index: bool,
-        ready: bool,
+        ready: AtomicBool,
+        gate: Gate,
     }
 
     impl Shelf {
         pub const LENGTH: Duration = Duration::from_secs(7);
 
         pub fn plain(name: &'static str, paths: &[&'static str]) -> Box<dyn Collection> {
-            Self::boxed(name, paths, false)
+            Self::boxed(name, paths, false, &Gate::default())
         }
 
         /// Once prepared, it can be searched and marks its tunes with a `*`.
         pub fn with_index(name: &'static str, paths: &[&'static str]) -> Box<dyn Collection> {
-            Self::boxed(name, paths, true)
+            Self::boxed(name, paths, true, &Gate::default())
+        }
+
+        fn is_ready(&self) -> bool {
+            self.ready.load(Ordering::SeqCst)
+        }
+
+        /// As [`with_index`](Self::with_index), with a `gate`.
+        pub fn gated(
+            name: &'static str,
+            paths: &[&'static str],
+            gate: &Gate,
+        ) -> Box<dyn Collection> {
+            Self::boxed(name, paths, true, gate)
         }
 
         fn boxed(
             name: &'static str,
             paths: &[&'static str],
             has_index: bool,
+            gate: &Gate,
         ) -> Box<dyn Collection> {
             Box::new(Self {
                 name,
                 paths: paths.to_vec(),
                 has_index,
-                ready: false,
+                ready: AtomicBool::new(false),
+                gate: gate.clone(),
             })
         }
     }
 
     fn check(name: &str) -> io::Result<()> {
+        assert!(!name.contains("crash"), "crashes on purpose");
         match name.contains("broken") {
             true => Err(io::Error::other("broken")),
             false => Ok(()),
@@ -276,11 +353,13 @@ pub mod testing {
         }
 
         fn list(&self, folder: &str) -> io::Result<Vec<Entry>> {
+            self.gate.pass(folder);
             check(folder)?;
             Ok(level(folder, self.paths.iter().copied(), Kind::Tune))
         }
 
         fn fetch(&self, path: &str) -> io::Result<Module> {
+            self.gate.pass(path);
             check(path)?;
             if !self.paths.contains(&path) {
                 return Err(io::ErrorKind::NotFound.into());
@@ -294,25 +373,26 @@ pub mod testing {
             Some(path.to_string())
         }
 
-        fn prepare(&mut self, _: bool) -> io::Result<()> {
+        fn prepare(&self, _: bool) -> io::Result<()> {
+            self.gate.pass(self.name);
             check(self.name)?;
-            self.ready = self.has_index;
+            self.ready.store(self.has_index, Ordering::SeqCst);
             Ok(())
         }
 
         fn search(&self, query: &str) -> Option<Vec<Entry>> {
             let found = self.paths.iter().filter(|path| path.contains(query));
-            self.ready
+            self.is_ready()
                 .then(|| found.map(|path| Entry::at(path, Kind::Tune)).collect())
         }
 
         fn label(&self, entry: &Entry) -> String {
-            let marked = self.ready && entry.kind == Kind::Tune;
+            let marked = self.is_ready() && entry.kind == Kind::Tune;
             format!("{}{}", entry.name, if marked { "*" } else { "" })
         }
 
         fn song_length(&self, _: &TuneInfo) -> Option<Duration> {
-            self.ready.then_some(Self::LENGTH)
+            self.is_ready().then_some(Self::LENGTH)
         }
     }
 
@@ -427,6 +507,9 @@ pub mod testing {
 mod tests {
     use super::testing::TempFolder;
     use super::*;
+    use std::io::Write;
+    use std::net::TcpListener;
+    use std::time::Instant;
 
     // Playlists name files outside every collection.
     #[test]
@@ -436,5 +519,44 @@ mod tests {
         let path = folder.path().join("notes.txt");
         let module = fetch(&[], path.to_str().unwrap()).unwrap();
         assert_eq!(module.bytes, b"no music");
+    }
+
+    /// Serves a file with a byte every `pause`, but only as many as `sent`.
+    fn slow_server(pause: Duration, sent: usize) -> String {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut client, _) = server.accept().unwrap();
+            let _ = client.read(&mut [0; 4096]);
+            let head = "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n";
+            let _ = client.write_all(head.as_bytes());
+            for _ in 0..sent {
+                std::thread::sleep(pause);
+                let _ = client.write_all(b"x");
+            }
+            // Says no more, until the other side hangs up.
+            let _ = client.set_read_timeout(Some(Duration::from_secs(2)));
+            let _ = client.read(&mut [0]);
+        });
+        url
+    }
+
+    const SHORT: Duration = Duration::from_millis(300);
+
+    // Invariant: a server that stalls is given up.
+    #[test]
+    fn stalled_download_is_an_error() {
+        let start = Instant::now();
+        assert!(download(&slow_server(Duration::ZERO, 4), SHORT).is_err());
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn slow_download_completes() {
+        let pause = SHORT / 5;
+        assert_eq!(
+            download(&slow_server(pause, 8), SHORT).unwrap(),
+            b"xxxxxxxx"
+        );
     }
 }

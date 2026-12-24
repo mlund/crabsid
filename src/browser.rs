@@ -5,8 +5,11 @@
 
 use crate::collection::{self, Collection, Entry, Kind};
 use crate::engine::{Module, TuneInfo};
+use crate::playlist::extract_filename;
+use crate::task::Task;
 use std::io;
 use std::ops::Range;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// More matches than anyone scrolls through, for each collection: one with many
@@ -17,12 +20,110 @@ const MOST_RESULTS: usize = 100;
 ///
 /// The top level has one folder per collection. Search results are a listing
 /// like any other, so moving, opening and playing on work the same in both.
+///
+/// Whatever may be slow is only started here; [`poll`](Self::poll) then tells
+/// what came of it.
 pub struct Browser {
-    collections: Vec<Box<dyn Collection>>,
-    /// Why a collection's index is missing, in the same order.
-    problems: Vec<Option<String>>,
+    /// Shared with what is loading.
+    collections: Arc<[Box<dyn Collection>]>,
+    /// In the same order.
+    indexes: Vec<Index>,
     /// The way here from the top, which going up retraces. Never empty.
     trail: Vec<Listing>,
+    /// The folder being opened, apart from the tune: looking around must not
+    /// affect what plays next.
+    folder: Option<Loading<Listing>>,
+    tune: Option<(Loading<Module>, Origin)>,
+}
+
+/// What is known about a collection's index.
+#[derive(Default)]
+struct Index {
+    loading: Option<Task<()>>,
+    /// Whether the user asked for it, and wants to know if it fails.
+    is_refresh: bool,
+    /// Whether the user asked for it while an old one was still loading.
+    refresh_next: bool,
+    /// Why there is none.
+    problem: Option<String>,
+}
+
+impl Index {
+    fn poll(&mut self) -> Option<News> {
+        match self.loading.take()?.poll() {
+            Err(loading) => self.loading = Some(loading),
+            Ok(Ok(())) => self.problem = None,
+            Ok(Err(why)) => {
+                let news = Trouble::Problem(format!("Refresh failed: {why}"));
+                self.problem = Some(why.to_string());
+                return self.is_refresh.then_some(News::Trouble(news));
+            }
+        }
+        None
+    }
+
+    fn why_missing(&self) -> Option<&str> {
+        match self.loading {
+            Some(_) => Some("still loading"),
+            None => self.problem.as_deref(),
+        }
+    }
+}
+
+/// Something on its way.
+struct Loading<T> {
+    /// What the user knows it by.
+    name: String,
+    /// Tells it from anything else that could be opened.
+    id: Id,
+    task: Task<T>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Id {
+    Entry { collection: usize, path: String },
+    Source(String),
+}
+
+/// What made a tune load.
+#[derive(Clone, Copy, Debug)]
+pub enum Origin {
+    /// The user chose it in a collection.
+    Chosen,
+    /// It came after another in a collection.
+    Next,
+    Playlist(Turn),
+}
+
+/// How a playlist entry was when its turn came. The list may change while it loads.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Turn {
+    pub subsong: Option<u16>,
+    pub is_last: bool,
+}
+
+impl<T: Send + 'static> Loading<T> {
+    /// As [`Task::poll`].
+    fn poll(self) -> Result<io::Result<T>, Self> {
+        let Self { name, id, task } = self;
+        task.poll().map_err(|task| Self { name, id, task })
+    }
+}
+
+/// What there is to act on. Folders just appear.
+pub enum News {
+    /// Ready to play.
+    Tune(Module, Origin),
+    Trouble(Trouble),
+}
+
+/// What the user has to be told.
+#[derive(Debug)]
+pub enum Trouble {
+    /// The tune whose turn it is cannot be loaded.
+    Skipped(io::Error, Origin),
+    /// Something else went wrong; the music is not affected.
+    Problem(String),
 }
 
 /// One screenful of choices.
@@ -39,6 +140,7 @@ enum Place {
     Results { query: String, found: usize },
 }
 
+#[derive(Clone)]
 struct Row {
     collection: usize,
     entry: Entry,
@@ -64,24 +166,40 @@ impl Browser {
             })
             .collect();
         Self {
-            problems: collections.iter().map(|_| None).collect(),
+            indexes: collections.iter().map(|_| Index::default()).collect(),
             trail: vec![Listing::new(Place::Top, rows)],
-            collections,
+            collections: collections.into(),
+            folder: None,
+            tune: None,
         }
     }
 
-    /// Loads every index, or renews them all with `refresh`. May be slow.
-    ///
-    /// # Errors
-    /// The first problem. Browsing still works, and so do the other indexes.
-    pub fn prepare(&mut self, refresh: bool) -> io::Result<()> {
-        let mut first = Ok(());
-        for (collection, problem) in self.collections.iter_mut().zip(&mut self.problems) {
-            let result = collection.prepare(refresh);
-            *problem = result.as_ref().err().map(ToString::to_string);
-            first = first.and(result);
+    /// Starts loading every index, or renewing it with `refresh`. Until that is
+    /// done, the old ones are used.
+    pub fn prepare(&mut self, refresh: bool) {
+        for i in 0..self.indexes.len() {
+            if self.indexes[i].loading.is_none() {
+                self.load_index(i, refresh);
+            } else if !self.indexes[i].is_refresh {
+                self.indexes[i].refresh_next |= refresh;
+            }
         }
-        first
+    }
+
+    fn load_index(&mut self, i: usize, refresh: bool) {
+        let collections = Arc::clone(&self.collections);
+        let index = &mut self.indexes[i];
+        index.is_refresh = refresh;
+        index.refresh_next = false;
+        index.loading = Some(Task::start(move || collections[i].prepare(refresh)));
+    }
+
+    fn poll_index(&mut self, i: usize) -> Option<News> {
+        let news = self.indexes[i].poll();
+        if self.indexes[i].loading.is_none() && self.indexes[i].refresh_next {
+            self.load_index(i, true);
+        }
+        news
     }
 
     pub fn select_next(&mut self) {
@@ -94,32 +212,111 @@ impl Browser {
         here.selected = here.selected.saturating_sub(1);
     }
 
-    /// Opens the selected folder, or loads the selected tune. May be slow.
-    ///
-    /// # Errors
-    /// If it cannot be read; the user then stays where they are.
-    pub fn enter(&mut self) -> io::Result<Option<Module>> {
+    /// Starts opening the selected folder, or loading the selected tune, and tells
+    /// which.
+    pub fn enter(&mut self) -> Option<Kind> {
         let here = self.here();
-        let Some(Row { collection, entry }) = here.rows.get(here.selected) else {
-            return Ok(None);
-        };
-        let collection = *collection;
-        match entry.kind {
-            Kind::Tune => self.collections[collection].fetch(&entry.path).map(Some),
-            Kind::Folder => {
-                let path = entry.path.clone();
-                let entries = self.collections[collection].list(&path)?;
-                let place = Place::Folder { collection, path };
-                self.trail
-                    .push(Listing::new(place, rows(collection, entries)));
-                Ok(None)
-            }
+        let row = here.rows.get(here.selected)?.clone();
+        let kind = row.entry.kind;
+        match kind {
+            Kind::Folder => self.open_folder(row),
+            Kind::Tune => self.open_tune(row, Origin::Chosen),
         }
+        Some(kind)
+    }
+
+    fn open_folder(&mut self, row: Row) {
+        let id = row.id();
+        if self.folder.as_ref().is_some_and(|folder| folder.id == id) {
+            return;
+        }
+        let collections = Arc::clone(&self.collections);
+        self.folder = Some(Loading {
+            name: self.label(&row),
+            id,
+            task: Task::start(move || open_folder(&collections, row)),
+        });
+    }
+
+    fn open_tune(&mut self, row: Row, origin: Origin) {
+        let name = self.label(&row);
+        self.start_tune(name, row.id(), origin, move |collections| {
+            collections[row.collection].fetch(&row.entry.path)
+        });
+    }
+
+    /// Forgets any other tune on its way. The same one is not loaded twice.
+    fn start_tune(
+        &mut self,
+        name: String,
+        id: Id,
+        origin: Origin,
+        fetch: impl FnOnce(&[Box<dyn Collection>]) -> io::Result<Module> + Send + 'static,
+    ) {
+        if let Some((tune, old_origin)) = &mut self.tune
+            && tune.id == id
+        {
+            *old_origin = origin;
+            return;
+        }
+        let collections = Arc::clone(&self.collections);
+        let task = Task::start(move || fetch(&collections));
+        self.tune = Some((Loading { name, id, task }, origin));
+    }
+
+    /// Stops waiting for what [`loading`](Self::loading) names, and tells what
+    /// that was.
+    pub fn cancel(&mut self) -> Option<Kind> {
+        let folder = self.folder.take().map(|_| Kind::Folder);
+        folder.or_else(|| self.tune.take().map(|_| Kind::Tune))
+    }
+
+    /// The name of what is on its way.
+    pub fn loading(&self) -> Option<&str> {
+        let folder = self.folder.as_ref().map(|folder| &folder.name);
+        let tune = self.tune.as_ref().map(|(tune, _)| &tune.name);
+        folder.or(tune).map(String::as_str)
+    }
+
+    /// Whether there will be a tune to play, unless it fails.
+    pub const fn is_tune_coming(&self) -> bool {
+        self.tune.is_some()
+    }
+
+    /// Shows what has arrived, and tells what to act on. Never waits.
+    pub fn poll(&mut self) -> Option<News> {
+        self.poll_tune()
+            .or_else(|| self.poll_folder())
+            .or_else(|| (0..self.indexes.len()).find_map(|i| self.poll_index(i)))
+    }
+
+    fn poll_tune(&mut self) -> Option<News> {
+        let (tune, origin) = self.tune.take()?;
+        match (tune.poll(), origin) {
+            (Err(tune), _) => {
+                self.tune = Some((tune, origin));
+                None
+            }
+            (Ok(Ok(module)), _) => Some(News::Tune(module, origin)),
+            (Ok(Err(why)), Origin::Chosen) => Some(could_not_open(&why)),
+            (Ok(Err(why)), _) => Some(News::Trouble(Trouble::Skipped(why, origin))),
+        }
+    }
+
+    fn poll_folder(&mut self) -> Option<News> {
+        match self.folder.take()?.poll() {
+            Err(folder) => self.folder = Some(folder),
+            Ok(Ok(listing)) => self.trail.push(listing),
+            Ok(Err(why)) => return Some(could_not_open(&why)),
+        }
+        None
     }
 
     /// Goes back the way the user came, which needs no loading.
     pub fn up(&mut self) {
         if self.trail.len() > 1 {
+            // It must not open once the user is elsewhere.
+            self.folder = None;
             self.trail.pop();
         }
     }
@@ -137,14 +334,15 @@ impl Browser {
                 searched = true;
                 found += entries.len();
                 rows.extend(self::rows(i, entries).into_iter().take(MOST_RESULTS));
-            } else if let Some(why) = &self.problems[i] {
-                problem = problem.or(Some((i, why.clone())));
+            } else if let Some(why) = self.indexes[i].why_missing() {
+                problem = problem.or(Some((i, why.to_string())));
             }
         }
         if !searched {
             let why = problem.map(|(_, why)| why);
             return Err(why.unwrap_or_else(|| "nothing here can be searched".into()));
         }
+        self.folder = None;
         self.close_search();
         let query = query.to_string();
         let place = Place::Results { query, found };
@@ -159,30 +357,30 @@ impl Browser {
         }
     }
 
-    /// Selects and loads the tune after the selected one, starting over at the
-    /// end. `None` if there is no other. May be slow.
-    ///
-    /// # Errors
-    /// If it cannot be read. It stays selected, so that the next call moves on.
-    pub fn next_tune(&mut self) -> io::Result<Option<Module>> {
+    /// Selects the tune after the selected one, starting over at the end, and
+    /// starts loading it. It stays selected if that fails, so that the next call
+    /// moves on.
+    pub fn next_tune(&mut self) {
         let here = self.here_mut();
         let count = here.rows.len();
         let next = (1..count)
             .map(|offset| (here.selected + offset) % count)
             .find(|&i| here.rows[i].entry.kind == Kind::Tune);
-        let Some(next) = next else {
-            return Ok(None);
-        };
-        here.selected = next;
-        self.enter()
+        if let Some(next) = next {
+            here.selected = next;
+            let row = here.rows[next].clone();
+            self.open_tune(row, Origin::Next);
+        }
     }
 
-    /// Loads a tune from a playlist. May be slow.
-    ///
-    /// # Errors
-    /// If it cannot be read.
-    pub fn fetch(&self, source: &str) -> io::Result<Module> {
-        collection::fetch(&self.collections, source)
+    /// Starts loading a tune from a playlist.
+    pub fn load(&mut self, source: &str, turn: Turn) {
+        let name = extract_filename(source);
+        let source = source.to_string();
+        let id = Id::Source(source.clone());
+        self.start_tune(name, id, Origin::Playlist(turn), move |collections| {
+            collection::fetch(collections, &source)
+        });
     }
 
     /// How long the current subsong lasts, if any collection knows the tune.
@@ -194,15 +392,16 @@ impl Browser {
 
     pub fn view(&self) -> View {
         let here = self.here();
-        let label = |row: &Row| {
-            let label = self.collections[row.collection].label(&row.entry);
-            (label, row.entry.kind)
-        };
+        let label = |row: &Row| (self.label(row), row.entry.kind);
         View {
             title: self.title(),
             rows: here.rows.iter().map(label).collect(),
             selected: (!here.rows.is_empty()).then_some(here.selected),
         }
+    }
+
+    fn label(&self, row: &Row) -> String {
+        self.collections[row.collection].label(&row.entry)
     }
 
     fn title(&self) -> String {
@@ -259,15 +458,62 @@ impl Listing {
     }
 }
 
+impl Row {
+    fn id(&self) -> Id {
+        Id::Entry {
+            collection: self.collection,
+            path: self.entry.path.clone(),
+        }
+    }
+}
+
+fn open_folder(collections: &[Box<dyn Collection>], row: Row) -> io::Result<Listing> {
+    let (collection, path) = (row.collection, row.entry.path);
+    let rows = rows(collection, collections[collection].list(&path)?);
+    Ok(Listing::new(Place::Folder { collection, path }, rows))
+}
+
+fn could_not_open(why: &io::Error) -> News {
+    News::Trouble(Trouble::Problem(format!("Could not open: {why}")))
+}
+
 fn rows(collection: usize, entries: Vec<Entry>) -> Vec<Row> {
     let row = |entry| Row { collection, entry };
     entries.into_iter().map(row).collect()
 }
 
 #[cfg(test)]
-mod tests {
+pub mod testing {
     use super::*;
-    use crate::collection::testing::Shelf;
+    use crate::collection::testing::wait_until;
+
+    /// Opens what is selected, and waits for it.
+    pub fn enter(browser: &mut Browser) -> Result<Option<Module>, String> {
+        browser.enter();
+        arrival(browser)
+    }
+
+    /// What comes of whatever was started: a tune, or `None` if it just shows.
+    pub fn arrival(browser: &mut Browser) -> Result<Option<Module>, String> {
+        let mut news = None;
+        wait_until(|| {
+            news = browser.poll();
+            news.is_some() || browser.loading().is_none()
+        });
+        match news {
+            None => Ok(None),
+            Some(News::Tune(module, _)) => Ok(Some(module)),
+            Some(News::Trouble(Trouble::Skipped(why, _))) => Err(why.to_string()),
+            Some(News::Trouble(Trouble::Problem(why))) => Err(why),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{arrival, enter};
+    use super::*;
+    use crate::collection::testing::{Gate, Shelf, wait_until};
 
     fn browser() -> Browser {
         Browser::new(vec![
@@ -286,7 +532,7 @@ mod tests {
     /// Selects and enters the row saying `label`.
     fn open(browser: &mut Browser, label: &str) -> Option<String> {
         choose(browser, label);
-        browser.enter().unwrap().map(|module| module.source)
+        enter(browser).unwrap().map(|module| module.source)
     }
 
     fn choose(browser: &mut Browser, label: &str) {
@@ -356,14 +602,251 @@ mod tests {
         }
     }
 
+    /// Polls until `done`, whatever arrives.
+    fn poll_until(browser: &mut Browser, mut done: impl FnMut(&mut Browser) -> bool) {
+        wait_until(|| {
+            browser.poll();
+            done(browser)
+        });
+    }
+
+    /// Prepares collections that do not fail, and waits for them.
+    fn prepare(browser: &mut Browser) {
+        browser.prepare(false);
+        poll_until(browser, |browser| {
+            let result = format!("{:?}", browser.search(""));
+            browser.close_search();
+            !result.contains("still loading")
+        });
+    }
+
     // Invariant: a failed listing keeps the folder, its rows and the selection.
     #[test]
     fn failed_listing_changes_nothing() {
         let mut browser = browser();
         open(&mut browser, "Games");
         choose(&mut browser, "broken");
-        assert!(browser.enter().is_err());
+        assert!(enter(&mut browser).is_err());
         assert_screen!(browser, "Games", ["a", "broken", "zeta"], Some(1));
+    }
+
+    // Invariant: whatever is started ends, and spoils nothing for the next.
+    #[test]
+    fn crash_is_reported_like_any_problem() {
+        let mut browser = Browser::new(vec![Shelf::plain("Mine", &["crash", "one"])]);
+        open(&mut browser, "Mine");
+        assert!(enter(&mut browser).is_err());
+        assert_screen!(browser, "Mine", ["crash", "one"], Some(0));
+        assert_eq!(open(&mut browser, "one").as_deref(), Some("Mine://one"));
+    }
+
+    /// A browser in a collection where everything "stuck" waits for `gate`.
+    fn browser_behind(gate: &Gate) -> Browser {
+        let paths = ["stuck folder/x", "b/y", "a", "stuck tune"];
+        let mut browser = Browser::new(vec![Shelf::gated("Slow", &paths, gate)]);
+        open(&mut browser, "Slow");
+        browser
+    }
+
+    /// Starts opening the row saying `label`.
+    fn start(browser: &mut Browser, label: &str) {
+        choose(browser, label);
+        browser.enter();
+    }
+
+    // Invariant: after a cancel, everything is as it was.
+    #[test]
+    fn cancelled_things_never_arrive() {
+        for label in ["stuck folder", "stuck tune"] {
+            let gate = Gate::default();
+            let mut browser = browser_behind(&gate);
+            start(&mut browser, label);
+            assert!(browser.loading().is_some());
+            let before = screen(&browser);
+            browser.cancel();
+            gate.open();
+            assert!(browser.loading().is_none());
+            assert_eq!(open(&mut browser, "a").as_deref(), Some("Slow://a"));
+            assert_eq!(
+                (screen(&browser).0, screen(&browser).1),
+                (before.0, before.1)
+            );
+        }
+    }
+
+    // Invariant: only the newest tune arrives, and only the newest folder.
+    #[test]
+    fn newest_choice_wins() {
+        let gate = Gate::default();
+        let mut browser = browser_behind(&gate);
+        start(&mut browser, "stuck tune");
+        assert_eq!(open(&mut browser, "a").as_deref(), Some("Slow://a"));
+        start(&mut browser, "stuck folder");
+        open(&mut browser, "b");
+        assert_eq!(browser.view().title, "Slow: b");
+        gate.open();
+        assert_eq!(open(&mut browser, "y").as_deref(), Some("Slow://b/y"));
+        assert_eq!(browser.view().title, "Slow: b");
+    }
+
+    macro_rules! leaving_tests {
+        ($($name:ident: $leave:expr => $title:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    let gate = Gate::default();
+                    let mut browser = browser_behind(&gate);
+                    prepare(&mut browser);
+                    start(&mut browser, "stuck folder");
+                    $leave(&mut browser);
+                    gate.open();
+                    assert!(arrival(&mut browser).unwrap().is_none());
+                    assert_eq!(browser.view().title, $title);
+                }
+            )*
+        };
+    }
+
+    // Invariant: a folder opens only where the user asked for it.
+    leaving_tests! {
+        going_up_drops_a_folder: Browser::up => "Collections (/ to search)",
+        searching_drops_a_folder: |browser: &mut Browser| browser.search("a").unwrap() => "Search: a (1 found)",
+    }
+
+    #[test]
+    fn closing_no_search_keeps_a_folder() {
+        let gate = Gate::default();
+        let top = vec![Shelf::gated("Slow", &["stuck folder/x"], &gate)];
+        let mut browser = Browser::new(top);
+        open(&mut browser, "Slow");
+        start(&mut browser, "stuck folder");
+        browser.close_search();
+        gate.open();
+        arrival(&mut browser).unwrap();
+        assert_eq!(browser.view().title, "Slow: stuck folder");
+    }
+
+    #[test]
+    fn tune_arrives_wherever_the_user_went() {
+        let gate = Gate::default();
+        let mut browser = browser_behind(&gate);
+        start(&mut browser, "stuck tune");
+        browser.up();
+        gate.open();
+        let tune = arrival(&mut browser).unwrap().unwrap();
+        assert_eq!(tune.source, "Slow://stuck tune");
+    }
+
+    // Invariant: looking around never affects what plays next.
+    #[test]
+    fn folders_and_tunes_do_not_replace_each_other() {
+        let gate = Gate::default();
+        let mut browser = browser_behind(&gate);
+        start(&mut browser, "stuck tune");
+        start(&mut browser, "stuck folder");
+        gate.open();
+        assert_eq!(
+            arrival(&mut browser).unwrap().unwrap().source,
+            "Slow://stuck tune"
+        );
+        arrival(&mut browser).unwrap();
+        assert_eq!(browser.view().title, "Slow: stuck folder");
+    }
+
+    #[test]
+    fn cancel_stops_what_is_named_first() {
+        let gate = Gate::default();
+        let mut browser = browser_behind(&gate);
+        start(&mut browser, "stuck tune");
+        start(&mut browser, "stuck folder");
+        for name in ["stuck folder", "stuck tune"] {
+            assert_eq!(browser.loading(), Some(name));
+            browser.cancel();
+        }
+        assert_eq!(browser.loading(), None);
+    }
+
+    // Holding Enter down must not start a download for every key press.
+    #[test]
+    fn opening_the_same_again_changes_nothing() {
+        for label in ["stuck folder", "stuck tune"] {
+            let gate = Gate::default();
+            let mut browser = browser_behind(&gate);
+            start(&mut browser, label);
+            gate.wait_for_guests(1);
+            for _ in 0..5 {
+                browser.enter();
+            }
+            gate.open();
+            arrival(&mut browser).unwrap();
+            assert_eq!(gate.guests(), 1);
+        }
+        let gate = Gate::default();
+        let mut browser = browser_behind(&gate);
+        browser.load("Slow://stuck tune", Turn::default());
+        gate.wait_for_guests(1);
+        browser.load("Slow://stuck tune", Turn::default());
+        gate.open();
+        arrival(&mut browser).unwrap();
+        assert_eq!(gate.guests(), 1);
+    }
+
+    #[test]
+    fn refresh_follows_an_index_that_was_still_loading() {
+        let gate = Gate::default();
+        let mut browser = Browser::new(vec![Shelf::gated("stuck and broken", &[], &gate)]);
+        browser.prepare(false);
+        browser.prepare(true);
+        gate.open();
+        let mut news = None;
+        wait_until(|| {
+            news = browser.poll();
+            news.is_some()
+        });
+        assert!(
+            matches!(news, Some(News::Trouble(Trouble::Problem(why))) if why == "Refresh failed: broken")
+        );
+    }
+
+    #[test]
+    fn slow_index_is_explained_until_it_is_here() {
+        let gate = Gate::default();
+        let mut browser = Browser::new(vec![
+            Shelf::gated("stuck", &["one"], &gate),
+            Shelf::with_index("Fine", &["one"]),
+        ]);
+        browser.prepare(false);
+        poll_until(&mut browser, |browser| {
+            let left_out = browser.search("one");
+            left_out == Ok(Some("stuck: still loading".into()))
+        });
+        assert_eq!(browser.view().rows, [("one*".into(), Kind::Tune)]);
+        gate.open();
+        poll_until(&mut browser, |browser| browser.search("one") == Ok(None));
+        assert_eq!(browser.view().title, "Search: one (2 found)");
+    }
+
+    #[test]
+    fn only_a_failed_refresh_is_news_and_only_once() {
+        let gate = Gate::default();
+        let mut browser = Browser::new(vec![Shelf::gated("stuck and broken", &[], &gate)]);
+        browser.prepare(true);
+        // The first is still at it.
+        browser.prepare(true);
+        gate.open();
+        let mut problems = vec![];
+        wait_until(|| {
+            problems.extend(browser.poll());
+            !problems.is_empty()
+        });
+        browser.prepare(false);
+        wait_until(|| {
+            problems.extend(browser.poll());
+            browser.search("x") == Err("broken".into())
+        });
+        assert!(
+            matches!(&problems[..], [News::Trouble(Trouble::Problem(why))] if why == "Refresh failed: broken")
+        );
     }
 
     // Invariant: the selection is always a row, or there are none.
@@ -382,13 +865,18 @@ mod tests {
         let mut empty = Browser::new(vec![]);
         empty.select_next();
         empty.select_prev();
-        assert!(empty.enter().unwrap().is_none());
-        assert!(empty.next_tune().unwrap().is_none());
+        assert!(enter(&mut empty).unwrap().is_none());
+        assert!(next_tune(&mut empty).unwrap().is_none());
         assert_eq!(empty.view().selected, None);
     }
 
+    fn next_tune(browser: &mut Browser) -> Result<Option<Module>, String> {
+        browser.next_tune();
+        arrival(browser)
+    }
+
     fn sources(browser: &mut Browser, count: usize) -> Vec<String> {
-        let next = |_| browser.next_tune().unwrap().unwrap().source;
+        let next = |_| next_tune(browser).unwrap().unwrap().source;
         (0..count).map(next).collect()
     }
 
@@ -408,10 +896,10 @@ mod tests {
     #[test]
     fn no_next_tune_without_another() {
         let mut browser = browser();
-        assert!(browser.next_tune().unwrap().is_none());
+        assert!(next_tune(&mut browser).unwrap().is_none());
         open(&mut browser, "Games");
         choose(&mut browser, "zeta");
-        assert!(browser.next_tune().unwrap().is_none());
+        assert!(next_tune(&mut browser).unwrap().is_none());
         assert_eq!(browser.view().selected, Some(2));
     }
 
@@ -419,14 +907,14 @@ mod tests {
     fn unreadable_tune_is_passed_the_next_time() {
         let mut browser = Browser::new(vec![Shelf::plain("Mine", &["a", "broken", "c"])]);
         open(&mut browser, "Mine");
-        assert!(browser.next_tune().is_err());
+        assert!(next_tune(&mut browser).is_err());
         assert_eq!(sources(&mut browser, 1), ["Mine://c"]);
     }
 
     #[test]
     fn results_are_browsed_and_played_like_a_folder() {
         let mut browser = browser();
-        browser.prepare(false).unwrap();
+        prepare(&mut browser);
         open(&mut browser, "Games");
         browser.search("a/").unwrap();
         assert_screen!(
@@ -452,7 +940,7 @@ mod tests {
         let names = (0..MOST_RESULTS + 1).map(|i| &*format!("tune {i}").leak());
         let names: Vec<&'static str> = names.collect();
         let mut browser = Browser::new(vec![Shelf::with_index("Many", &names)]);
-        browser.prepare(false).unwrap();
+        prepare(&mut browser);
         browser.search("tune").unwrap();
         let view = browser.view();
         assert_eq!(view.title, "Search: tune (first 100 of 101)");
@@ -470,7 +958,7 @@ mod tests {
             Shelf::with_index("Many", &names),
             Shelf::with_index("Few", &["tune"]),
         ]);
-        browser.prepare(false).unwrap();
+        prepare(&mut browser);
         browser.search("tune").unwrap();
         let view = browser.view();
         assert_eq!(view.title, "Search: tune (first 101 of 102)");
@@ -484,11 +972,11 @@ mod tests {
             Shelf::plain("B", &["one"]),
             Shelf::with_index("C", &["one"]),
         ]);
-        browser.prepare(false).unwrap();
+        prepare(&mut browser);
         browser.search("one").unwrap();
         // Searching again from the results still covers everything.
         browser.search("one").unwrap();
-        assert_eq!(browser.enter().unwrap().unwrap().source, "A://one");
+        assert_eq!(enter(&mut browser).unwrap().unwrap().source, "A://one");
         assert_eq!(sources(&mut browser, 1), ["C://one"]);
         browser.up();
         open(&mut browser, "C");
@@ -500,7 +988,7 @@ mod tests {
     #[test]
     fn collection_without_an_index_cannot_be_searched() {
         let mut browser = browser();
-        browser.prepare(false).unwrap();
+        prepare(&mut browser);
         open(&mut browser, "Mine");
         assert_eq!(
             browser.search("one"),
@@ -516,9 +1004,11 @@ mod tests {
             Shelf::with_index("broken", &["one"]),
             Shelf::with_index("Fine", &["one"]),
         ]);
-        assert!(browser.prepare(false).is_err());
-        let left_out = browser.search("one").unwrap();
-        assert_eq!(left_out.as_deref(), Some("broken: broken"));
+        browser.prepare(false);
+        poll_until(&mut browser, |browser| {
+            browser.search("one") == Ok(Some("broken: broken".into()))
+                && browser.view().rows.len() == 1
+        });
         assert_eq!(browser.view().title, "Search: one (1 found)");
         browser.up();
         open(&mut browser, "broken");
@@ -528,10 +1018,12 @@ mod tests {
     #[test]
     fn playlist_sources_and_lengths_come_from_any_collection() {
         let mut browser = browser();
-        assert_eq!(browser.fetch("Mine://own").unwrap().bytes, b"own");
-        assert!(browser.fetch("Mine://none").is_err());
+        browser.load("Mine://own", Turn::default());
+        assert_eq!(arrival(&mut browser).unwrap().unwrap().bytes, b"own");
+        browser.load("Mine://none", Turn::default());
+        assert!(arrival(&mut browser).is_err());
         assert_eq!(browser.song_length(&TuneInfo::default()), None);
-        browser.prepare(false).unwrap();
+        prepare(&mut browser);
         assert_eq!(
             browser.song_length(&TuneInfo::default()),
             Some(Shelf::LENGTH)

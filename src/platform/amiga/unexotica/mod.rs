@@ -31,7 +31,7 @@ const TOP: &str = "/pub/exotica/media/audio/UnExoticA";
 const UNSURE: &str = ":unsure";
 
 /// Gets a file by its path below the archive's top.
-type Download = Box<dyn Fn(&str) -> io::Result<Vec<u8>>>;
+type Download = Box<dyn Fn(&str) -> io::Result<Vec<u8>> + Send + Sync>;
 
 /// Archives are folders here, with their tunes in them.
 pub struct Unexotica {
@@ -262,6 +262,7 @@ mod tests {
     use super::testing::{archive, latin1_archive, newer_archive};
     use super::*;
     use crate::browser::Browser;
+    use crate::browser::testing::enter;
     use crate::collection::fetch;
     use crate::collection::testing::TempFolder;
     use crate::engine::Format;
@@ -474,7 +475,7 @@ mod tests {
         let bytes = archive(&[("fp.a", TEXT)]);
         let online = keeping(&folder, Box::new(move |_| Ok(bytes.clone())));
         assert_eq!(online.list(GOLF).unwrap().len(), 1);
-        let mut later = keeping(&folder, offline());
+        let later = keeping(&folder, offline());
         later.prepare(true).unwrap();
         assert_eq!(later.fetch(&format!("{GOLF}/fp.a")).unwrap().bytes, TEXT);
     }
@@ -561,8 +562,8 @@ mod tests {
         let collection = serving(archive(&[("Golf/fp.a", TEXT)]));
         let mut browser = Browser::new(vec![Box::new(collection)]);
         browser.search("zany golf").unwrap();
-        assert!(browser.enter().unwrap().is_none());
-        assert_eq!(browser.enter().unwrap().unwrap().bytes, TEXT);
+        assert!(enter(&mut browser).unwrap().is_none());
+        assert_eq!(enter(&mut browser).unwrap().unwrap().bytes, TEXT);
         browser.up();
         assert_eq!(browser.view().title, "Search: zany golf (1 found)");
     }

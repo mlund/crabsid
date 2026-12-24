@@ -23,6 +23,7 @@ A TUI and command-line player for C64 SID and Amiga music. Written in Rust and e
 - 🗃️ **UnExoticA Browser** — Browse, search and play the Amiga game and demo music of [UnExoticA](https://www.exotica.org.uk/wiki/UnExoticA)
 - ⏱️ **Songlengths** — Auto-advances using HVSC song duration database
 - 📁 **Local Files** — Browse the music in your home folder
+- ⏳ **Background Downloads** — Keep listening and browsing while something loads, or choose something else instead
 - 💾 **Offline** — Played HVSC tunes, visited folders and opened UnExoticA archives are kept for next time, or use a local HVSC copy with `file://` URLs
 - 📋 **Playlist Support** — M3U playlists with local files and URLs
 - 🖥️ **Terminal UI** — Powered by ratatui
@@ -91,6 +92,7 @@ crabsid --hvsc-url file:///path/to/HVSC/C64Music  # Use local HVSC
 | `Enter`          | Play file / Enter directory      |
 | `Left/Backspace` | Go up / Remove from playlist     |
 | `/`              | Search HVSC and UnExoticA (Esc to cancel) |
+| `Esc`            | Stop waiting for a download / Close the search |
 | `r`              | Download HVSC titles, song lengths and tunes afresh |
 
 ### General
@@ -114,7 +116,7 @@ crabsid --hvsc-url file:///path/to/HVSC/C64Music  # Use local HVSC
 
 Amiga files play from *UnExoticA*, *Local files*, playlists and the command line.
 
-- *UnExoticA* has about 1,900 archives of game and demo music, sorted by composer. Opening one downloads it, usually in a second or two; the largest take half a minute, during which the keyboard does not respond. It is then kept for next time.
+- *UnExoticA* has about 1,900 archives of game and demo music, sorted by composer. Opening one downloads it, usually in a second or two; the largest take half a minute. It is then kept for next time.
 - The list of archives comes with crabsid, so browsing and searching work offline. Audio tracks from game CDs are left out.
 - Files in an UnExoticA archive that only their suffix makes music, such as `title.fp`, are in a folder of their own, *Perhaps music*. Most are instruments and do not play.
 - UnExoticA asks that you download from one of its mirrors if you want all of it.
