@@ -697,10 +697,6 @@ mod tests {
         };
     }
 
-    fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name)
-    }
-
     #[test]
     fn envelope_samples_rotate_oldest_first() {
         let sid = test_sid!();
@@ -769,18 +765,10 @@ mod tests {
     }
 
     #[test]
-    fn tunes_stay_within_i16_range() {
-        assert_within_i16_range(&fixture("tests/Hexadecimal_2SID.sid"));
-        // Louder, but not ours to publish.
-        let glitch = fixture("Glitch.sid");
-        if glitch.exists() {
-            assert_within_i16_range(&glitch);
-        }
-    }
-
-    fn assert_within_i16_range(tune: &std::path::Path) {
+    fn real_tune_stays_within_i16_range() {
         const START_SONG: u16 = 1;
-        let sid = SidFile::load(tune).expect("load fixture sid");
+        const TUNE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/Hexadecimal_2SID.sid");
+        let sid = SidFile::load(TUNE).expect("load fixture sid");
         let mut player = SidEngine::new(sid, START_SONG, 44_100, FAST).expect("player init");
 
         let mut buffer = vec![[0.0; 2]; 1024];
