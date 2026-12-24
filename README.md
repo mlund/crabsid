@@ -116,6 +116,7 @@ Amiga files play from *UnExoticA*, *Local files*, playlists and the command line
 
 - *UnExoticA* has about 1,900 archives of game and demo music, sorted by composer. Opening one downloads it, usually in a second or two; the largest take half a minute, during which the keyboard does not respond. It is then kept for next time.
 - The list of archives comes with crabsid, so browsing and searching work offline. Audio tracks from game CDs are left out.
+- Files in an UnExoticA archive that only their suffix makes music, such as `title.fp`, are in a folder of their own, *Perhaps music*. Most are instruments and do not play.
 - UnExoticA asks that you download from one of its mirrors if you want all of it.
 
 - *Local files* shows those that are recognised by their content or by a name such as `fp.title`. Others, such as `title.fp`, still open from the command line or a playlist.

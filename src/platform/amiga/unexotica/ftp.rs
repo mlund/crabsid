@@ -60,7 +60,24 @@ fn get(limits: &Limits, addresses: &[SocketAddr], path: &str) -> Result<Vec<u8>,
     stream.set_mode(mode);
     stream.login(USER, USER)?;
     stream.transfer_type(FileType::Binary)?;
-    stream.retr(path, |file| read_up_to(limits.largest, file))
+    let size = size(&mut stream, path)?;
+    let bytes = stream.retr(path, |file| read_up_to(limits.largest, file))?;
+    if size.is_some_and(|size| size != bytes.len()) {
+        // An archive cut between two files looks complete.
+        let why = io::ErrorKind::UnexpectedEof.into();
+        return Err(FtpError::ConnectionError(why));
+    }
+    Ok(bytes)
+}
+
+/// How large the file at `path` is, if the server can tell. If there is no such
+/// file, asking for it gives a better reason.
+fn size(stream: &mut FtpStream, path: &str) -> Result<Option<usize>, FtpError> {
+    match stream.size(path) {
+        Ok(size) => Ok(Some(size)),
+        Err(FtpError::UnexpectedResponse(_)) => Ok(None),
+        Err(why) => Err(why),
+    }
 }
 
 /// Plain passive mode has no room for an IPv6 address.
@@ -117,8 +134,12 @@ mod tests {
         Drop,
         /// Never gets to the end.
         Stall,
+        /// Claims to be done halfway.
+        Cut,
+        /// Like `Send`, from a server that cannot tell sizes.
+        SendUnsized(&'static [u8]),
     }
-    use Reply::{Drop, Refuse, Send, Stall};
+    use Reply::{Cut, Drop, Refuse, Send, SendUnsized, Stall};
 
     const PATH: &str = "/pub/a file.lha";
     const MISSING: &str = "550 No such file";
@@ -158,12 +179,18 @@ mod tests {
         writeln!(control, "220 Hello\r")?;
         for line in lines {
             let line = line?;
+            let size = match reply {
+                Send(bytes) => format!("213 {}", bytes.len()),
+                Cut => format!("213 {}", FITS.len()),
+                _ => "500 What?".into(),
+            };
             let answer = match line.split_once(' ').unwrap_or((&line, "")) {
                 ("USER", "anonymous") => "331 Password?",
                 ("PASS", _) => "230 Welcome",
                 ("TYPE", "I") => "200 Binary",
                 ("PASV", _) if host.is_ipv4() => &passive,
                 ("EPSV", _) => &extended,
+                ("SIZE", PATH) => &size,
                 ("RETR", PATH) => return send(control, &data, reply),
                 _ => "500 What?",
             };
@@ -179,8 +206,13 @@ mod tests {
         let (mut data, _) = data.accept()?;
         writeln!(control, "150 Here it comes\r")?;
         match reply {
-            Send(bytes) => {
+            Send(bytes) | SendUnsized(bytes) => {
                 data.write_all(bytes)?;
+                drop(data);
+                writeln!(control, "226 Done\r")
+            }
+            Cut => {
+                data.write_all(&FITS[..1])?;
                 drop(data);
                 writeln!(control, "226 Done\r")
             }
@@ -216,6 +248,9 @@ mod tests {
         tries_again_when_busy: [Refuse("450 Busy"), Send(FITS)] => Some(FITS),
         tries_again_after_a_drop: [Drop, Send(FITS)] => Some(FITS),
         tries_again_after_a_stall: [Stall, Send(FITS)] => Some(FITS),
+        tries_again_after_a_cut: [Cut, Send(FITS)] => Some(FITS),
+        never_gives_a_cut_file: [Cut, Cut] => None,
+        sizes_are_optional: [SendUnsized(FITS)] => Some(FITS),
         gives_up_in_the_end: [Drop, Drop, Send(FITS)] => None,
         too_large_is_final: [Send(TOO_LARGE), Send(FITS)] => None,
     }

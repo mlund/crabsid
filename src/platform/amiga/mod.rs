@@ -45,6 +45,11 @@ impl Uade {
         let catalog = players.catalog();
         Self { players, catalog }
     }
+
+    /// Also by a name such as `title.fp`, which is no more than a hint.
+    fn may_play(&self, name: &str, bytes: &[u8]) -> bool {
+        self.catalog.detect(bytes, name).is_ok()
+    }
 }
 
 impl Format for Uade {

@@ -13,6 +13,7 @@ categories = ["multimedia::audio", "emulators"]
 clap = { version = "4", features = ["derive"] }
 cpal = "0.17"
 crossterm = "0.29"
+delharc = { version = "0.8", default-features = false, features = ["std"], optional = true }
 dirs = "6"
 md-5 = "0.10"
 mos6502 = { version = "0.9", optional = true }
@@ -28,7 +29,7 @@ ureq = "3"
 default = ["c64", "amiga"]
 # Platforms; nothing outside src/platform may need one.
 c64 = ["dep:mos6502", "dep:residfp"]
-amiga = ["dep:suppaftp", "dep:uade"]
+amiga = ["dep:delharc", "dep:suppaftp", "dep:uade"]
 
 # Emulating an Amiga is too slow for tests otherwise.
 [profile.dev.package]

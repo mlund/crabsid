@@ -4,6 +4,7 @@
 //! UnExoticA, the archive of Amiga game and demo music.
 
 mod ftp;
+mod names;
 #[cfg(test)]
 mod testing;
 
@@ -25,8 +26,9 @@ const SERVER: &str = "ftp.exotica.org.uk";
 /// The archive's top on the server.
 const TOP: &str = "/pub/exotica/media/audio/UnExoticA";
 
-/// Where Latin-1 goes beyond ASCII and control characters.
-const FIRST_ACCENTED: u8 = 0xA0;
+/// The folder for files that only their suffix makes music, as it does many
+/// instruments. No file can be in a real one: `:` ends the name of a volume.
+const UNSURE: &str = ":unsure";
 
 /// Gets a file by its path below the archive's top.
 type Download = Box<dyn Fn(&str) -> io::Result<Vec<u8>>>;
@@ -65,21 +67,23 @@ impl Unexotica {
     /// The music in `folder`, which is in `archive` or the archive itself.
     fn tunes(&self, folder: &str, archive: &str) -> io::Result<Vec<Entry>> {
         let files = self.unpack(archive)?;
-        let tunes = files.iter().filter(|(path, bytes)| {
-            let name = path.rsplit('/').next().unwrap_or(path);
-            bytes.len() as u64 <= LARGEST_FILE && self.uade.recognises(name, bytes)
+        let sure = paths(archive, &files, |name, bytes| {
+            self.uade.recognises(name, bytes)
         });
-        let tunes: Vec<_> = tunes.map(|(path, _)| format!("{archive}/{path}")).collect();
-        if tunes.is_empty() {
+        let unsure = paths(archive, &files, |name, bytes| {
+            self.uade.may_play(name, bytes) && !self.uade.recognises(name, bytes)
+        });
+        if sure.is_empty() && unsure.is_empty() {
             return Err(io::Error::other("nothing here can be played"));
         }
-        let below = |folder: &str| level(folder, tunes.iter().map(String::as_str), Kind::Tune);
-        let mut entries = below(folder);
-        // Nearly every archive has all its files in one folder.
-        while let [only] = entries.as_slice()
-            && only.kind == Kind::Folder
-        {
-            entries = below(&only.path);
+        let unsure_folder = format!("{archive}/{UNSURE}");
+        if folder == unsure_folder {
+            return Ok(unsure.iter().map(|p| Entry::at(p, Kind::Tune)).collect());
+        }
+        let mut entries = skip_lone_folders(folder, &sure);
+        if folder == archive && !unsure.is_empty() {
+            // Last, as few of these are music.
+            entries.push(Entry::at(&unsure_folder, Kind::Folder));
         }
         Ok(entries)
     }
@@ -125,11 +129,36 @@ impl Collection for Unexotica {
     fn label(&self, entry: &Entry) -> String {
         match split(&entry.path) {
             Some((_, "")) => title(&entry.path).unwrap_or_else(|| entry.name.clone()),
+            Some((_, UNSURE)) => "Perhaps music".into(),
             // Whoever packed these chose their names.
             Some(_) => entry.name.clone(),
             None => words(&entry.name),
         }
     }
+}
+
+/// Paths in the collection of those `files` that are `music` by name and
+/// content, and small enough to open.
+fn paths(archive: &str, files: &[File], music: impl Fn(&str, &[u8]) -> bool) -> Vec<String> {
+    let fits = |(path, bytes): &&File| {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        bytes.len() as u64 <= LARGEST_FILE && music(name, bytes)
+    };
+    let path = |(path, _): &File| format!("{archive}/{path}");
+    files.iter().filter(fits).map(path).collect()
+}
+
+/// What is in `folder`, or in the first one below it with more than a folder:
+/// nearly every archive has all its files in one.
+fn skip_lone_folders(folder: &str, tunes: &[String]) -> Vec<Entry> {
+    let below = |folder: &str| level(folder, tunes.iter().map(String::as_str), Kind::Tune);
+    let mut entries = below(folder);
+    while let [only] = entries.as_slice()
+        && only.kind == Kind::Folder
+    {
+        entries = below(&only.path);
+    }
+    entries
 }
 
 /// What all sources start with.
@@ -175,10 +204,11 @@ fn hex_byte(text: &str) -> Option<(u8, &str)> {
 /// told by its path.
 fn files(archive: &[u8]) -> io::Result<Vec<File>> {
     let members = lha::unpack(archive).map_err(io::Error::other)?;
+    let names = names::names(archive)?;
     let mut seen = HashSet::new();
-    let files = members
+    let files = names
         .into_iter()
-        .map(|member| (tidy(&member.name), member.data));
+        .zip(members.into_iter().map(|member| member.data));
     Ok(files
         .filter(|(path, _)| seen.insert(path.clone()))
         .collect())
@@ -224,46 +254,12 @@ fn is_archive(path: &str) -> bool {
     path.ends_with(".lha") || path.ends_with(".lzh")
 }
 
-/// A path in an archive as one of a collection: volumes, such as `DH0:`, are
-/// folders like any other.
-fn tidy(path: &str) -> String {
-    let path = unescape(path);
-    let parts = path.split(['/', ':']).filter(|part| !part.is_empty());
-    parts.collect::<Vec<_>>().join("/")
-}
-
-/// Brings back accented letters, which unpacking turns into `%` and two digits.
-/// It leaves `%` alone, so any other digits after one were in the name.
-fn unescape(name: &str) -> String {
-    let mut parts = name.split('%');
-    let mut unescaped = parts.next().unwrap_or_default().to_string();
-    for part in parts {
-        match accented_letter(part) {
-            Some((letter, rest)) => {
-                unescaped.push(letter);
-                unescaped.push_str(rest);
-            }
-            None => {
-                unescaped.push('%');
-                unescaped.push_str(part);
-            }
-        }
-    }
-    unescaped
-}
-
-/// The Latin-1 letter that `text` starts with as two digits, and the rest.
-fn accented_letter(text: &str) -> Option<(char, &str)> {
-    let (letter, rest) = hex_byte(text)?;
-    (letter >= FIRST_ACCENTED).then_some((letter.into(), rest))
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::Uade;
     use super::super::companions::Companions;
     use super::super::testing::{NORMAL, tracker_module};
-    use super::testing::{archive, latin1_archive};
+    use super::testing::{archive, latin1_archive, newer_archive};
     use super::*;
     use crate::browser::Browser;
     use crate::collection::fetch;
@@ -339,11 +335,31 @@ mod tests {
         // Nearly every archive has one, named after itself.
         lone_folders_are_skipped: ["Golf/In/fp.a"], "" => [("/Golf/In/fp.a", Kind::Tune)],
         only_music_is_shown: ["fp.a", "smpl.a", "Texts/readme"], "" => [("/fp.a", Kind::Tune)],
-        // Instruments may look like tunes by their suffix.
-        no_suffixes: ["fp.a", "Instruments/bass.ss"], "" => [("/fp.a", Kind::Tune)],
         volumes_are_folders: ["fp.a", "DH0:fp.a"], "/DH0" => [("/DH0/fp.a", Kind::Tune)],
         no_nameless_folders: ["/fp.a", "Golf//fp.b"], "" => [("/Golf", Kind::Folder), ("/fp.a", Kind::Tune)],
         archives_inside_are_nothing_special: ["fp.a", "x.lha/fp.b"], "/x.lha" => [("/x.lha/fp.b", Kind::Tune)],
+    }
+
+    const APART: &str = "/:unsure";
+
+    // Suffixes also match instruments, so these are out of the way.
+    listing_tests! {
+        suffixes_are_apart: ["a.fp", "fp.a", "readme"], "" => [("/fp.a", Kind::Tune), (APART, Kind::Folder)],
+        suffixes_alone_are_apart: ["Golf/a.fp"], "" => [(APART, Kind::Folder)],
+        suffixes_are_only_at_the_top: ["A/a.fp", "A/fp.a", "fp.b"], "/A" => [("/A/fp.a", Kind::Tune)],
+        suffixes_from_all_folders: ["A/b.fp", "a.fp", "fp.a", "readme"], APART => [("/A/b.fp", Kind::Tune), ("/a.fp", Kind::Tune)],
+    }
+
+    #[test]
+    fn unsure_tunes_load() {
+        let collection = serving(archive(&[("Golf/a.fp", TEXT)]));
+        let entries = collection.list(&format!("{GOLF}{APART}")).unwrap();
+        let module = collection.fetch(&entries[0].path).unwrap();
+        assert_eq!(module.bytes, TEXT);
+        assert_eq!(
+            collection.locate(&module.source).as_ref(),
+            Some(&entries[0].path)
+        );
     }
 
     #[test]
@@ -536,6 +552,7 @@ mod tests {
         archives_tell_the_composer: GOLF, Kind::Folder => "Will Harveys Zany Golf - Fulton Douglas",
         composers_read_like_names: "Game/Fulton_Douglas", Kind::Folder => "Fulton Douglas",
         files_keep_their_names: "Game/A_B/C.lha/D_E/fp.a_b", Kind::Tune => "fp.a_b",
+        unsure_tunes_say_so: "Game/A_B/C.lha/:unsure", Kind::Folder => "Perhaps music",
         folders_inside_keep_their_names: "Game/A_B/C.lha/D_E", Kind::Folder => "D_E",
     }
 
@@ -596,6 +613,29 @@ mod tests {
         let mut companions = Companions::new(Players::all(), Arc::new(module));
         let instrument = companions.load(CompanionPath::Instrument("fl\u{fb}te"));
         assert_eq!(instrument.as_deref(), Some(&b"wave"[..]));
+    }
+
+    // Invariant: files with different names stay apart.
+    #[test]
+    fn percent_signs_are_no_accents() {
+        let accented = latin1_archive(b"fp.\xFB", b"accented");
+        let literal = archive(&[("fp.%fb", b"literal")]);
+        let collection = serving([&accented[..accented.len() - 1], &literal].concat());
+        for (name, expected) in [("fp.\u{fb}", "accented"), ("fp.%fb", "literal")] {
+            let module = collection.fetch(&format!("{GOLF}/{name}")).unwrap();
+            assert_eq!(module.bytes, expected.as_bytes(), "{name}");
+        }
+    }
+
+    // Newer archives have folder and name apart from each other.
+    #[test]
+    fn newer_archives_open() {
+        let bytes = newer_archive(b"Golf\xFFIn\xFF", b"fp.\xFB", TEXT);
+        let entries = serving(bytes).list(GOLF).unwrap();
+        assert_eq!(
+            entries,
+            [Entry::at(&format!("{GOLF}/Golf/In/fp.\u{fb}"), Kind::Tune)]
+        );
     }
 
     // Invariant: every tune that is listed loads, and is small enough to open.

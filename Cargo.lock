@@ -407,6 +407,7 @@ dependencies = [
  "clap",
  "cpal",
  "crossterm",
+ "delharc",
  "dirs",
  "md-5",
  "mos6502",

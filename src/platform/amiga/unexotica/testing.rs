@@ -23,6 +23,33 @@ pub fn latin1_archive(name: &[u8], data: &[u8]) -> Vec<u8> {
     [entry(name, data), vec![END]].concat()
 }
 
+/// An archive of one file, with a header of level 2.
+pub fn newer_archive(folder: &[u8], name: &[u8], data: &[u8]) -> Vec<u8> {
+    let size = u32::try_from(data.len()).unwrap().to_le_bytes();
+    // Each part starts with its length, which includes these two bytes and
+    // the one for its type.
+    let length = |part: &[u8]| u16::try_from(part.len() + 3).unwrap().to_le_bytes();
+    let header = [
+        STORED,
+        &size,
+        &size,
+        &TIME,
+        &[0x20, 2],
+        &crc16(data).to_le_bytes(),
+        b"A",
+        &length(name),
+        &[1],
+        name,
+        &length(folder),
+        &[2],
+        folder,
+        &[0, 0],
+    ]
+    .concat();
+    let length = u16::try_from(header.len() + 2).unwrap().to_le_bytes();
+    [&length, &header[..], data, &[END]].concat()
+}
+
 fn entry(name: &[u8], data: &[u8]) -> Vec<u8> {
     let size = u32::try_from(data.len()).unwrap().to_le_bytes();
     let header = [
