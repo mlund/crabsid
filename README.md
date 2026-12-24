@@ -5,7 +5,7 @@
 [![Test](https://github.com/mlund/crabsid/actions/workflows/test.yml/badge.svg?branch=master)](https://github.com/mlund/crabsid/actions/workflows/test.yml)
 [![License](https://img.shields.io/github/license/mlund/crabsid)](LICENSE-GPL)
 
-Play C64 SID and Amiga music in your terminal. Browse and search the High Voltage SID Collection (HVSC) and [UnExoticA](https://www.exotica.org.uk/wiki/UnExoticA), or play local files and M3U playlists.
+Play C64 SID and Amiga music in your terminal.
 
 ## Get started
 
@@ -20,6 +20,17 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 
 <img width="800" alt="CrabSID terminal player with voice meters, scopes, and a collection browser" src="https://github.com/user-attachments/assets/e496456b-5052-46b0-9340-f498795074ff" />
 
+## Features
+
+- **C64 playback** for PSID and supported RSID tunes, including 2SID and 3SID files with up to nine voices. PAL and NTSC timing follows the file, and you can switch between 6581 and 8580 chip models during playback.
+- **Stereo Amiga playback** for ProTracker, AHX, Future Player, and many other formats.
+- **HVSC browser and search** for the High Voltage SID Collection. Find tunes by path, title, or artist.
+- **UnExoticA browser and search** for Amiga game and demo music. Find archives by composer or name in [UnExoticA](https://www.exotica.org.uk/wiki/UnExoticA).
+- **Local files and M3U playlists.** Browse music in your home folder and save playlists with file paths and URLs.
+- **Background downloads and offline playback.** Keep listening while something loads. Visited HVSC folders, downloaded HVSC tunes, and opened UnExoticA archives are cached.
+- **Subsong navigation and auto-advance.** Jump directly to a subsong or move through them in order. HVSC song lengths determine when to advance if available.
+- **Meters, scopes, and themes.** See per-voice VU meters, SID envelopes, and Amiga waveforms, and pick a color scheme such as C64, Dracula, or Gruvbox.
+
 ## Playback and browsing
 
 | Key | Action |
@@ -31,9 +42,9 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
 
-Downloads run in the background. Visited HVSC folders, downloaded HVSC tunes, and opened UnExoticA archives are cached for offline use. Press `r` to refresh the HVSC index and clear cached tunes for that mirror. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy.
+Press `r` to refresh the HVSC index and clear cached tunes for that mirror. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy.
 
-CrabSID plays PSID (including 2SID and 3SID) and supported RSID tunes, plus Amiga formats such as ProTracker, AHX, and Future Player. Some RSID tunes require hardware features CrabSID does not emulate.
+Some RSID tunes require hardware features CrabSID does not emulate.
 
 If an Amiga file is missing from *Local files*, try opening it from the command line or a playlist. Unpack local archives first and keep companion sample files beside the module, such as `smpl.title` beside `mdat.title`. In UnExoticA, *Perhaps music* contains files identified by suffix alone, including some instruments.
 
