@@ -8,7 +8,8 @@ use crate::engine::{LARGEST_FILE, Module};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use uade::players::Players;
@@ -30,6 +31,8 @@ pub struct Companions {
     /// Absent for tunes from the network, whose files can only be packed with
     /// them.
     folder: Option<PathBuf>,
+    /// Present once the tune has started. Shared only until then.
+    nearby: Arc<OnceLock<Nearby>>,
     late: Late,
 }
 
@@ -39,6 +42,7 @@ impl Companions {
             players,
             folder: folder_of(&module.source),
             module,
+            nearby: Arc::default(),
             late: Late::default(),
         }
     }
@@ -53,13 +57,13 @@ impl Companions {
     }
 
     fn unpacked(&self, path: CompanionPath<'_>) -> Option<Vec<u8>> {
-        let Some(nearby) = self.late.0.nearby.get() else {
+        let Some(nearby) = self.nearby.get() else {
             return fs::read(self.on_disk(path)?).ok();
         };
         let path = beside(path)?;
         let found = nearby.get(&path).cloned();
         if found.is_none() && self.folder.is_some() {
-            self.late.0.missed.get_or_init(|| path.into_owned());
+            self.late.0.get_or_init(|| path.into_owned());
         }
         found
     }
@@ -88,31 +92,24 @@ pub fn start_with<T, E>(
 ) -> Result<(T, Late), E> {
     let companions = Companions::new(players, module);
     let late = companions.late.clone();
+    let nearby = Arc::clone(&companions.nearby);
     let folder = companions.folder.clone();
     let name = file_name(&companions.module);
     let started = start(companions)?;
-    let nearby = folder.map(|folder| Nearby::read(&folder, &name));
+    let files = folder.map(|folder| Nearby::read(&folder, &name));
     // Set only here, so it cannot have been before.
-    let _ = late.0.nearby.set(nearby.unwrap_or_default());
+    let _ = nearby.set(files.unwrap_or_default());
     Ok((started, late))
 }
 
-/// What happens to requests once a tune has started.
+/// The first file asked for once a tune had started, that might have been on disk.
 #[derive(Clone, Default)]
-pub struct Late(Arc<Requests>);
-
-#[derive(Default)]
-struct Requests {
-    /// Present once the tune has started.
-    nearby: OnceLock<Nearby>,
-    /// The first file that might have been on disk.
-    missed: OnceLock<String>,
-}
+pub struct Late(Arc<OnceLock<String>>);
 
 impl Late {
     /// Adds to `why` a tune broke off what it may have lacked.
     pub fn explain(&self, why: &str) -> String {
-        match self.0.missed.get() {
+        match self.0.get() {
             Some(file) => format!("{why}, after asking too late for {file}"),
             None => why.to_string(),
         }
@@ -130,28 +127,36 @@ impl Nearby {
         let mut nearby = Self::default();
         let mut room = LARGEST_FILE;
         let instruments = child(folder, INSTRUMENTS.as_ref());
-        let instruments = instruments.map(|folder| file_names(&folder));
-        let instruments = instruments.into_iter().flatten();
-        let paths = namesakes(module, file_names(folder))
+        let instruments = instruments.iter().flat_map(|folder| {
+            let names = file_names(folder).into_iter();
+            names.map(|name| (folder.join(&name), format!("{INSTRUMENTS}/{name}")))
+        });
+        let files = namesakes(module, file_names(folder))
             .into_iter()
-            .chain(instruments.map(|name| format!("{INSTRUMENTS}/{name}")));
-        for path in paths.take(MOST_FILES) {
-            if let Some(bytes) = find(folder, &path).and_then(|file| read_within(&file, room)) {
+            .map(|name| (folder.join(&name), name))
+            .chain(instruments);
+        for (file, path) in files.take(MOST_FILES) {
+            if let (Some(key), Some(bytes)) = (key(&path), read_within(&file, room)) {
                 room -= bytes.len() as u64;
-                nearby.0.entry(key(&path)).or_insert(bytes);
+                nearby.0.entry(key).or_insert(bytes);
             }
         }
         nearby
     }
 
     fn get(&self, path: &str) -> Option<&Vec<u8>> {
-        self.0.get(&key(path))
+        self.0.get(&key(path)?)
     }
 }
 
-/// The Amiga does not tell upper from lower case.
-fn key(path: &str) -> String {
-    path.to_ascii_lowercase()
+/// The same for every way to write a path, as the Amiga does not tell upper from
+/// lower case. None if it leads out of the folder.
+fn key(path: &str) -> Option<String> {
+    let parts = Path::new(path).components().map(|part| match part {
+        Component::Normal(name) => Some(name.to_str()?.to_ascii_lowercase()),
+        _ => None,
+    });
+    Some(parts.collect::<Option<Vec<_>>>()?.join("/"))
 }
 
 /// In order, so that the limits always leave out the same.
@@ -163,30 +168,41 @@ fn file_names(folder: &Path) -> Vec<String> {
     names
 }
 
-/// Which of `names` share the module's, as `smpl.x` does with `mdat.x`, and
-/// `x.ins` with `x.mod`. The other side of the dot tells the format, which a
-/// whole folder may share, so the rarer side comes first.
+/// Which of `names` share the module's: `mod.x.nt` has all of `mod.x`, `smpl.x`
+/// what is after its dot, and `x.ins` what is before that of `x.mod`. The other
+/// side tells the format, which a whole folder may share, so the rarer comes first.
 fn namesakes(module: &str, names: Vec<String>) -> Vec<String> {
-    let before = |name: &str| key(name.rsplit_once('.').map_or(name, |(stem, _)| stem));
-    let after = |name: &str| name.split_once('.').map(|(_, stem)| key(stem));
-    let others = names.into_iter().filter(|name| key(name) != key(module));
-    let (mut rare, rest): (Vec<_>, Vec<_>) =
-        others.partition(|name| before(name) == before(module));
-    let mut common: Vec<_> = rest
+    let lower = |name: &str| name.to_ascii_lowercase();
+    let before = |name: &str| lower(name.rsplit_once('.').map_or(name, |(stem, _)| stem));
+    let after = |name: &str| name.split_once('.').map(|(_, stem)| lower(stem));
+    let whole = format!("{}.", lower(module));
+
+    let others = names
         .into_iter()
-        .filter(|name| after(name).is_some() && after(name) == after(module))
-        .collect();
+        .filter(|name| lower(name) != lower(module));
+    let (mut found, others): (Vec<_>, Vec<_>) =
+        others.partition(|name| lower(name).starts_with(&whole));
+    let (mut rare, others): (Vec<_>, Vec<_>) = others
+        .into_iter()
+        .partition(|name| before(name) == before(module));
+    let is_alike = |name: &String| after(name).is_some() && after(name) == after(module);
+    let mut common: Vec<_> = others.into_iter().filter(is_alike).collect();
     if common.len() < rare.len() {
         std::mem::swap(&mut rare, &mut common);
     }
-    rare.extend(common);
-    rare.truncate(MOST_NAMESAKES);
-    rare
+    found.extend(rare.into_iter().chain(common));
+    found.truncate(MOST_NAMESAKES);
+    found
 }
 
+/// Pipes and the like are left alone, as reading them might never end.
 fn read_within(file: &Path, room: u64) -> Option<Vec<u8>> {
-    let size = fs::metadata(file).ok()?.len();
-    (size <= room).then(|| fs::read(file).ok())?
+    let is_wanted = fs::metadata(file).is_ok_and(|it| it.is_file() && it.len() <= room);
+    let mut bytes = vec![];
+    // It may have grown since.
+    let file = is_wanted.then(|| File::open(file).ok())??;
+    file.take(room).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
 }
 
 impl CompanionFiles for Companions {
@@ -204,7 +220,7 @@ impl CompanionFiles for Companions {
         self.is_module(path)
             || self.players.exists(path)
             || self.packed(path).is_some()
-            || match self.late.0.nearby.get() {
+            || match self.nearby.get() {
                 Some(nearby) => beside(path).is_some_and(|path| nearby.get(&path).is_some()),
                 None => self.on_disk(path).is_some(),
             }
@@ -360,6 +376,7 @@ mod tests {
     }
 
     late_tests! {
+        late_instrument_with_a_slash: CompanionPath::Instrument("/drum") => Some(b"drum"),
         late_module: CompanionPath::Module("MDAT.x") => Some(b"as loaded"),
         late_namesake: CompanionPath::Module("smpl.X") => Some(b"samples"),
         late_instrument: CompanionPath::Instrument("DRUM") => Some(b"drum"),
@@ -403,7 +420,11 @@ mod tests {
     // Many names are alike only for their format, on either side of the dot.
     #[test]
     fn namesakes_are_found_in_a_full_folder() {
-        for (module, wanted) in [("x.mod", "x.ins"), ("mod.x", "smp.x")] {
+        for (module, wanted) in [
+            ("x.mod", "x.ins"),
+            ("mod.x", "smp.x"),
+            ("mod.x", "mod.x.nt"),
+        ] {
             let folder = TempFolder::new();
             for i in 0..100 {
                 folder.write(&module.replace('x', &i.to_string()), "another");
@@ -449,6 +470,16 @@ mod tests {
         }
         let nearby = Nearby::read(folder.path(), "mdat.x").0;
         assert_eq!(nearby.into_keys().collect::<Vec<_>>(), ["a.x", "b.x"]);
+    }
+
+    // Invariant: what was read lives no longer than the tune.
+    #[test]
+    fn files_go_with_the_tune() {
+        let (companions, late) = started(&music(), "tunes/mdat.x");
+        let nearby = Arc::downgrade(&companions.nearby);
+        drop(companions);
+        assert!(nearby.upgrade().is_none());
+        assert_eq!(late.explain("crashed"), "crashed");
     }
 
     #[test]
