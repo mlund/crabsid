@@ -1,0 +1,17 @@
+[package]
+name = "retro-catalog"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+# Unlike the player, for use in any program.
+license = "MIT"
+repository.workspace = true
+description = "Finds and loads music for old computers, wherever it is kept"
+# Until a second collection and a browser have tried the interface.
+publish = false
+
+[dependencies]
+md-5 = "0.10"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }

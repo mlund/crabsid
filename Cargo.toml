@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/crabsid-core"]
+members = ["crates/crabsid-core", "crates/retro-catalog"]
 
 [workspace.package]
 version = "0.1.0"

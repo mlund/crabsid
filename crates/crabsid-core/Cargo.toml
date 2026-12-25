@@ -16,6 +16,7 @@ dirs = "6"
 md-5 = "0.10"
 mos6502 = { version = "0.9", optional = true }
 residfp = { git = "https://github.com/mlund/residfp", features = ["ekv-filter"], optional = true }
+retro-catalog = { path = "../retro-catalog", optional = true }
 suppaftp = { version = "13.1", default-features = false, optional = true }
 uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", features = ["lha"], optional = true }
 # 3.6 needs a C library for encryption, and CMake to build it.
@@ -28,7 +29,7 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 [features]
 default = ["c64", "amiga"]
 # Platforms; nothing outside src/platform may need one.
-c64 = ["dep:mos6502", "dep:residfp"]
+c64 = ["dep:mos6502", "dep:residfp", "dep:retro-catalog"]
 amiga = ["dep:delharc", "dep:suppaftp", "dep:uade", "dep:zip"]
 # Sound through the system's default output, for those without one of their own.
 cpal = ["dep:cpal"]

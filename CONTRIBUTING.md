@@ -14,6 +14,7 @@ Every change needs human review and approval before merging. AI tools may help w
 ## Before opening a pull request
 
 - Run `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, and `cargo test --locked --workspace`.
+- Put finding and loading music in `crates/retro-catalog`, which must also work in a browser: no threads, files or networks of its own. So far it has only HVSC.
 - Put playback, browsing and playlists in `crates/crabsid-core`, and anything about the terminal in `src`.
 - Test new behavior. For a bug fix, add a test that fails before the fix.
 - Follow the existing MIT license header in new Rust source files.

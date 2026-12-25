@@ -66,15 +66,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # As other frontends would build it.
       - run: cargo clippy --locked -p crabsid-core -- -D warnings
-      - run: cargo doc --locked -p crabsid-core --no-deps --features cpal
+      - run: cargo doc --locked -p crabsid-core -p retro-catalog --no-deps --features crabsid-core/cpal
         env:
           RUSTDOCFLAGS: -D warnings
       - name: Keep user interfaces out of the core
         run: |
           tree=$(cargo tree --locked -p crabsid-core --all-features -e normal --target all --prefix none)
           ! grep -E '^(clap|crossterm|ratatui)[^ ]* ' <<< "$tree"
+      - name: Keep the catalog fit for browsers
+        run: |
+          cargo check --locked -p retro-catalog --target wasm32-unknown-unknown
+          tree=$(cargo tree --locked -p retro-catalog --all-features -e normal --target all --prefix none --depth 1)
+          ! grep -vE '^(retro-catalog|md-5) ' <<< "$tree"
