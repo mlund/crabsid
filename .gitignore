@@ -3,3 +3,4 @@
 /crabsid.exe.gz
 *.sid
 /playlist.m3u
+.DS_Store

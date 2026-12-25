@@ -9,7 +9,7 @@ mod memory;
 mod sid_file;
 
 use crate::engine::{Engine, EngineError, Frame, Progress, Trace, TuneInfo, Voice, Voices};
-pub use format::{Sid, is_sound};
+pub use format::Sid;
 use memory::C64Memory;
 use mos6502::cpu::CPU;
 use mos6502::instruction::Nmos6502;

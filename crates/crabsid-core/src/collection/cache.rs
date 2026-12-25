@@ -25,7 +25,7 @@ impl Cache {
         Self { folder }
     }
 
-    /// A part of its own for `name`, which can be cleared separately.
+    /// A part of its own for `name`.
     pub fn section(&self, name: &str) -> Self {
         Self::new(self.path(name))
     }
@@ -39,14 +39,18 @@ impl Cache {
         download: impl FnOnce() -> io::Result<Vec<u8>>,
         parse: impl Fn(&[u8]) -> io::Result<T>,
     ) -> io::Result<T> {
-        let kept = self.path(url).and_then(|path| fs::read(path).ok());
-        if let Some(parsed) = kept.and_then(|bytes| parse(&bytes).ok()) {
+        if let Some(parsed) = self.kept(url).and_then(|bytes| parse(&bytes).ok()) {
             return Ok(parsed);
         }
         let bytes = download()?;
         let parsed = parse(&bytes)?;
         self.put(url, &bytes);
         Ok(parsed)
+    }
+
+    /// The contents of `url`, if they are here.
+    pub fn kept(&self, url: &str) -> Option<Vec<u8>> {
+        fs::read(self.path(url)?).ok()
     }
 
     /// Keeps `bytes` as the contents of `url`.
@@ -62,33 +66,6 @@ impl Cache {
     pub fn is_older(&self, url: &str, other: &str) -> bool {
         let kept_at = |url| fs::metadata(self.path(url)?).ok()?.modified().ok();
         matches!((kept_at(url), kept_at(other)), (Some(at), Some(other)) if at < other)
-    }
-
-    /// Keeps `files`, given with their URLs, and forgets everything else. They are
-    /// safe on disk first, as the program may end at any time.
-    pub fn renew(&self, files: &[(&str, &[u8])]) {
-        for (url, bytes) in files {
-            self.put(url, bytes);
-        }
-        let kept: Vec<_> = files.iter().filter_map(|(url, _)| self.path(url)).collect();
-        self.clear_except(&kept);
-    }
-
-    fn clear_except(&self, kept: &[PathBuf]) {
-        let Some(files) = self
-            .folder
-            .as_ref()
-            .and_then(|path| fs::read_dir(path).ok())
-        else {
-            return;
-        };
-        for path in files
-            .flatten()
-            .map(|file| file.path())
-            .filter(|path| is_ours(path) && !is_being_written(path) && !kept.contains(path))
-        {
-            let _ = fs::remove_file(path);
-        }
     }
 
     /// Named by a hash, so that no server can choose a path on this disk, and
@@ -118,27 +95,7 @@ fn store(path: &Path, bytes: &[u8]) -> io::Result<()> {
 fn partial(path: &Path) -> PathBuf {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     let unique = COUNT.fetch_add(1, Ordering::Relaxed);
-    path.with_extension(format!("{}{unique}", own_partial()))
-}
-
-/// Whether another thread is at it, which would lose its download.
-fn is_being_written(path: &Path) -> bool {
-    let extension = path.extension().unwrap_or_default().to_string_lossy();
-    extension.starts_with(&own_partial())
-}
-
-/// How the extensions of this process's partial files start.
-fn own_partial() -> String {
-    format!("{PARTIAL}-{}-", std::process::id())
-}
-
-/// Whether [`Cache`] made this file; anything else in the folder is left alone.
-fn is_ours(path: &Path) -> bool {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let (hash, extension) = name.split_once('.').unwrap_or((&name, PARTIAL));
-    hash.len() == 2 * Md5::output_size()
-        && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && extension.starts_with(PARTIAL)
+    path.with_extension(format!("{PARTIAL}-{}-{unique}", std::process::id()))
 }
 
 #[cfg(test)]
@@ -253,30 +210,6 @@ mod tests {
     }
 
     #[test]
-    fn renewing_forgets_downloads_but_nothing_else() {
-        let folder = TempFolder::new();
-        let cache = cache_in(&folder);
-        cache.renew(&[]);
-        get(&cache, URL, BYTES);
-        let path = cache.path(URL).unwrap();
-        let long_word = "z".repeat(32);
-        let strangers = ["notes.txt", "cafe", &long_word].map(|name| path.with_file_name(name));
-        let strangers = [&strangers[..], &[path.with_extension("txt")]].concat();
-        for stranger in &strangers {
-            fs::write(stranger, "mine").unwrap();
-        }
-        let left_by_a_crash = path.with_extension("partial-0-0");
-        let being_written = partial(&path);
-        for half in [&left_by_a_crash, &being_written] {
-            fs::write(half, "half").unwrap();
-        }
-        cache.renew(&[]);
-        assert!(strangers.iter().all(|stranger| stranger.exists()));
-        assert!(!left_by_a_crash.exists() && being_written.exists());
-        assert_eq!(get(&cache, URL, b"new"), (b"new".to_vec(), true));
-    }
-
-    #[test]
     fn failed_writes_leave_nothing_behind() {
         let folder = TempFolder::new();
         let cache = cache_in(&folder);
@@ -285,16 +218,6 @@ mod tests {
         cache.put(URL, BYTES);
         let left = fs::read_dir(cache.path(URL).unwrap().parent().unwrap()).unwrap();
         assert_eq!(left.count(), 1);
-    }
-
-    #[test]
-    fn renewing_keeps_what_is_new() {
-        let folder = TempFolder::new();
-        let cache = cache_in(&folder);
-        get(&cache, "old", BYTES);
-        cache.renew(&[(URL, b"new")]);
-        assert_eq!(get(&cache, URL, BYTES), (b"new".to_vec(), false));
-        assert_eq!(get(&cache, "old", b"newer"), (b"newer".to_vec(), true));
     }
 
     macro_rules! no_disk_tests {
@@ -308,7 +231,6 @@ mod tests {
                     for _ in 0..2 {
                         assert_eq!(get(&cache, URL, BYTES), (BYTES.to_vec(), true));
                     }
-                    cache.renew(&[]);
                 }
             )*
         };

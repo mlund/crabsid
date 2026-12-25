@@ -65,12 +65,6 @@ fn is_sid(bytes: &[u8]) -> bool {
     MAGIC.iter().any(|magic| bytes.starts_with(*magic))
 }
 
-/// Whether all of `file` can be read, unlike [`Format::recognises`], which also
-/// accepts damaged ones.
-pub fn is_sound(file: &[u8]) -> bool {
-    SidFile::parse(file).is_ok_and(|file| !file.data.is_empty())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
