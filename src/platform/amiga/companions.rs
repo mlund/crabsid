@@ -18,8 +18,9 @@ use uade::{CompanionFiles, CompanionPath};
 /// Where `Instruments:` is, beside the module.
 const INSTRUMENTS: &str = "instruments";
 
-/// Limits on what is read before anyone asks; [`LARGEST_FILE`] is another. Few
-/// tunes have more than one file named like them.
+/// Limits on what is read before anyone asks; [`LARGEST_FILE`] is another, for
+/// namesakes and instruments each. Few tunes have more than one file named like
+/// them.
 const MOST_FILES: usize = 256;
 const MOST_NAMESAKES: usize = 8;
 
@@ -122,10 +123,10 @@ struct Nearby(BTreeMap<String, Vec<u8>>);
 
 impl Nearby {
     /// Reads what a tune is most likely to ask for, within limits: files named
-    /// like the module, and then the instruments.
+    /// like the module, and the instruments. As any of them may be unrelated,
+    /// neither kind takes the other's room.
     fn read(folder: &Path, module: &str) -> Self {
         let mut nearby = Self::default();
-        let mut room = LARGEST_FILE;
         let instruments = child(folder, INSTRUMENTS.as_ref());
         let instruments = instruments.iter().flat_map(|folder| {
             let names = file_names(folder).into_iter();
@@ -133,15 +134,21 @@ impl Nearby {
         });
         let files = namesakes(module, file_names(folder))
             .into_iter()
-            .map(|name| (folder.join(&name), name))
-            .chain(instruments);
-        for (file, path) in files.take(MOST_FILES) {
+            .map(|name| (folder.join(&name), name));
+        nearby.add(files);
+        nearby.add(instruments.take(MOST_FILES - MOST_NAMESAKES));
+        nearby
+    }
+
+    /// Reads as many of `files` as there is room for.
+    fn add(&mut self, files: impl Iterator<Item = (PathBuf, String)>) {
+        let mut room = LARGEST_FILE;
+        for (file, path) in files {
             if let (Some(key), Some(bytes)) = (key(&path), read_within(&file, room)) {
                 room -= bytes.len() as u64;
-                nearby.0.entry(key).or_insert(bytes);
+                self.0.entry(key).or_insert(bytes);
             }
         }
-        nearby
     }
 
     fn get(&self, path: &str) -> Option<&Vec<u8>> {
@@ -460,7 +467,22 @@ mod tests {
         }
     }
 
-    // Invariant: the limit is on all files together.
+    // Invariant: neither kind of file takes the other's room.
+    #[test]
+    fn namesakes_and_instruments_both_have_room() {
+        for crowd in ["mdat.", "Instruments/"] {
+            let folder = music();
+            // Leaves room for the samples, but for nothing else.
+            let large = vec![0; LARGEST_FILE as usize - b"samples".len()];
+            folder.write(&format!("tunes/{crowd}0"), large);
+            let nearby = Nearby::read(&folder.path().join("tunes"), "mdat.x").0;
+            for path in ["smpl.x", "instruments/drum"] {
+                assert!(nearby.contains_key(path), "{path} beside {crowd}");
+            }
+        }
+    }
+
+    // Invariant: the limit is on all files of a kind together.
     #[test]
     fn files_share_the_room() {
         let folder = TempFolder::new();
