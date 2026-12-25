@@ -158,9 +158,13 @@ struct Row {
 
 /// What to draw.
 pub struct View {
+    /// Where the user is.
     pub title: String,
+    /// Whether this is the list of all collections.
+    pub is_top: bool,
     /// What each row says and is.
     pub rows: Vec<(String, Kind)>,
+    /// The selected row, if there are any.
     pub selected: Option<usize>,
 }
 
@@ -212,14 +216,10 @@ impl Browser {
         news
     }
 
-    pub fn select_next(&mut self) {
+    /// Selects `row`, or the last one if there are fewer.
+    pub fn select(&mut self, row: usize) {
         let here = self.here_mut();
-        here.selected = (here.selected + 1).min(here.rows.len().saturating_sub(1));
-    }
-
-    pub fn select_prev(&mut self) {
-        let here = self.here_mut();
-        here.selected = here.selected.saturating_sub(1);
+        here.selected = row.min(here.rows.len().saturating_sub(1));
     }
 
     /// Starts opening the selected folder. A tune is left to the caller, with the
@@ -292,6 +292,22 @@ impl Browser {
     pub fn cancel(&mut self) -> Option<Kind> {
         let folder = self.folder.take().map(|_| Kind::Folder);
         folder.or_else(|| self.tune.take().map(|_| Kind::Tune))
+    }
+
+    /// Stops waiting for a tune, but not for a folder.
+    pub fn forget_tune(&mut self) {
+        self.tune = None;
+    }
+
+    #[cfg(test)]
+    pub const fn has_tune(&self) -> bool {
+        self.tune.is_some()
+    }
+
+    /// Whether anything is on its way, be it an index.
+    pub fn is_busy(&self) -> bool {
+        let indexes = self.indexes.iter().any(|index| index.loading.is_some());
+        indexes || self.folder.is_some() || self.tune.is_some()
     }
 
     /// The name of what is on its way.
@@ -384,6 +400,7 @@ impl Browser {
         let label = |row: &Row| (self.label(row), row.entry.kind);
         View {
             title: self.title(),
+            is_top: matches!(here.place, Place::Top),
             rows: here.rows.iter().map(label).collect(),
             selected: (!here.rows.is_empty()).then_some(here.selected),
         }
@@ -396,7 +413,7 @@ impl Browser {
     fn title(&self) -> String {
         let here = self.here();
         match &here.place {
-            Place::Top => "Collections (/ to search)".into(),
+            Place::Top => "Collections".into(),
             Place::Folder { collection, path } => {
                 let name = self.collections[*collection].name();
                 if path.is_empty() {
@@ -528,12 +545,16 @@ mod tests {
     fn choose(browser: &mut Browser, label: &str) {
         let (_, rows, _) = screen(browser);
         let wanted = rows.iter().position(|row| row == label).unwrap();
-        while screen(browser).2 > Some(wanted) {
-            browser.select_prev();
-        }
-        while screen(browser).2 < Some(wanted) {
-            browser.select_next();
-        }
+        browser.select(wanted);
+    }
+
+    /// As arrow keys do.
+    fn move_down(browser: &mut Browser) {
+        browser.select(screen(browser).2.unwrap_or(0) + 1);
+    }
+
+    fn move_up(browser: &mut Browser) {
+        browser.select(screen(browser).2.unwrap_or(0).saturating_sub(1));
     }
 
     macro_rules! assert_screen {
@@ -547,12 +568,7 @@ mod tests {
     #[test]
     fn collections_are_the_top_folders() {
         let browser = browser();
-        assert_screen!(
-            browser,
-            "Collections (/ to search)",
-            ["Games", "Mine"],
-            Some(0)
-        );
+        assert_screen!(browser, "Collections", ["Games", "Mine"], Some(0));
         assert!(
             browser
                 .view()
@@ -583,12 +599,7 @@ mod tests {
         open(&mut browser, "Mine");
         for _ in 0..3 {
             browser.up();
-            assert_screen!(
-                browser,
-                "Collections (/ to search)",
-                ["Games", "Mine"],
-                Some(1)
-            );
+            assert_screen!(browser, "Collections", ["Games", "Mine"], Some(1));
         }
     }
 
@@ -699,7 +710,7 @@ mod tests {
 
     // Invariant: a folder opens only where the user asked for it.
     leaving_tests! {
-        going_up_drops_a_folder: Browser::up => "Collections (/ to search)",
+        going_up_drops_a_folder: Browser::up => "Collections",
         searching_drops_a_folder: |browser: &mut Browser| browser.search("a").unwrap() => "Search: a (1 found)",
     }
 
@@ -839,18 +850,18 @@ mod tests {
     #[test]
     fn selection_stays_on_the_rows() {
         let mut browser = browser();
-        browser.select_prev();
+        move_up(&mut browser);
         assert_eq!(browser.view().selected, Some(0));
         for _ in 0..5 {
-            browser.select_next();
+            move_down(&mut browser);
         }
         assert_eq!(browser.view().selected, Some(1));
-        browser.select_prev();
+        move_up(&mut browser);
         assert_eq!(browser.view().selected, Some(0));
 
         let mut empty = Browser::new(vec![]);
-        empty.select_next();
-        empty.select_prev();
+        move_down(&mut empty);
+        move_up(&mut empty);
         assert!(enter(&mut empty).unwrap().is_none());
         assert_eq!(empty.view().selected, None);
     }
@@ -883,8 +894,8 @@ mod tests {
         browser.follow(&tracks[0], &tracks[1]);
         assert_eq!(browser.view().selected, Some(2));
         browser.follow(&tracks[0], &tracks[1]);
-        browser.select_prev();
-        browser.select_prev();
+        move_up(&mut browser);
+        move_up(&mut browser);
         browser.follow(&tracks[1], &tracks[0]);
         assert_eq!(browser.view().selected, Some(0));
         browser.up();
@@ -959,7 +970,7 @@ mod tests {
         // Searching again from the results still covers everything.
         browser.search("one").unwrap();
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "A://one");
-        browser.select_next();
+        move_down(&mut browser);
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "C://one");
         browser.up();
         open(&mut browser, "C");

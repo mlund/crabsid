@@ -7,7 +7,7 @@ use crate::engine::{Engine, EngineError, Frame, Module, Progress, SILENCE, TuneI
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// Starts a module at a subsong, or at its own default.
-pub type Opener = Box<dyn Fn(&Module, Option<u16>) -> Result<Box<dyn Engine>, EngineError>>;
+pub type Opener = Box<dyn Fn(&Module, Option<u16>) -> Result<Box<dyn Engine>, EngineError> + Send>;
 
 /// Something that happened on the audio thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,6 +164,19 @@ impl Player {
 
     pub fn is_paused(&self) -> bool {
         self.deck().paused
+    }
+
+    /// Whether a tune has more to play, even if it is paused.
+    pub fn has_more(&self) -> bool {
+        let deck = self.deck();
+        deck.engine.is_some() && !deck.halted
+    }
+
+    /// Whether to [`poll`](Self::poll) again: the tune may end or break down at any
+    /// time, or just did.
+    pub fn is_eventful(&self) -> bool {
+        let deck = self.deck();
+        deck.event.is_some() || deck.engine.is_some() && deck.is_audible()
     }
 
     /// Steps to the engine's next hardware variant, if it has any.
