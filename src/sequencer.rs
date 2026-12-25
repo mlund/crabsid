@@ -161,6 +161,9 @@ pub struct Sequencer {
     /// The subsong the user asked for, until a track has been taken for it.
     asked: Option<u16>,
     pending: Option<Pending>,
+    /// The track whose turn it was when the user chose another. It comes back if
+    /// that one never plays.
+    replaced: Option<Pending>,
     /// Whether the user paused after asking for the track on its way.
     keep_paused: bool,
     /// Tracks that would not play, until another does.
@@ -191,6 +194,7 @@ impl Sequencer {
             active: next.map(|next| Queue::Playlist { next }),
             asked,
             pending: None,
+            replaced: None,
             keep_paused: false,
             failed: vec![],
             source,
@@ -236,6 +240,7 @@ impl Sequencer {
             Ok(module) => {
                 // Even if it does not open: the user went on to where it is.
                 self.active = chosen.or(self.active.take());
+                self.replaced = None;
                 self.play(module, pending.asked, pending.saved)
             }
             Err(why) if matches!(chosen, Some(Queue::Listing { .. })) => {
@@ -277,6 +282,15 @@ impl Sequencer {
 
     /// Takes the track whose turn it is.
     fn take_next(&mut self) -> Option<Step> {
+        // Even if there is nothing to play, so that no later tune gets it.
+        let asked = self.asked.take();
+        if let Some(pending) = self.replaced.take() {
+            let track = pending.track.clone();
+            self.pending = Some(pending);
+            // The cursor has been there already.
+            let cue = Cue::After(track.clone());
+            return Some(Step { track, cue });
+        }
         let (pending, cue) = match self.active.as_mut()? {
             Queue::Playlist { next } => {
                 let index = upcoming(&self.playlist, *next, &self.failed)?;
@@ -297,10 +311,7 @@ impl Sequencer {
             }
         };
         let track = pending.track.clone();
-        self.pending = Some(Pending {
-            asked: self.asked.take(),
-            ..pending
-        });
+        self.pending = Some(Pending { asked, ..pending });
         Some(Step { track, cue })
     }
 
@@ -360,7 +371,13 @@ impl Sequencer {
             }
         };
         let track = pending.track.clone();
-        self.pending = Some(pending);
+        if let Some(old) = self.pending.replace(pending)
+            && old.chosen.is_none()
+        {
+            self.replaced = Some(old);
+        }
+        // Choosing it as well makes it the user's to give up.
+        self.replaced.take_if(|old| old.track == track);
         // Choosing a tune is asking for music.
         self.keep_paused = false;
         Some(track)
@@ -1059,5 +1076,71 @@ mod tests {
         assert!(sequencer.add_current());
         assert!(!sequencer.add_current());
         assert_eq!(sequencer.playlist().entries[1].subsong, Some(2));
+    }
+
+    // Invariant: a choice that never arrives passes nothing over.
+    #[test]
+    fn tune_comes_back_after_the_choice_that_replaced_it() {
+        for gives_up in [true, false] {
+            let mut desk = Desk::starting(&["a", "b", "c"]);
+            desk.time_is_up();
+            for _ in 0..2 {
+                desk.choose_in(&["lost"], 0);
+            }
+            if gives_up {
+                desk.cancel();
+            } else {
+                desk.arrive().unwrap_err();
+            }
+            assert_eq!(desk.next(), "b");
+            assert_eq!(desk.next(), "c");
+        }
+    }
+
+    #[test]
+    fn tune_does_not_come_back_after_a_choice_that_plays() {
+        let mut desk = Desk::starting(&["a", "b", "c"]);
+        desk.time_is_up();
+        desk.choose_in(&["x", "y"], 0);
+        desk.arrive().unwrap();
+        assert_eq!(desk.next(), "y");
+    }
+
+    // The user went on to where it is.
+    #[test]
+    fn tune_does_not_come_back_after_a_choice_that_does_not_open() {
+        let mut desk = Desk::starting(&["a", "b", "c"]);
+        desk.time_is_up();
+        desk.choose_in(&["bad", "y"], 0);
+        desk.arrive().unwrap_err();
+        assert_eq!(desk.next(), "y");
+    }
+
+    #[test]
+    fn tune_does_not_come_back_once_given_up_itself() {
+        let mut desk = Desk::starting(&["a", "b", "c"]);
+        desk.time_is_up();
+        desk.choose(1);
+        desk.cancel();
+        assert_eq!(desk.next(), "c");
+    }
+
+    // Invariant: the subsong asked for is for the first tune alone.
+    #[test]
+    fn subsong_asked_for_is_not_kept_for_later() {
+        let start = Start::Playlist(Some(2));
+        let mut desk = Desk::with(&[], start);
+        desk.time_is_up();
+        desk.choose_in(&["x", "two"], 0);
+        desk.arrive().unwrap();
+        assert_eq!(desk.next(), "two");
+        assert_eq!(desk.sequencer.info().subsong, 1);
+
+        let mut desk = Desk::with(&["two"], start);
+        desk.time_is_up();
+        desk.choose_in(&["x"], 0);
+        desk.cancel();
+        assert_eq!(desk.next(), "two");
+        assert_eq!(desk.sequencer.info().subsong, 2);
     }
 }
