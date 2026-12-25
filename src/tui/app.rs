@@ -3,13 +3,8 @@
 
 //! Application state and logic.
 
-use crate::browser::{Browser, News};
-use crate::collection::Kind;
-use crate::engine::{EngineError, Voices};
-use crate::sequencer::{Choice, Cue, Sequencer, Step, Trouble};
-use std::collections::VecDeque;
-use std::path::PathBuf;
-use std::time::Duration;
+use crate::browser::View;
+use crate::session::Session;
 
 use super::TuiConfig;
 use super::theme::{ColorScheme, SCHEMES};
@@ -34,176 +29,90 @@ pub enum Popup {
     ColorScheme,
 }
 
-/// Something the user has to be told.
-struct Untold {
-    message: String,
-    /// Whether the music waits until it is read.
-    pauses: bool,
-}
-
 /// Voices drawn before the first tune says how many it has.
 const IDLE_VOICES: usize = 3;
 
-/// TUI application state: what the user sees and where the user is. The
-/// sequencer decides what plays.
+/// TUI application state: what the user sees and where the user is. The session
+/// does the rest.
 pub struct App {
-    pub sequencer: Sequencer,
-    /// What has to be told once no popup is open.
-    untold: VecDeque<Untold>,
+    pub session: Session,
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
     /// The selected playlist entry, if there are any.
     playlist_row: usize,
-    pub playlist_path: PathBuf,
-    pub browser: Browser,
     pub browser_focus: BrowserFocus,
     pub popup: Popup,
-    pub playlist_modified: bool,
     pub color_scheme: usize,
 }
 
 impl App {
-    /// Creates the application, and starts loading the collections' indexes.
     pub fn new(config: TuiConfig) -> Self {
-        let browser_focus = if config.focus_collections {
+        let session = config.session;
+        let browser_focus = if session.playlist().is_empty() {
             BrowserFocus::Collections
         } else {
             BrowserFocus::Playlist
         };
-
-        let mut app = Self {
-            sequencer: config.sequencer,
-            untold: VecDeque::new(),
+        Self {
             vu_meter: VuMeter::with_voice_count(IDLE_VOICES),
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
-            playlist_row: config.playlist_row,
-            playlist_path: config.playlist_path,
-            browser: config.browser,
+            playlist_row: session.queue_row().unwrap_or(0),
+            session,
             browser_focus,
             popup: Popup::None,
-            playlist_modified: config.playlist_modified,
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
-        };
-        app.browser.prepare(false);
-        app
-    }
-
-    /// Loads what comes next. The selection follows, unless the user has moved it.
-    fn take(&mut self, step: Step) {
-        match step.cue {
-            Cue::Entry(entry) if self.playlist_row + 1 == entry => self.playlist_row = entry,
-            Cue::Entry(_) => {}
-            Cue::After(from) => self.browser.follow(&from, &step.track),
         }
-        self.browser.fetch(step.track);
     }
 
     /// The selected row of the playlist.
     pub fn playlist_row(&self) -> Option<usize> {
-        (!self.sequencer.playlist().is_empty()).then_some(self.playlist_row)
+        (!self.session.playlist().is_empty()).then_some(self.playlist_row)
     }
 
     pub fn scheme(&self) -> &ColorScheme {
         &SCHEMES[self.color_scheme]
     }
 
-    /// How long the current subsong has left, whenever its length gets known.
-    pub fn time_left(&self) -> Duration {
-        self.song_timeout().saturating_sub(self.sequencer.elapsed())
-    }
-
-    fn song_timeout(&self) -> Duration {
-        self.sequencer.length(self.known_length())
-    }
-
-    fn known_length(&self) -> Option<Duration> {
-        self.browser.song_length(self.sequencer.info())
+    /// What the collections panel shows, by name.
+    pub fn browser_title(&self, view: &View) -> String {
+        let hint = if view.is_top { " (/ to search)" } else { "" };
+        format!("{}{hint}", view.title)
     }
 
     pub fn update(&mut self) {
-        let (voices, crash) = self.sequencer.poll();
-        self.show_voices(&voices);
-        if let Some(why) = crash {
-            self.tell_later(format!("Playback error: {why}"), true);
-        }
-        self.receive_news();
-
-        // An error, open or yet to be told, holds the music so it can be read.
-        if !self.has_error() && self.untold.is_empty() {
-            self.advance();
-        }
-    }
-
-    fn show_voices(&mut self, voices: &Voices) {
-        self.vu_meter.update(voices);
-        self.voice_scopes.update(voices);
-    }
-
-    fn advance(&mut self) {
-        match self.sequencer.advance(self.known_length()) {
-            Ok(Some(step)) => self.take(step),
-            Ok(None) => {}
-            Err(why) => self.show_init_error(&why),
-        }
-    }
-
-    fn tell_later(&mut self, message: String, pauses: bool) {
-        self.untold.push_back(Untold { message, pauses });
-    }
-
-    const fn has_error(&self) -> bool {
-        matches!(self.popup, Popup::Error(_))
-    }
-
-    /// Acts on what the browser came up with. Music starts behind any popup but
-    /// an error; whatever needs a popup waits until there is none.
-    fn receive_news(&mut self) {
-        if self.has_error() {
-            return;
-        }
-        match self.browser.poll() {
-            Some(News::Tune(tune)) => match self.sequencer.arrived(tune) {
-                Ok(()) => {}
-                Err(Trouble::Skipped(why)) => self.tell_later(format!("Skipped: {why}"), true),
-                Err(Trouble::NotLoaded(why)) => {
-                    self.tell_later(format!("Could not open: {why}"), false);
-                }
-            },
-            Some(News::Problem(why)) => self.tell_later(why, false),
-            None => {}
-        }
-        if matches!(self.popup, Popup::None)
-            && let Some(untold) = self.untold.pop_front()
+        let update = self.session.update();
+        self.vu_meter.update(&update.voices);
+        self.voice_scopes.update(&update.voices);
+        // The selection follows the music, unless the user has moved it.
+        if let Some(entry) = update.next_entry
+            && self.playlist_row + 1 == entry
         {
-            self.tell(untold);
+            self.playlist_row = entry;
         }
+        self.show_notice();
     }
 
-    fn tell(&mut self, untold: Untold) {
-        if untold.pauses {
-            self.show_error(untold.message);
-        } else {
-            self.notify(untold.message);
+    /// Shows the next problem, which never takes the place of an open popup.
+    fn show_notice(&mut self) {
+        if matches!(self.popup, Popup::None)
+            && let Some(message) = self.session.take_notice()
+        {
+            self.popup = Popup::Error(message);
         }
     }
 
     pub fn next_song(&mut self) {
-        self.goto_song(self.sequencer.info().subsong.saturating_add(1));
+        self.goto_song(self.session.info().subsong.saturating_add(1));
     }
 
     pub fn prev_song(&mut self) {
-        self.goto_song(self.sequencer.info().subsong.saturating_sub(1));
+        self.goto_song(self.session.info().subsong.saturating_sub(1));
     }
 
     /// Restarts at `song`; does nothing if the tune has no such subsong.
     pub fn goto_song(&mut self, song: u16) {
-        if let Err(why) = self.sequencer.goto_song(song) {
-            self.show_init_error(&why);
-        }
-    }
-
-    fn show_init_error(&mut self, why: &EngineError) {
-        self.show_error(format!("Init error: {why}"));
+        self.session.play_song(song);
+        self.show_notice();
     }
 
     pub fn toggle_browser_focus(&mut self) {
@@ -213,73 +122,73 @@ impl App {
         };
     }
 
+    /// Selects a playlist entry, or the last one if there are fewer.
+    fn select_entry(&mut self, row: usize) {
+        let last = self.session.playlist().len().saturating_sub(1);
+        self.playlist_row = row.min(last);
+    }
+
+    fn browser_row(&self) -> usize {
+        self.session.view().selected.unwrap_or(0)
+    }
+
     pub fn browser_next(&mut self) {
         match self.browser_focus {
-            BrowserFocus::Playlist => {
-                let last = self.sequencer.playlist().len().saturating_sub(1);
-                self.playlist_row = (self.playlist_row + 1).min(last);
-            }
-            BrowserFocus::Collections => self.browser.select_next(),
+            BrowserFocus::Playlist => self.select_entry(self.playlist_row + 1),
+            BrowserFocus::Collections => self.session.select(self.browser_row() + 1),
         }
     }
 
     pub fn browser_prev(&mut self) {
         match self.browser_focus {
             BrowserFocus::Playlist => self.playlist_row = self.playlist_row.saturating_sub(1),
-            BrowserFocus::Collections => self.browser.select_prev(),
+            BrowserFocus::Collections => {
+                self.session.select(self.browser_row().saturating_sub(1));
+            }
         }
     }
 
     pub fn browser_back(&mut self) {
         if self.browser_focus == BrowserFocus::Collections {
-            self.browser.up();
+            self.session.go_back();
         }
     }
 
     /// Stops the loading, if there is any, or else closes the search.
     pub fn cancel(&mut self) {
-        match self.browser.cancel() {
-            Some(Kind::Tune) => self.sequencer.cancel(self.known_length()),
-            Some(Kind::Folder) => {}
-            None => self.browser.close_search(),
+        if !self.session.cancel() {
+            self.session.close_search();
         }
     }
 
     pub fn load_selected(&mut self) {
-        let choice = match self.browser_focus {
-            BrowserFocus::Playlist => Some(Choice::Entry(self.playlist_row)),
-            BrowserFocus::Collections => self
-                .browser
-                .enter()
-                .map(|(tracks, current)| Choice::Listing { tracks, current }),
-        };
-        if let Some(track) = choice.and_then(|choice| self.sequencer.choose(choice)) {
-            self.browser.fetch(track);
+        match self.browser_focus {
+            BrowserFocus::Playlist => self.session.play_entry(self.playlist_row),
+            BrowserFocus::Collections => self.session.open_selected(),
         }
     }
 
     pub fn add_current_to_playlist(&mut self) {
-        self.playlist_modified |= self.sequencer.add_current();
+        self.session.add_current();
     }
 
     pub fn remove_from_playlist(&mut self) {
         if self.browser_focus != BrowserFocus::Playlist {
             return;
         }
-        self.playlist_modified |= self.sequencer.remove(self.playlist_row);
-        let last = self.sequencer.playlist().len().saturating_sub(1);
-        self.playlist_row = self.playlist_row.min(last);
+        self.session.remove_entry(self.playlist_row);
+        self.select_entry(self.playlist_row);
     }
 
-    pub fn save_playlist(&self) {
-        if let Err(e) = self.sequencer.playlist().save(&self.playlist_path) {
+    pub fn save_playlist(&mut self) {
+        if let Err(e) = self.session.save_playlist() {
             eprintln!("Failed to save playlist: {e}");
         }
     }
 
     /// Renews the collections' indexes, such as titles and song lengths.
     pub fn refresh_collections(&mut self) {
-        self.browser.prepare(true);
+        self.session.refresh();
     }
 
     pub fn start_search(&mut self) {
@@ -296,11 +205,8 @@ impl App {
         if query.is_empty() {
             return;
         }
-        match self.browser.search(&query) {
-            Ok(None) => {}
-            Ok(Some(left_out)) => self.notify(format!("Not searched: {left_out}")),
-            Err(why) => self.notify(format!("Search is not available: {why}")),
-        }
+        self.session.search(&query);
+        self.show_notice();
     }
 
     // Color scheme methods
@@ -324,23 +230,15 @@ impl App {
         self.popup = Popup::Help;
     }
 
-    /// Shows a problem that has nothing to do with the music, which plays on.
-    fn notify(&mut self, msg: String) {
-        self.popup = Popup::Error(msg);
-    }
-
-    pub fn show_error(&mut self, msg: String) {
-        self.notify(msg);
-        // So that the user can read it.
-        self.sequencer.pause();
-    }
-
     pub fn close_popup(&mut self) {
+        if matches!(self.popup, Popup::Error(_)) {
+            self.session.dismiss_notice();
+        }
         self.popup = Popup::None;
     }
 
     pub fn request_quit(&mut self) -> bool {
-        if self.playlist_modified {
+        if self.session.is_modified() {
             self.popup = Popup::SaveConfirm;
             false
         } else {
@@ -353,74 +251,20 @@ impl App {
 mod tests {
     use super::super::input::handle_key;
     use super::*;
-    use crate::collection::Collection;
     use crate::collection::testing::{Gate, Shelf, wait_until};
-    use crate::engine::{Engine, Frame, Module, Progress, TuneInfo};
-    use crate::player::Player;
+    use crate::collection::{Collection, Kind};
     use crate::playlist::Playlist;
     use crate::sequencer::Start;
+    use crate::session::testing::{
+        CRASHES, ENDS, ENDS_TWICE, FALLBACK, STEADY, WILL_NOT_OPEN, session,
+    };
     use crossterm::event::KeyCode;
-
-    /// What a file's first byte makes the fake engine do.
-    const STEADY: u8 = b'0';
-    const ENDS: u8 = b'1';
-    const CRASHES: u8 = b'2';
-    const WILL_NOT_OPEN: u8 = b'3';
-
-    const ENDS_TWICE: u8 = b'4';
-
-    /// For tunes of unknown length.
-    const FALLBACK: Duration = Duration::from_secs(180);
-
-    /// The kind and the current subsong.
-    struct Fake(u8, u16);
-
-    impl Engine for Fake {
-        fn render(&mut self, _: &mut [Frame]) -> Result<Progress, EngineError> {
-            match self.0 {
-                ENDS | ENDS_TWICE => Ok(Progress::Ended),
-                CRASHES => Err(EngineError::Failed("crashed".into())),
-                _ => Ok(Progress::Playing),
-            }
-        }
-
-        fn select_subsong(&mut self, subsong: u16) -> Result<(), EngineError> {
-            self.1 = subsong;
-            Ok(())
-        }
-
-        fn info(&self) -> TuneInfo {
-            TuneInfo {
-                title: self.0.to_string(),
-                subsong: self.1,
-                subsongs: if self.0 == ENDS_TWICE { 2 } else { 1 },
-                ..TuneInfo::default()
-            }
-        }
-
-        fn voices(&self) -> Voices {
-            Voices::default()
-        }
-    }
-
-    fn open(module: &Module, subsong: Option<u16>) -> Result<Box<dyn Engine>, EngineError> {
-        match module.bytes[0] {
-            WILL_NOT_OPEN => Err(EngineError::Failed("will not open".into())),
-            kind => {
-                let tune = Fake(kind, subsong.unwrap_or(1));
-                let (subsong, subsongs) = (tune.1, tune.info().subsongs);
-                if subsong > subsongs {
-                    return Err(EngineError::NoSuchSubsong { subsong, subsongs });
-                }
-                Ok(Box::new(tune))
-            }
-        }
-    }
+    use std::time::Duration;
 
     /// An app playing the first of `kinds`, with one playlist entry for each.
     /// `name` keeps tests running at the same time out of each other's files.
     fn app_playing(name: &str, kinds: &[u8]) -> App {
-        let mut app = App::new(config(playlist_of(name, kinds), Browser::new(vec![])));
+        let mut app = App::new(config(playlist_of(name, kinds), vec![]));
         app.load_selected();
         settle(&mut app);
         app
@@ -429,10 +273,7 @@ mod tests {
     /// An app that starts with its playlist.
     fn app_starting(name: &str, kinds: &[u8], subsong: Option<u16>) -> App {
         let playlist = playlist_of(name, kinds);
-        let mut app = App::new(TuiConfig {
-            sequencer: sequencer(playlist, Start::Playlist(subsong)),
-            ..config(Playlist::default(), Browser::new(vec![]))
-        });
+        let mut app = App::new(starting(playlist, vec![], Start::Playlist(subsong)));
         app.update();
         settle(&mut app);
         app
@@ -450,18 +291,13 @@ mod tests {
         playlist
     }
 
-    fn sequencer(playlist: Playlist, start: Start) -> Sequencer {
-        Sequencer::new(Player::new(Box::new(open)), playlist, FALLBACK, start)
+    fn config(playlist: Playlist, shelves: Vec<Box<dyn Collection>>) -> TuiConfig {
+        starting(playlist, shelves, Start::Idle)
     }
 
-    fn config(playlist: Playlist, browser: Browser) -> TuiConfig {
+    fn starting(playlist: Playlist, shelves: Vec<Box<dyn Collection>>, start: Start) -> TuiConfig {
         TuiConfig {
-            focus_collections: playlist.is_empty(),
-            playlist_row: 0,
-            sequencer: sequencer(playlist, Start::Idle),
-            playlist_path: PathBuf::new(),
-            playlist_modified: false,
-            browser,
+            session: session(playlist, shelves, start),
             color_scheme: 0,
         }
     }
@@ -480,8 +316,8 @@ mod tests {
 
     /// An app whose collections are ready, with one of them having an index.
     fn app_with_index(shelves: Vec<Box<dyn Collection>>) -> App {
-        let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
-        update_until(&mut app, |app| app.song_timeout() == Shelf::LENGTH);
+        let mut app = App::new(config(Playlist::default(), shelves));
+        update_until(&mut app, |app| app.song_length() == Shelf::LENGTH);
         app
     }
 
@@ -497,7 +333,17 @@ mod tests {
             search(&mut app, "o");
             matches!(&app.popup, Popup::Error(why) if why == "Not searched: broken: broken")
         });
-        assert_eq!(app.browser.view().title, "Search: o (1 found)");
+        assert_eq!(app.session.view().title, "Search: o (1 found)");
+    }
+
+    impl App {
+        fn has_error(&self) -> bool {
+            matches!(self.popup, Popup::Error(_))
+        }
+
+        fn song_length(&self) -> Duration {
+            self.session.length()
+        }
     }
 
     /// Presses keys as someone who waits for each to have its effect.
@@ -524,13 +370,13 @@ mod tests {
     /// Updates until nothing is left to arrive, or an error holds it up.
     fn settle(app: &mut App) {
         update_until(app, |app| {
-            app.browser.loading().is_none() || app.has_error()
+            app.session.loading().is_none() || app.has_error()
         });
     }
 
     /// One callback from the sound card.
     fn play_buffer(app: &App) {
-        app.sequencer.play_buffer();
+        crate::session::testing::play_buffer(&app.session);
     }
 
     fn dismiss_error(app: &mut App) {
@@ -540,13 +386,13 @@ mod tests {
     }
 
     fn dismiss_pause(app: &mut App) {
-        app.sequencer.toggle_pause();
+        app.session.toggle_pause();
         settle(app);
     }
 
     macro_rules! assert_playing {
         ($app:expr, $kind:expr) => {
-            assert_eq!($app.sequencer.info().title, $kind.to_string())
+            assert_eq!($app.session.info().title, $kind.to_string())
         };
     }
 
@@ -563,14 +409,14 @@ mod tests {
     #[test]
     fn every_subsong_plays_before_the_next_tune() {
         let mut app = app_playing("subsongs", &[ENDS_TWICE, STEADY]);
-        app.sequencer.skip_ahead(Duration::from_secs(100));
+        app.session.skip_ahead(Duration::from_secs(100));
         play_buffer(&app);
         settle(&mut app);
         // One end must move one step, however often the display updates.
         settle(&mut app);
         assert_playing!(app, ENDS_TWICE);
-        assert_eq!(app.sequencer.info().subsong, 2);
-        assert!(app.sequencer.elapsed() < Duration::from_secs(100));
+        assert_eq!(app.session.info().subsong, 2);
+        assert!(app.session.elapsed() < Duration::from_secs(100));
         play_buffer(&app);
         settle(&mut app);
         assert_playing!(app, STEADY);
@@ -610,7 +456,7 @@ mod tests {
     fn playlist_starts_by_itself_at_the_wanted_subsong() {
         let app = app_starting("starts", &[ENDS_TWICE, STEADY], Some(2));
         assert_playing!(app, ENDS_TWICE);
-        assert_eq!(app.sequencer.info().subsong, 2);
+        assert_eq!(app.session.info().subsong, 2);
         assert_eq!(app.playlist_row, 0);
     }
 
@@ -628,15 +474,10 @@ mod tests {
     fn playlist_goes_on_from_the_file_that_plays() {
         let kinds = [CRASHES, CRASHES, ENDS, STEADY];
         let playlist = playlist_of("file", &kinds);
-        let mut app = App::new(TuiConfig {
-            sequencer: sequencer(playlist, Start::Playing(2)),
-            playlist_row: 2,
-            focus_collections: false,
-            ..config(Playlist::default(), Browser::new(vec![]))
-        });
+        let mut app = App::new(starting(playlist, vec![], Start::Playing(2)));
         assert_eq!(app.playlist_row(), Some(2));
         press(&mut app, &[KeyCode::Tab]);
-        app.sequencer.skip_ahead(FALLBACK);
+        app.session.skip_ahead(FALLBACK);
         settle(&mut app);
         assert_playing!(app, STEADY);
         assert_eq!(app.playlist_row(), Some(3));
@@ -671,10 +512,10 @@ mod tests {
     fn pause_holds_even_if_the_tune_just_ended() {
         let mut app = app_playing("pause", &[ENDS, STEADY]);
         play_buffer(&app);
-        app.sequencer.toggle_pause();
+        app.session.toggle_pause();
         settle(&mut app);
-        assert!(app.sequencer.paused());
-        app.sequencer.toggle_pause();
+        assert!(app.session.is_paused());
+        app.session.toggle_pause();
         settle(&mut app);
         assert_playing!(app, STEADY);
     }
@@ -685,7 +526,7 @@ mod tests {
         play_buffer(&app);
         settle(&mut app);
         assert!(matches!(&app.popup, Popup::Error(why) if why.contains("crashed")));
-        assert!(app.sequencer.paused());
+        assert!(app.session.is_paused());
         assert_playing!(app, CRASHES);
     }
 
@@ -697,7 +538,7 @@ mod tests {
         play_buffer(&app);
         settle(&mut app);
         assert_playing!(app, STEADY);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 steady"));
+        assert_eq!(app.session.source(), Some("Shelf://0 steady"));
     }
 
     // Invariant: no key and no frame waits for an index.
@@ -705,29 +546,29 @@ mod tests {
     fn everything_works_while_an_index_loads() {
         let gate = Gate::default();
         let shelf = Shelf::gated("stuck", &["0 a"], &gate);
-        let mut app = App::new(config(Playlist::default(), Browser::new(vec![shelf])));
+        let mut app = App::new(config(Playlist::default(), vec![shelf]));
         press(
             &mut app,
             &[KeyCode::Char('r'), KeyCode::Enter, KeyCode::Enter],
         );
         assert_playing!(app, STEADY);
-        assert_eq!(app.song_timeout(), FALLBACK);
+        assert_eq!(app.song_length(), FALLBACK);
         gate.open();
-        update_until(&mut app, |app| app.song_timeout() == Shelf::LENGTH);
-        assert_eq!(app.browser.view().rows, [("0 a*".into(), Kind::Tune)]);
+        update_until(&mut app, |app| app.song_length() == Shelf::LENGTH);
+        assert_eq!(app.session.view().rows, [("0 a*".into(), Kind::Tune)]);
     }
 
     // Lengths come from the collections, also for the tune playing at the start.
     #[test]
     fn known_song_length_moves_on() {
         let mut app = app_browsing(&["0 first", "2 second"]);
-        assert_eq!(app.song_timeout(), Shelf::LENGTH);
+        assert_eq!(app.song_length(), Shelf::LENGTH);
         press(&mut app, &[KeyCode::Enter]);
-        assert_eq!(app.song_timeout(), Shelf::LENGTH);
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        assert_eq!(app.song_length(), Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         settle(&mut app);
         assert_playing!(app, CRASHES);
-        assert!(app.sequencer.elapsed() < Shelf::LENGTH);
+        assert!(app.session.elapsed() < Shelf::LENGTH);
     }
 
     #[test]
@@ -754,7 +595,7 @@ mod tests {
             press_at_once(&mut app, &[KeyCode::Up, KeyCode::Down, KeyCode::Enter]);
             app.update();
         }
-        assert!(app.sequencer.source().is_none(), "did not wait");
+        assert!(app.session.source().is_none(), "did not wait");
         gate.open();
         settle(&mut app);
         assert_playing!(app, ENDS);
@@ -767,10 +608,13 @@ mod tests {
         let mut app = app_with_index(vec![shelf]);
         search(&mut app, "stuck");
         press_at_once(&mut app, &[KeyCode::Enter, KeyCode::Esc]);
-        assert!(app.browser.loading().is_none());
-        assert_eq!(app.browser.view().title, "Search: stuck (1 found)");
+        assert!(app.session.loading().is_none());
+        assert_eq!(app.session.view().title, "Search: stuck (1 found)");
         press(&mut app, &[KeyCode::Esc]);
-        assert_eq!(app.browser.view().title, "Collections (/ to search)");
+        assert_eq!(
+            app.browser_title(&app.session.view()),
+            "Collections (/ to search)"
+        );
     }
 
     /// An app playing the first of `tunes` in a folder, where everything
@@ -798,23 +642,23 @@ mod tests {
         let mut app = app_behind(&gate, &["1 a", "2 stuck", "2 z"]);
         play_buffer(&app);
         update_for_long(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://1 a"));
+        assert_eq!(app.session.source(), Some("Shelf://1 a"));
         gate.open();
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://2 stuck"));
+        assert_eq!(app.session.source(), Some("Shelf://2 stuck"));
     }
 
     #[test]
     fn slow_playlist_entry_plays_its_subsong() {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["0 a", "4 stuck"]);
-        app.sequencer.add("Shelf://4 stuck", Some(2));
+        app.session.add("Shelf://4 stuck", Some(2));
         press_at_once(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
-        assert_eq!(app.browser.loading(), Some("4 stuck"));
+        assert_eq!(app.session.loading(), Some("4 stuck"));
         gate.open();
         settle(&mut app);
         assert_playing!(app, ENDS_TWICE);
-        assert_eq!(app.sequencer.info().subsong, 2);
+        assert_eq!(app.session.info().subsong, 2);
     }
 
     #[test]
@@ -839,16 +683,16 @@ mod tests {
         gate.open();
         settle(&mut app);
         assert_playing!(app, ENDS);
-        assert!(app.sequencer.paused());
+        assert!(app.session.is_paused());
         // But choosing a tune is asking for music.
         press(&mut app, &[KeyCode::Enter]);
-        assert!(!app.sequencer.paused());
+        assert!(!app.session.is_paused());
     }
 
     fn add_to_playlist(app: &mut App, names: &[&str]) {
         for name in names {
             let source = format!("Shelf://{name}");
-            app.sequencer.add(&source, None);
+            app.session.add(&source, None);
         }
     }
 
@@ -867,7 +711,7 @@ mod tests {
                 assert!(matches!(&app.popup, Popup::Search(query) if query == "x"));
                 press_at_once(&mut app, &[KeyCode::Esc]);
                 app.update();
-                assert!(app.has_error() && app.sequencer.paused());
+                assert!(app.has_error() && app.session.is_paused());
             }
         )*};
     }
@@ -879,7 +723,7 @@ mod tests {
 
     /// Ends the current tune, and gives the next one time to start.
     fn play_on(app: &mut App) {
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         settle(app);
     }
 
@@ -894,7 +738,7 @@ mod tests {
                 press(&mut app, &$keys);
                 play_on(&mut app);
                 let next = format!("Shelf://{}", $next);
-                assert_eq!(app.sequencer.source(), Some(&*next));
+                assert_eq!(app.session.source(), Some(&*next));
             }
         )*};
     }
@@ -923,7 +767,7 @@ mod tests {
         for _ in 0..3 {
             play_on(&mut app);
         }
-        assert_eq!(app.sequencer.source(), Some("Shelf://one/0 a"));
+        assert_eq!(app.session.source(), Some("Shelf://one/0 a"));
     }
 
     // "0 b" plays. Removing any entry, that one too, keeps the order of the rest.
@@ -937,13 +781,13 @@ mod tests {
                 press(&mut app, &[KeyCode::Tab, KeyCode::Down, KeyCode::Enter, KeyCode::Up]);
                 press(&mut app, &[KeyCode::Down; $removed]);
                 press(&mut app, &[KeyCode::Backspace]);
-                let entries = &app.sequencer.playlist().entries;
+                let entries = &app.session.playlist().entries;
                 let left: Vec<_> = entries.iter().map(|entry| &entry.source[8..]).collect();
                 assert_eq!(left, $left);
                 assert_eq!(app.playlist_row, $cursor);
                 play_on(&mut app);
                 let next = format!("Shelf://{}", $next);
-                assert_eq!(app.sequencer.source(), Some(&*next));
+                assert_eq!(app.session.source(), Some(&*next));
             }
         )*};
     }
@@ -963,9 +807,9 @@ mod tests {
             &mut app,
             &[KeyCode::Tab, KeyCode::Enter, KeyCode::Backspace],
         );
-        assert!(app.sequencer.playlist().is_empty());
+        assert!(app.session.playlist().is_empty());
         play_on(&mut app);
-        assert_eq!(app.browser.loading(), None);
+        assert_eq!(app.session.loading(), None);
     }
 
     // The user gave it up, so its turn is over too.
@@ -978,7 +822,7 @@ mod tests {
         press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter, KeyCode::Esc]);
         play_on(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 c"));
+        assert_eq!(app.session.source(), Some("Shelf://0 c"));
     }
 
     #[test]
@@ -987,14 +831,14 @@ mod tests {
         let mut app = app_behind(&gate, &["0 a", "0 stuck", "0 c", "0 d"]);
         add_to_playlist(&mut app, &["0 a", "0 stuck", "0 c", "0 d"]);
         press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         app.update();
         press_at_once(&mut app, &[KeyCode::Down]);
         gate.open();
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 stuck"));
+        assert_eq!(app.session.source(), Some("Shelf://0 stuck"));
         play_on(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 c"));
+        assert_eq!(app.session.source(), Some("Shelf://0 c"));
     }
 
     // Invariant: after a cancel, the queue goes on as before.
@@ -1007,7 +851,7 @@ mod tests {
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Down]);
         press_at_once(&mut app, &[KeyCode::Enter, KeyCode::Esc]);
         play_on(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 b"));
+        assert_eq!(app.session.source(), Some("Shelf://0 b"));
     }
 
     #[test]
@@ -1017,7 +861,7 @@ mod tests {
         for focus in [BrowserFocus::Collections, BrowserFocus::Playlist] {
             app.browser_focus = focus;
             let row = |app: &App| match focus {
-                BrowserFocus::Collections => app.browser.view().selected.unwrap(),
+                BrowserFocus::Collections => app.session.view().selected.unwrap(),
                 BrowserFocus::Playlist => app.playlist_row,
             };
             press(&mut app, &[KeyCode::Enter]);
@@ -1026,7 +870,7 @@ mod tests {
             press(&mut app, &[KeyCode::Down, KeyCode::Down]);
             play_on(&mut app);
             assert_eq!(row(&app), 3);
-            assert_eq!(app.sequencer.source(), Some("Shelf://0 c"));
+            assert_eq!(app.session.source(), Some("Shelf://0 c"));
         }
     }
 
@@ -1040,9 +884,9 @@ mod tests {
         );
         dismiss_error(&mut app);
         press(&mut app, &[KeyCode::Up, KeyCode::Up]);
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 b"));
+        assert_eq!(app.session.source(), Some("Shelf://0 b"));
     }
 
     #[test]
@@ -1050,10 +894,10 @@ mod tests {
         let mut app = app_behind(&Gate::default(), &["0 a"]);
         add_to_playlist(&mut app, &["0 a", "broken"]);
         press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         settle(&mut app);
         dismiss_error(&mut app);
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         settle(&mut app);
         assert!(!app.has_error());
     }
@@ -1070,7 +914,7 @@ mod tests {
         gate.open();
         settle(&mut app);
         dismiss_error(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 z"));
+        assert_eq!(app.session.source(), Some("Shelf://0 z"));
     }
 
     #[test]
@@ -1084,8 +928,8 @@ mod tests {
         press_at_once(&mut app, &[KeyCode::Esc]);
         gate.open();
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://4 stuck"));
-        assert!(!app.sequencer.paused());
+        assert_eq!(app.session.source(), Some("Shelf://4 stuck"));
+        assert!(!app.session.is_paused());
     }
 
     #[test]
@@ -1101,8 +945,8 @@ mod tests {
         press_at_once(&mut app, &keys);
         gate.open();
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 stuck"));
-        assert!(!app.sequencer.paused());
+        assert_eq!(app.session.source(), Some("Shelf://0 stuck"));
+        assert!(!app.session.is_paused());
     }
 
     // Invariant: after a cancel, the music goes on as before.
@@ -1113,9 +957,9 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["0 a", "0 stuck"]);
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
-        app.sequencer.skip_ahead(PLAYED);
+        app.session.skip_ahead(PLAYED);
         press_at_once(&mut app, &[KeyCode::Esc]);
-        assert!(app.sequencer.elapsed() >= PLAYED);
+        assert!(app.session.elapsed() >= PLAYED);
     }
 
     // The error is about a folder, but the user should have time to read it.
@@ -1127,14 +971,14 @@ mod tests {
         assert!(app.has_error());
         play_buffer(&app);
         update_for_long(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://1 a"));
-        assert_eq!(app.browser.loading(), None);
+        assert_eq!(app.session.source(), Some("Shelf://1 a"));
+        assert_eq!(app.session.loading(), None);
     }
 
     #[test]
     fn failed_refresh_is_reported() {
         let shelves = vec![Shelf::with_index("broken", &["0 a"])];
-        let mut app = App::new(config(Playlist::default(), Browser::new(shelves)));
+        let mut app = App::new(config(Playlist::default(), shelves));
         press_at_once(&mut app, &[KeyCode::Char('r')]);
         update_until(&mut app, App::has_error);
         assert!(matches!(&app.popup, Popup::Error(why) if why == "Refresh failed: broken"));
@@ -1153,15 +997,15 @@ mod tests {
         press_at_once(&mut app, &keys);
         gate.open();
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 stuck"));
-        assert!(!app.sequencer.paused());
+        assert_eq!(app.session.source(), Some("Shelf://0 stuck"));
+        assert!(!app.session.is_paused());
     }
 
     #[test]
     fn looking_around_does_not_change_where_a_tune_is_from() {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["1 a", "folder/0 b"]);
-        app.sequencer.add("Shelf://2 stuck broken", None);
+        app.session.add("Shelf://2 stuck broken", None);
         press_at_once(&mut app, &[KeyCode::Tab, KeyCode::Enter, KeyCode::Tab]);
         press_at_once(&mut app, &[KeyCode::Up, KeyCode::Enter]);
         play_buffer(&app);
@@ -1169,7 +1013,7 @@ mod tests {
         settle(&mut app);
         dismiss_error(&mut app);
         // It was the last entry, so nothing follows.
-        assert_eq!(app.sequencer.source(), Some("Shelf://1 a"));
+        assert_eq!(app.session.source(), Some("Shelf://1 a"));
     }
 
     // The failed tune was not from the playlist, which is at its end.
@@ -1177,7 +1021,7 @@ mod tests {
     fn failure_counts_for_the_list_it_came_from() {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["1 a", "2 stuck broken", "2 z"]);
-        app.sequencer.add("Shelf://0 last", None);
+        app.session.add("Shelf://0 last", None);
         play_buffer(&app);
         app.update();
         press_at_once(&mut app, &[KeyCode::Tab]);
@@ -1185,7 +1029,7 @@ mod tests {
         settle(&mut app);
         press_at_once(&mut app, &[KeyCode::Esc, KeyCode::Tab]);
         dismiss_pause(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://2 z"));
+        assert_eq!(app.session.source(), Some("Shelf://2 z"));
     }
 
     // Invariant: what arrives never takes the place of an open popup.
@@ -1211,11 +1055,11 @@ mod tests {
         app.update();
         press_at_once(&mut app, &[KeyCode::Esc]);
         // Not even once the time is up.
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         gate.open();
         update_for_long(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://1 a"));
-        assert_eq!(app.browser.loading(), None);
+        assert_eq!(app.session.source(), Some("Shelf://1 a"));
+        assert_eq!(app.session.loading(), None);
     }
 
     // Such as a tune without an end, stopped by the clock.
@@ -1224,13 +1068,13 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["0 a", "0 stuck"]);
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
-        app.sequencer.skip_ahead(Shelf::LENGTH);
+        app.session.skip_ahead(Shelf::LENGTH);
         app.update();
         press_at_once(&mut app, &[KeyCode::Esc]);
         app.update();
-        assert_eq!(app.browser.loading(), None);
-        assert_eq!(app.sequencer.source(), Some("Shelf://0 a"));
-        assert!(app.sequencer.elapsed() < Shelf::LENGTH);
+        assert_eq!(app.session.loading(), None);
+        assert_eq!(app.session.source(), Some("Shelf://0 a"));
+        assert!(app.session.elapsed() < Shelf::LENGTH);
     }
 
     #[test]
@@ -1240,14 +1084,14 @@ mod tests {
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
         play_buffer(&app);
         update_for_long(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://1 a"));
+        assert_eq!(app.session.source(), Some("Shelf://1 a"));
         gate.open();
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://2 stuck"));
+        assert_eq!(app.session.source(), Some("Shelf://2 stuck"));
     }
 
     fn choose(app: &mut App, label: &str) {
-        let rows = app.browser.view().rows;
+        let rows = app.session.view().rows;
         let wanted = rows.iter().position(|(row, _)| row == label).unwrap();
         press(app, &vec![KeyCode::Down; wanted]);
         press(app, &[KeyCode::Enter]);
@@ -1258,8 +1102,8 @@ mod tests {
         let mut app = app_browsing(&["broken/0"]);
         press(&mut app, &[KeyCode::Enter]);
         assert!(matches!(&app.popup, Popup::Error(why) if why.contains("broken")));
-        assert!(!app.sequencer.paused());
-        assert_eq!(app.browser.view().title, "Shelf");
+        assert!(!app.session.is_paused());
+        assert_eq!(app.session.view().title, "Shelf");
     }
 
     fn search(app: &mut App, query: &str) {
@@ -1275,7 +1119,7 @@ mod tests {
         let mut app = app_browsing(&["0 x", "1 qr", "1 qs"]);
         // Typed letters must not act as shortcuts, such as quitting.
         search(&mut app, "qq");
-        assert_eq!(app.browser.view().title, "Search: qq (0 found)");
+        assert_eq!(app.session.view().title, "Search: qq (0 found)");
         press(
             &mut app,
             &[KeyCode::Char('/'), KeyCode::Char('q'), KeyCode::Char('x')],
@@ -1284,25 +1128,25 @@ mod tests {
             &mut app,
             &[KeyCode::Backspace, KeyCode::Enter, KeyCode::Enter],
         );
-        assert_eq!(app.browser.view().title, "Search: q (2 found)");
+        assert_eq!(app.session.view().title, "Search: q (2 found)");
         play_buffer(&app);
         settle(&mut app);
-        assert_eq!(app.sequencer.source(), Some("Shelf://1 qs"));
+        assert_eq!(app.session.source(), Some("Shelf://1 qs"));
         press(&mut app, &[KeyCode::Esc]);
-        assert_eq!(app.browser.view().title, "Shelf");
+        assert_eq!(app.session.view().title, "Shelf");
     }
 
     #[test]
     fn abandoned_or_empty_search_changes_nothing() {
         let mut app = app_browsing(&["0 x"]);
         search(&mut app, "");
-        assert_eq!(app.browser.view().title, "Shelf");
+        assert_eq!(app.session.view().title, "Shelf");
         press(
             &mut app,
             &[KeyCode::Char('/'), KeyCode::Char('x'), KeyCode::Esc],
         );
         assert!(matches!(app.popup, Popup::None));
-        assert_eq!(app.browser.view().title, "Shelf");
+        assert_eq!(app.session.view().title, "Shelf");
     }
 
     #[test]
@@ -1314,7 +1158,7 @@ mod tests {
         );
         search(&mut app, "0");
         assert!(matches!(app.popup, Popup::Error(_)));
-        assert!(!app.sequencer.paused());
+        assert!(!app.session.is_paused());
     }
 
     #[test]

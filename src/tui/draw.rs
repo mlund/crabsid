@@ -58,7 +58,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
-    let entries = &app.sequencer.playlist().entries;
+    let entries = &app.session.playlist().entries;
     let items = entries.iter().map(|entry| {
         let mut name = entry.display_name.clone();
         if let Some(sub) = entry.subsong {
@@ -76,13 +76,14 @@ fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
 
 fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
     let scheme = app.scheme();
-    let view = app.browser.view();
+    let view = app.session.view();
+    let title = app.browser_title(&view);
     let items = view.rows.into_iter().map(|(label, kind)| match kind {
         Kind::Folder => ListItem::new(format!("{label}/")).style(scheme.accent),
         Kind::Tune => ListItem::new(label).style(scheme.text_primary),
     });
     let panel = ListPanel {
-        title: &view.title,
+        title: &title,
         selected: view.selected,
         is_focused: app.browser_focus == BrowserFocus::Collections,
     };
@@ -153,15 +154,15 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
 
 fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
     let scheme = app.scheme();
-    let tune = app.sequencer.info();
+    let tune = app.session.info();
     let label = Style::default().fg(scheme.text_secondary);
 
-    let remaining = app.time_left();
+    let remaining = app.session.time_left();
     let mins = remaining.as_secs() / 60;
     let secs = remaining.as_secs() % 60;
     let time_str = format!(" [{mins}:{secs:02}]");
 
-    let status = if app.sequencer.paused() {
+    let status = if app.session.is_paused() {
         Span::styled("  [PAUSED]", Style::default().fg(scheme.title).bold())
     } else {
         Span::styled(
@@ -484,7 +485,7 @@ fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
     let dim = Style::default().fg(scheme.text_secondary);
     let sep = Style::default().fg(scheme.border_dim);
 
-    if let Some(name) = app.browser.loading() {
+    if let Some(name) = app.session.loading() {
         let spans = vec![
             Span::styled(" Esc", key),
             Span::styled(" Cancel ", dim),

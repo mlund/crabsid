@@ -1,0 +1,600 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Mikael Lund
+
+//! A player without a face: everything but keys, colours and drawing.
+//!
+//! The sequencer says what to load, the browser loads it, and problems hold the
+//! music until they are read. The order in which these must talk is kept here,
+//! so that no frontend can get it wrong.
+
+use crate::browser::{Browser, News, View};
+use crate::collection::{self, Collection, Kind, LocalFiles};
+use crate::engine::{EngineError, Frame, Module, TuneInfo, Voices};
+use crate::platform;
+use crate::player::Player;
+use crate::playlist::{Playlist, PlaylistEntry};
+use crate::sequencer::{self, Choice, Cue, Sequencer, Step, Trouble};
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use std::{fmt, io};
+
+/// How long a tune plays if nobody knows its length.
+const DEFAULT_LENGTH: Duration = Duration::from_secs(180);
+
+/// How soon to look again for something that loads.
+const WHILE_LOADING: Duration = Duration::from_millis(50);
+
+/// How soon to look again while a tune plays, as it may end or break down at any
+/// time.
+const WHILE_PLAYING: Duration = Duration::from_millis(200);
+
+/// Where the program keeps its files, below the user's folders.
+const FOLDER: &str = "crabsid";
+
+/// What to play, and with what.
+pub struct Settings {
+    /// Preferences for each kind of computer.
+    pub platforms: platform::Options,
+    /// Of the audio output, which the caller provides.
+    pub sample_rate: u32,
+    /// Loaded if it exists, and otherwise made up.
+    pub playlist: PathBuf,
+    /// Added to the playlist.
+    pub files: Vec<PathBuf>,
+    /// For tunes whose length is not known.
+    pub default_length: Duration,
+    /// Where to keep downloads, if anywhere.
+    pub caches: Option<PathBuf>,
+    /// The folder to browse for the user's own files, if any.
+    pub home: Option<PathBuf>,
+}
+
+impl Settings {
+    /// The user's own playlist, home and cache.
+    pub fn new(platforms: platform::Options, sample_rate: u32) -> Self {
+        let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
+        Self {
+            platforms,
+            sample_rate,
+            playlist: config.join(FOLDER).join("playlist.m3u"),
+            files: vec![],
+            default_length: DEFAULT_LENGTH,
+            caches: dirs::cache_dir().map(|caches| caches.join(FOLDER)),
+            home: dirs::home_dir(),
+        }
+    }
+}
+
+/// What plays first. A `song` asked for must exist, while one saved in the
+/// playlist is only a hint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// The playlist, without waiting for it. Entries that do not play are told
+    /// as notices, and passed.
+    Playlist {
+        /// Instead of the subsong saved with the first entry.
+        song: Option<u16>,
+    },
+    /// The first of the files, or else of the playlist, before [`Session::open`]
+    /// returns. The playlist goes on from there.
+    First {
+        /// Instead of the subsong saved with it.
+        song: Option<u16>,
+    },
+    /// As [`First`](Self::First), but nothing follows by itself, not even the
+    /// next subsong or once the time is up. No index is loaded.
+    Only {
+        /// Instead of the subsong saved with it.
+        song: Option<u16>,
+    },
+}
+
+/// Why a session cannot begin.
+#[derive(Debug)]
+pub enum OpenError {
+    /// The playlist cannot be read.
+    Playlist(io::Error),
+    /// The first tune cannot be loaded.
+    Load(io::Error),
+    /// The first tune cannot be played.
+    Tune(EngineError),
+}
+
+impl fmt::Display for OpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Playlist(why) => write!(f, "cannot read the playlist: {why}"),
+            Self::Load(why) => write!(f, "cannot load the tune: {why}"),
+            Self::Tune(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl std::error::Error for OpenError {}
+
+/// What came of an [`update`](Session::update).
+pub struct Update {
+    /// For meters and scopes.
+    pub voices: Voices,
+    /// The playlist entry that the music moves on to by itself, for a cursor to
+    /// follow.
+    pub next_entry: Option<usize>,
+    /// When to update again, at the latest. Without it, nothing will happen until
+    /// the next command.
+    pub again_in: Option<Duration>,
+}
+
+/// Something the user has to be told.
+struct Notice {
+    message: String,
+    /// Whether the music waits until it is read.
+    pauses: bool,
+}
+
+/// Browses, and plays a playlist or a folder to its end.
+///
+/// # Updating
+///
+/// Nothing happens between calls to [`update`](Self::update): tunes end and
+/// downloads arrive there. Call it after every command, and again when it says.
+/// A late call delays the music, but never changes what plays. That goes for a
+/// frontend that cannot be seen, too; one that stops while hidden can keep the
+/// session on another thread.
+///
+/// How often to draw is another matter. Meters want more frames than updates.
+///
+/// # Notices
+///
+/// Problems wait in line until [`take_notice`](Self::take_notice). Until the last
+/// one is taken and [dismissed](Self::dismiss_notice), no other tune starts by
+/// itself, so that the user can tell what a message is about.
+pub struct Session {
+    sequencer: Sequencer,
+    browser: Browser,
+    playlist_path: PathBuf,
+    is_modified: bool,
+    /// Whether one tune follows another.
+    plays_on: bool,
+    /// What the user has yet to be told.
+    notices: VecDeque<Notice>,
+    /// Whether the user is reading one.
+    is_reading: bool,
+}
+
+/// What a session is made of.
+struct Parts {
+    player: Player,
+    collections: Vec<Box<dyn Collection>>,
+    playlist: Playlist,
+    default_length: Duration,
+    start: sequencer::Start,
+    plays_on: bool,
+}
+
+impl Session {
+    /// Loads the playlist and starts the music.
+    ///
+    /// May wait for a download, unless it starts with [`Start::Playlist`].
+    ///
+    /// # Errors
+    /// The playlist cannot be read, or a tune that has to play does not.
+    pub fn open(settings: Settings, start: Start) -> Result<Self, OpenError> {
+        let kit = settings.platforms.install(settings.caches.as_deref());
+        let playlist = Playlist::load_or_create(&settings.playlist, &kit.starter_tunes);
+        let mut playlist = playlist.map_err(OpenError::Playlist)?;
+        let mut is_modified = false;
+        for file in &settings.files {
+            is_modified |= playlist.add(&source_of(file), None);
+        }
+
+        let formats = Arc::new(kit.formats);
+        let mut collections = kit.collections;
+        if let Some(home) = settings.home {
+            collections.push(Box::new(LocalFiles::new(home, Arc::clone(&formats))));
+        }
+        let rate = settings.sample_rate;
+        let mut player = Player::new(Box::new(move |module, subsong| {
+            formats.open(module, subsong, rate)
+        }));
+        let first = match start {
+            Start::Playlist { song } => sequencer::Start::Playlist(song),
+            Start::First { song } | Start::Only { song } => {
+                start_first(&mut player, &settings.files, song, &playlist, &collections)?
+                    .map_or(sequencer::Start::Idle, sequencer::Start::Playing)
+            }
+        };
+        let mut session = Self::assemble(Parts {
+            player,
+            collections,
+            playlist,
+            default_length: settings.default_length,
+            start: first,
+            plays_on: !matches!(start, Start::Only { .. }),
+        });
+        session.playlist_path = settings.playlist;
+        session.is_modified = is_modified;
+        Ok(session)
+    }
+
+    fn assemble(parts: Parts) -> Self {
+        let mut browser = Browser::new(parts.collections);
+        if parts.plays_on {
+            browser.prepare(false);
+        }
+        Self {
+            sequencer: Sequencer::new(
+                parts.player,
+                parts.playlist,
+                parts.default_length,
+                parts.start,
+            ),
+            browser,
+            playlist_path: PathBuf::new(),
+            is_modified: false,
+            plays_on: parts.plays_on,
+            notices: VecDeque::new(),
+            is_reading: false,
+        }
+    }
+
+    /// The callback for the audio output. It fills a buffer of any size, at the
+    /// sample rate in the [`Settings`], with whatever plays; silence if nothing
+    /// does. Meant for one output at a time.
+    pub fn audio_source(&self) -> impl FnMut(&mut [Frame]) + Send + 'static {
+        self.sequencer.audio_source()
+    }
+
+    /// Acts on whatever has happened. Never waits for a download, though a tune
+    /// that has arrived may take a moment to start.
+    pub fn update(&mut self) -> Update {
+        let (voices, crash) = self.sequencer.poll();
+        if let Some(why) = crash {
+            self.report(format!("Playback error: {why}"), true);
+        }
+        self.receive_news();
+        let next_entry = self.advance();
+        Update {
+            voices,
+            next_entry,
+            again_in: self.again_in(),
+        }
+    }
+
+    /// Takes in what has arrived. While the user reads, the music stays as it is.
+    fn receive_news(&mut self) {
+        while !self.is_reading
+            && let Some(news) = self.browser.poll()
+        {
+            self.receive(news);
+        }
+    }
+
+    fn receive(&mut self, news: News) {
+        match news {
+            News::Tune(tune) => match self.sequencer.arrived(tune) {
+                Ok(()) => {}
+                Err(Trouble::Skipped(why)) => self.report(format!("Skipped: {why}"), true),
+                Err(Trouble::NotLoaded(why)) => {
+                    self.report(format!("Could not open: {why}"), false);
+                }
+            },
+            News::Problem(why) => self.report(why, false),
+        }
+    }
+
+    /// Moves on if it is time to, and tells which entry's turn it is.
+    fn advance(&mut self) -> Option<usize> {
+        if self.is_reading || !self.notices.is_empty() {
+            return None;
+        }
+        if !self.plays_on {
+            self.sequencer.stop_at_end();
+            return None;
+        }
+        match self.sequencer.advance(self.known_length()) {
+            Ok(step) => self.take(step?),
+            Err(why) => {
+                self.report_init_error(&why);
+                None
+            }
+        }
+    }
+
+    /// Loads what comes next.
+    fn take(&mut self, step: Step) -> Option<usize> {
+        let entry = match step.cue {
+            Cue::Entry(entry) => Some(entry),
+            Cue::After(from) => {
+                self.browser.follow(&from, &step.track);
+                None
+            }
+        };
+        self.browser.fetch(step.track);
+        entry
+    }
+
+    fn again_in(&self) -> Option<Duration> {
+        // Nothing arrives or moves on while the user reads, but the tune may still
+        // break down.
+        if !self.is_reading {
+            if self.browser.is_busy() {
+                return Some(WHILE_LOADING);
+            }
+            if self.plays_on && self.notices.is_empty() && self.sequencer.is_timed() {
+                return Some(self.time_left().min(WHILE_PLAYING));
+            }
+        }
+        self.sequencer.is_eventful().then_some(WHILE_PLAYING)
+    }
+
+    fn report(&mut self, message: String, pauses: bool) {
+        self.notices.push_back(Notice { message, pauses });
+    }
+
+    fn report_init_error(&mut self, why: &EngineError) {
+        self.report(format!("Init error: {why}"), true);
+    }
+
+    /// The next problem to show, if there is one. The music pauses if it is about
+    /// that, until the user [resumes](Self::toggle_pause) it or picks a tune.
+    pub fn take_notice(&mut self) -> Option<String> {
+        let notice = self.notices.pop_front()?;
+        self.is_reading = true;
+        if notice.pauses {
+            self.sequencer.pause();
+        }
+        Some(notice.message)
+    }
+
+    /// The user has read the notice.
+    pub const fn dismiss_notice(&mut self) {
+        self.is_reading = false;
+    }
+
+    /// What plays one after another, unless a folder does.
+    pub const fn playlist(&self) -> &Playlist {
+        self.sequencer.playlist()
+    }
+
+    /// The playlist entry whose turn came last, if the playlist is what plays and
+    /// still has it.
+    pub const fn queue_row(&self) -> Option<usize> {
+        self.sequencer.queue_row()
+    }
+
+    /// Replaces the playlist, and drops any unsaved changes. The current tune
+    /// plays on, and the new list follows from its start. A tune chosen from a
+    /// folder that is still on its way plays first, and its folder goes on. If the
+    /// music is over, it stays so.
+    ///
+    /// # Errors
+    /// It cannot be read; the old one stays.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for other frontends"))]
+    pub fn open_playlist(&mut self, path: &Path) -> io::Result<()> {
+        let playlist = Playlist::load(path)?;
+        if self.sequencer.replace_playlist(playlist) {
+            self.browser.forget_tune();
+        }
+        self.playlist_path = path.to_path_buf();
+        self.is_modified = false;
+        Ok(())
+    }
+
+    /// Writes the playlist to where it came from.
+    ///
+    /// # Errors
+    /// It cannot be written, and still counts as modified.
+    pub fn save_playlist(&mut self) -> io::Result<()> {
+        self.playlist().save(&self.playlist_path)?;
+        self.is_modified = false;
+        Ok(())
+    }
+
+    /// Whether the playlist has unsaved changes.
+    pub const fn is_modified(&self) -> bool {
+        self.is_modified
+    }
+
+    /// Plays a playlist entry, and the ones after it.
+    pub fn play_entry(&mut self, row: usize) {
+        self.choose(Choice::Entry(row));
+    }
+
+    fn choose(&mut self, choice: Choice) {
+        if let Some(track) = self.sequencer.choose(choice) {
+            self.browser.fetch(track);
+        }
+    }
+
+    /// Removes a playlist entry, if it is there. The others keep their order.
+    pub fn remove_entry(&mut self, row: usize) {
+        self.is_modified |= self.sequencer.remove(row);
+    }
+
+    /// Adds a file or URL to the end of the playlist. Says whether it is new.
+    /// Relative paths start from the working directory.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for other frontends"))]
+    pub fn add(&mut self, source: &str, song: Option<u16>) -> bool {
+        // In a saved playlist they would start from its folder.
+        let source = if collection::is_url(source) {
+            source.to_string()
+        } else {
+            source_of(Path::new(source))
+        };
+        let is_new = self.sequencer.add(&source, song);
+        self.is_modified |= is_new;
+        is_new
+    }
+
+    /// Adds the current subsong to the playlist. Says whether it is new.
+    pub fn add_current(&mut self) -> bool {
+        let is_new = self.sequencer.add_current();
+        self.is_modified |= is_new;
+        is_new
+    }
+
+    /// The folder or search results to choose from.
+    pub fn view(&self) -> View {
+        self.browser.view()
+    }
+
+    /// Selects a row of the [`view`](Self::view), or its last one if there are
+    /// fewer.
+    pub fn select(&mut self, row: usize) {
+        self.browser.select(row);
+    }
+
+    /// Opens the selected folder, or plays the selected tune and the ones after
+    /// it.
+    pub fn open_selected(&mut self) {
+        if let Some((tracks, current)) = self.browser.enter() {
+            self.choose(Choice::Listing { tracks, current });
+        }
+    }
+
+    /// Leaves the folder or the search results.
+    pub fn go_back(&mut self) {
+        self.browser.up();
+    }
+
+    /// Shows what matches `query`, in the current collection or from the top in
+    /// all of them. What cannot be searched is told as a notice.
+    pub fn search(&mut self, query: &str) {
+        match self.browser.search(query) {
+            Ok(None) => {}
+            Ok(Some(left_out)) => self.report(format!("Not searched: {left_out}"), false),
+            Err(why) => self.report(format!("Search is not available: {why}"), false),
+        }
+    }
+
+    /// Returns to where the search began, if its results are shown.
+    pub fn close_search(&mut self) {
+        self.browser.close_search();
+    }
+
+    /// Renews the collections' indexes, such as titles and song lengths.
+    pub fn refresh(&mut self) {
+        self.browser.prepare(true);
+    }
+
+    /// The name of the folder or tune on its way.
+    pub fn loading(&self) -> Option<&str> {
+        self.browser.loading()
+    }
+
+    /// Gives up what is [`loading`](Self::loading). Says whether anything was.
+    pub fn cancel(&mut self) -> bool {
+        let given_up = self.browser.cancel();
+        if given_up == Some(Kind::Tune) {
+            self.sequencer.cancel(self.known_length());
+        }
+        given_up.is_some()
+    }
+
+    /// Pauses or resumes the music.
+    pub fn toggle_pause(&mut self) {
+        self.sequencer.toggle_pause();
+    }
+
+    /// Whether the music is paused.
+    pub const fn is_paused(&self) -> bool {
+        self.sequencer.paused()
+    }
+
+    /// Whether the music is over, nothing is on its way, and nothing follows until
+    /// the user asks.
+    pub fn is_finished(&self) -> bool {
+        self.sequencer.is_finished()
+    }
+
+    /// Restarts at a subsong; does nothing if the tune has no such subsong.
+    pub fn play_song(&mut self, song: u16) {
+        if let Err(why) = self.sequencer.goto_song(song) {
+            self.report_init_error(&why);
+        }
+    }
+
+    /// Steps the emulated hardware to its next variant, if there are any.
+    pub fn cycle_hardware(&mut self) {
+        self.sequencer.cycle_hardware();
+    }
+
+    /// The current tune; blank before the first.
+    pub const fn info(&self) -> &TuneInfo {
+        self.sequencer.info()
+    }
+
+    /// The file or URL of the current tune.
+    #[cfg_attr(not(test), expect(dead_code, reason = "for other frontends"))]
+    pub fn source(&self) -> Option<&str> {
+        self.sequencer.source()
+    }
+
+    /// How long the current subsong has played, without pauses.
+    pub fn elapsed(&self) -> Duration {
+        self.sequencer.elapsed()
+    }
+
+    /// How long the current subsong has left, whenever its length gets known.
+    pub fn time_left(&self) -> Duration {
+        self.length().saturating_sub(self.elapsed())
+    }
+
+    /// How long the current subsong lasts, or may play if nobody knows.
+    pub fn length(&self) -> Duration {
+        self.sequencer.length(self.known_length())
+    }
+
+    fn known_length(&self) -> Option<Duration> {
+        self.browser.song_length(self.info())
+    }
+
+    /// As if the current subsong had played for longer.
+    #[cfg(test)]
+    pub fn skip_ahead(&mut self, by: Duration) {
+        self.sequencer.skip_ahead(by);
+    }
+}
+
+/// What a playlist calls `file`, wherever the program is started.
+fn source_of(file: &Path) -> String {
+    let absolute = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    absolute.to_string_lossy().into_owned()
+}
+
+/// Which entry of the playlist is just `file`.
+fn row_of(file: &Path, playlist: &Playlist) -> Option<usize> {
+    let source = source_of(file);
+    let is_file = |entry: &PlaylistEntry| entry.source == source && entry.subsong.is_none();
+    playlist.entries.iter().position(is_file)
+}
+
+/// Starts the first of `files`, or else of the playlist, and tells which entry
+/// that is. With neither, the player stays idle so that the user can pick a tune.
+fn start_first(
+    player: &mut Player,
+    files: &[PathBuf],
+    song: Option<u16>,
+    playlist: &Playlist,
+    collections: &[Box<dyn Collection>],
+) -> Result<Option<usize>, OpenError> {
+    let (module, saved, row) = if let Some(file) = files.first() {
+        (Module::read(file), None, row_of(file, playlist))
+    } else if let Some(entry) = playlist.entries.first() {
+        let module = collection::fetch(collections, &entry.source);
+        (module, entry.subsong, Some(0))
+    } else {
+        return Ok(None);
+    };
+    let module = module.map_err(OpenError::Load)?;
+    let started = player.play_saved(&module, song, saved);
+    started.map_err(OpenError::Tune)?;
+    Ok(row)
+}
+
+#[cfg(test)]
+pub mod testing;
+#[cfg(test)]
+mod tests;

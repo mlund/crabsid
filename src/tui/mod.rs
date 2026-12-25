@@ -19,24 +19,16 @@ use draw::draw;
 use input::handle_key;
 use ratatui::DefaultTerminal;
 use std::io::{self, stdout};
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use crate::browser::Browser;
-use crate::sequencer::Sequencer;
+use crate::session::Session;
 use crate::task;
 
 const TARGET_FPS: u64 = 30;
 
 /// Configuration for the TUI.
 pub struct TuiConfig {
-    pub sequencer: Sequencer,
-    pub playlist_path: PathBuf,
-    pub focus_collections: bool,
-    /// The playlist entry to select first.
-    pub playlist_row: usize,
-    pub playlist_modified: bool,
-    pub browser: Browser,
+    pub session: Session,
     pub color_scheme: usize,
 }
 
