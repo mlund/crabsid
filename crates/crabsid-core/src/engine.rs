@@ -55,11 +55,15 @@ pub enum Progress {
 /// What a tune says about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuneInfo {
+    /// What it is called.
     pub title: String,
+    /// Who wrote it.
     pub author: String,
+    /// When and by whom it was released, or what else the file says about that.
     pub released: String,
     /// Always within `1..=subsongs`, whatever the format counts from.
     pub subsong: u16,
+    /// How many there are; at least one.
     pub subsongs: u16,
     /// The emulated hardware, as shown to the user; empty if not worth showing.
     pub hardware: String,
@@ -84,7 +88,9 @@ impl Default for TuneInfo {
 /// All voices at one moment.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Voices {
+    /// In the order of the hardware.
     pub voices: Vec<Voice>,
+    /// What their scopes show.
     pub trace: Trace,
 }
 
@@ -201,7 +207,12 @@ pub enum EngineError {
     /// No engine recognises the file.
     UnknownFormat,
     /// The tune has no such subsong.
-    NoSuchSubsong { subsong: u16, subsongs: u16 },
+    NoSuchSubsong {
+        /// The one asked for.
+        subsong: u16,
+        /// How many there are.
+        subsongs: u16,
+    },
     /// The engine gave up, for reasons of its own.
     Failed(Box<dyn Error + Send + Sync>),
 }

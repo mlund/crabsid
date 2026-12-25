@@ -3,8 +3,7 @@
 
 //! Application state and logic.
 
-use crate::browser::View;
-use crate::session::Session;
+use crabsid_core::{Session, View};
 
 use super::TuiConfig;
 use super::theme::{ColorScheme, SCHEMES};
@@ -251,13 +250,11 @@ impl App {
 mod tests {
     use super::super::input::handle_key;
     use super::*;
-    use crate::collection::testing::{Gate, Shelf, wait_until};
-    use crate::collection::{Collection, Kind};
-    use crate::playlist::Playlist;
-    use crate::sequencer::Start;
-    use crate::session::testing::{
-        CRASHES, ENDS, ENDS_TWICE, FALLBACK, STEADY, WILL_NOT_OPEN, session,
+    use crabsid_core::testing::{
+        CRASHES, Collection, ENDS, ENDS_TWICE, FALLBACK, First, Gate, STEADY, Shelf, WILL_NOT_OPEN,
+        session, wait_until,
     };
+    use crabsid_core::{Kind, Playlist};
     use crossterm::event::KeyCode;
     use std::time::Duration;
 
@@ -273,7 +270,7 @@ mod tests {
     /// An app that starts with its playlist.
     fn app_starting(name: &str, kinds: &[u8], subsong: Option<u16>) -> App {
         let playlist = playlist_of(name, kinds);
-        let mut app = App::new(starting(playlist, vec![], Start::Playlist(subsong)));
+        let mut app = App::new(starting(playlist, vec![], First::Playlist(subsong)));
         app.update();
         settle(&mut app);
         app
@@ -292,10 +289,10 @@ mod tests {
     }
 
     fn config(playlist: Playlist, shelves: Vec<Box<dyn Collection>>) -> TuiConfig {
-        starting(playlist, shelves, Start::Idle)
+        starting(playlist, shelves, First::Idle)
     }
 
-    fn starting(playlist: Playlist, shelves: Vec<Box<dyn Collection>>, start: Start) -> TuiConfig {
+    fn starting(playlist: Playlist, shelves: Vec<Box<dyn Collection>>, start: First) -> TuiConfig {
         TuiConfig {
             session: session(playlist, shelves, start),
             color_scheme: 0,
@@ -376,7 +373,7 @@ mod tests {
 
     /// One callback from the sound card.
     fn play_buffer(app: &App) {
-        crate::session::testing::play_buffer(&app.session);
+        crabsid_core::testing::play_buffer(&app.session);
     }
 
     fn dismiss_error(app: &mut App) {
@@ -474,7 +471,7 @@ mod tests {
     fn playlist_goes_on_from_the_file_that_plays() {
         let kinds = [CRASHES, CRASHES, ENDS, STEADY];
         let playlist = playlist_of("file", &kinds);
-        let mut app = App::new(starting(playlist, vec![], Start::Playing(2)));
+        let mut app = App::new(starting(playlist, vec![], First::Playing(2)));
         assert_eq!(app.playlist_row(), Some(2));
         press(&mut app, &[KeyCode::Tab]);
         app.session.skip_ahead(FALLBACK);

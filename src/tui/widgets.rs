@@ -3,7 +3,7 @@
 
 //! Display state structs for VU meters and oscilloscopes.
 
-use crate::engine::{Trace, Voices};
+use crabsid_core::{Trace, Voices};
 use std::time::Instant;
 
 /// Number of samples to display in oscilloscope (downsampled from player buffer)
@@ -139,7 +139,7 @@ impl VoiceScopes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::Voice;
+    use crabsid_core::Voice;
 
     /// Updates needed for the persistence blend to settle.
     const SETTLE: usize = 100;

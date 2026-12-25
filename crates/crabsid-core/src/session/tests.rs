@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-use super::testing::{BREAKS_OFF, FALLBACK, STEADY, play_buffer, session, session_of};
+use super::testing::{BREAKS_OFF, ENDS, FALLBACK, STEADY, only, play_buffer, session};
 use super::*;
 use crate::collection::testing::{Gate, Shelf, TempFolder, wait_until};
 use crate::engine::Progress;
-use crate::engine::testing::{FakeEngine, SAMPLE_RATE, module};
+use crate::engine::testing::{FakeEngine, SAMPLE_RATE};
 use std::sync::Mutex;
 
 /// A playlist of tunes on a [`shelf`].
@@ -145,14 +145,10 @@ fn queue_ends_until_the_user_asks() {
 
 /// Whether a tune ends the session, once its time is up, too.
 macro_rules! only_tune_tests {
-    ($($name:ident: $progress:expr => $finished:expr;)*) => {$(
+    ($($name:ident: $kind:expr => $finished:expr;)*) => {$(
         #[test]
         fn $name() {
-            let mut player = Player::new(Box::new(|_, _| {
-                Ok(Box::new(FakeEngine("tune", || Ok($progress))))
-            }));
-            player.play(&module(b""), None).unwrap();
-            let mut session = session_of(player);
+            let mut session = only($kind);
             session.skip_ahead(FALLBACK);
             play_buffer(&session);
             session.update();
@@ -162,8 +158,8 @@ macro_rules! only_tune_tests {
 }
 
 only_tune_tests! {
-    only_tune_ends_the_session: Progress::Ended => true;
-    only_tune_plays_for_as_long_as_it_likes: Progress::Playing => false;
+    only_tune_ends_the_session: ENDS => true;
+    only_tune_plays_for_as_long_as_it_likes: STEADY => false;
 }
 
 /// What a session waits for, and how soon it looks again.

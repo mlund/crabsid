@@ -11,10 +11,14 @@ use crate::playlist::Playlist;
 use crate::sequencer::Start;
 use std::time::Duration;
 
-/// What a tune's first byte makes the fake engine do.
+// What a tune's first byte makes the fake engine do.
+/// Plays on for ever.
 pub const STEADY: u8 = b'0';
+/// Ends with the first buffer.
 pub const ENDS: u8 = b'1';
+/// Breaks down in the first buffer.
 pub const CRASHES: u8 = b'2';
+/// Is refused.
 pub const WILL_NOT_OPEN: u8 = b'3';
 /// Has two subsongs.
 pub const ENDS_TWICE: u8 = b'4';
@@ -88,19 +92,17 @@ pub fn session(playlist: Playlist, collections: Vec<Box<dyn Collection>>, start:
     })
 }
 
-/// A session with nothing but the tune in `player`, if any.
-pub fn session_of(player: Player) -> Session {
-    let start = if player.has_more() {
-        Start::Playing(0)
-    } else {
-        Start::Idle
-    };
+/// A session with a single tune of this `kind`, after which nothing follows.
+pub fn only(kind: u8) -> Session {
+    let mut player = Player::new(Box::new(open));
+    let tune = Module::new("", vec![kind]);
+    player.play(&tune, None).expect("a kind that opens");
     Session::assemble(Parts {
         player,
         collections: vec![],
         playlist: Playlist::default(),
         default_length: FALLBACK,
-        start,
+        start: Start::Playing(0),
         plays_on: false,
     })
 }

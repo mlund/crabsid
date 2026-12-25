@@ -114,7 +114,7 @@ impl From<Sampling> for SamplingMethod {
 }
 
 impl Settings {
-    pub fn install(self, caches: Option<&Path>, kit: &mut Kit) {
+    pub(crate) fn install(self, caches: Option<&Path>, kit: &mut Kit) {
         if let Some(folder) = caches {
             hvsc::remove_outdated_cache(folder);
         }

@@ -73,7 +73,9 @@ pub struct Entry {
 /// What an [`Entry`] is. The order is the one for browsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
+    /// Something to open.
     Folder,
+    /// Something to play.
     Tune,
 }
 
@@ -253,7 +255,7 @@ pub fn level<'a>(folder: &str, paths: impl Iterator<Item = &'a str>, last: Kind)
     sorted(entries.collect())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -277,6 +279,7 @@ pub mod testing {
     pub struct Gate(Arc<(Mutex<bool>, Condvar)>, Arc<AtomicUsize>);
 
     impl Gate {
+        /// Lets everyone through, now and later.
         pub fn open(&self) {
             *self.0.0.lock().unwrap() = true;
             self.0.1.notify_all();
@@ -287,6 +290,7 @@ pub mod testing {
             self.1.load(Ordering::SeqCst)
         }
 
+        /// Waits until that many have come.
         pub fn wait_for_guests(&self, count: usize) {
             wait_until(|| self.guests() >= count);
         }
@@ -312,8 +316,10 @@ pub mod testing {
     }
 
     impl Shelf {
+        /// How long each tune lasts, once there is an index.
         pub const LENGTH: Duration = Duration::from_secs(7);
 
+        /// Without an index, so that it cannot be searched.
         pub fn plain(name: &'static str, paths: &[&'static str]) -> Box<dyn Collection> {
             Self::boxed(name, paths, false, &Gate::default())
         }
@@ -412,7 +418,14 @@ pub mod testing {
     /// A folder of its own for each test, removed afterwards.
     pub struct TempFolder(PathBuf);
 
+    impl Default for TempFolder {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     impl TempFolder {
+        /// An empty one.
         pub fn new() -> Self {
             static COUNT: AtomicUsize = AtomicUsize::new(0);
             let unique = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -426,6 +439,7 @@ pub mod testing {
             Self(path.strip_prefix(r"\\?\").unwrap_or(&path).into())
         }
 
+        /// Where it is.
         pub fn path(&self) -> &Path {
             &self.0
         }
@@ -444,6 +458,7 @@ pub mod testing {
         }
     }
 
+    #[cfg(test)]
     /// A folder for [`collection_contract_tests`], full of copies of `tune`.
     pub fn music(tune: &[u8]) -> TempFolder {
         let folder = TempFolder::new();
@@ -457,6 +472,7 @@ pub mod testing {
 
     /// What every collection must do, whatever is behind it. `$open` makes one
     /// of a folder with copies of `$tune`.
+    #[cfg(test)]
     macro_rules! collection_contract_tests {
         ($($name:ident: $tune:expr, $open:expr,)*) => {
             $(mod $name {
@@ -516,6 +532,7 @@ pub mod testing {
             })*
         };
     }
+    #[cfg(test)]
     pub(crate) use collection_contract_tests;
 }
 

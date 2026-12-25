@@ -36,7 +36,7 @@ pub struct Kit {
 impl Settings {
     /// Sets up every platform. Downloads are kept below `caches`, if given.
     #[allow(unused_variables, reason = "not every platform downloads")]
-    pub fn install(self, caches: Option<&Path>) -> Kit {
+    pub(crate) fn install(self, caches: Option<&Path>) -> Kit {
         let mut kit = Kit::default();
         #[cfg(feature = "c64")]
         self.c64.install(caches, &mut kit);

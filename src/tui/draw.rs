@@ -16,11 +16,10 @@ use ratatui::{
 };
 use std::fmt::Write as _;
 
-use crate::collection::Kind;
+use crabsid_core::{Kind, Trace};
 
 use super::app::{App, BrowserFocus, Popup};
 use super::theme::{ColorScheme, SCHEMES, c64};
-use crate::engine::Trace;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let full_area = frame.area();

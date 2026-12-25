@@ -55,6 +55,7 @@ pub fn extract_filename(path: &str) -> String {
 /// A playlist loaded from an m3u file.
 #[derive(Debug, Clone, Default)]
 pub struct Playlist {
+    /// In the order they play.
     pub entries: Vec<PlaylistEntry>,
 }
 

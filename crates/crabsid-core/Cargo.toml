@@ -1,0 +1,32 @@
+[package]
+name = "crabsid-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Playback, browsing and playlists for CrabSID, without a user interface"
+# Some dependencies are not on crates.io.
+publish = false
+
+[dependencies]
+cpal = { version = "0.17", optional = true }
+delharc = { version = "0.8", default-features = false, features = ["std"], optional = true }
+dirs = "6"
+md-5 = "0.10"
+mos6502 = { version = "0.9", optional = true }
+residfp = { git = "https://github.com/mlund/residfp", features = ["ekv-filter"], optional = true }
+suppaftp = { version = "13.1", default-features = false, optional = true }
+uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", features = ["lha"], optional = true }
+# 3.6 needs a C library for encryption, and CMake to build it.
+ureq = "~3.5"
+
+[features]
+default = ["c64", "amiga"]
+# Platforms; nothing outside src/platform may need one.
+c64 = ["dep:mos6502", "dep:residfp"]
+amiga = ["dep:delharc", "dep:suppaftp", "dep:uade"]
+# Sound through the system's default output, for those without one of their own.
+cpal = ["dep:cpal"]
+# Sessions with fake tunes, for the tests of frontends.
+testing = []

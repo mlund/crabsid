@@ -411,17 +411,25 @@ name = "crabsid"
 version = "0.1.0"
 dependencies = [
  "clap",
- "cpal",
+ "crabsid-core",
  "crossterm",
+ "dirs",
+ "ratatui",
+ "serde",
+ "toml",
+]
+
+[[package]]
+name = "crabsid-core"
+version = "0.1.0"
+dependencies = [
+ "cpal",
  "delharc",
  "dirs",
  "md-5",
  "mos6502",
- "ratatui",
  "residfp",
- "serde",
  "suppaftp",
- "toml",
  "uade",
  "ureq",
 ]

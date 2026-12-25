@@ -5,25 +5,14 @@
 
 #![deny(missing_docs)]
 
-mod audio;
-mod browser;
 mod cli;
-mod collection;
 mod config;
-mod engine;
-mod platform;
-mod player;
-mod playlist;
-mod sequencer;
-mod session;
-mod task;
 mod tui;
 
-use audio::AudioOutput;
 use clap::Parser;
 use cli::Args;
 use config::Config;
-use session::{OpenError, Session};
+use crabsid_core::{AudioOutput, OpenError, Session};
 use std::thread;
 use std::time::Duration;
 
@@ -93,37 +82,29 @@ fn run_simple(session: &mut Session) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine::testing::{FakeEngine, module};
-    use engine::{EngineError, Progress, SILENCE};
-    use player::Player;
-    use session::testing::session_of;
+    use crabsid_core::Playlist;
+    use crabsid_core::testing::{CRASHES, ENDS, First, only, play_buffer, session};
 
-    /// Plays one buffer of a tune for which the engine gives `outcome`.
-    fn play_out(outcome: fn() -> Result<Progress, EngineError>) -> Result<(), String> {
-        let mut player = Player::new(Box::new(move |_, _| {
-            Ok(Box::new(FakeEngine("tune", outcome)))
-        }));
-        player.play(&module(b""), None).unwrap();
-        let mut session = session_of(player);
-        session.audio_source()(&mut [SILENCE]);
+    /// Plays one buffer of a tune.
+    fn play_out(kind: u8) -> Result<(), String> {
+        let mut session = only(kind);
+        play_buffer(&session);
         run_simple(&mut session)
     }
 
     #[test]
     fn says_that_there_is_nothing_to_play() {
-        let player = Player::new(Box::new(|_, _| Err(EngineError::UnknownFormat)));
-        let outcome = run_simple(&mut session_of(player));
-        assert_eq!(outcome, Err("Nothing to play".into()));
+        let mut nothing = session(Playlist::default(), vec![], First::Idle);
+        assert_eq!(run_simple(&mut nothing), Err("Nothing to play".into()));
     }
 
     #[test]
     fn stops_with_the_tune() {
-        assert_eq!(play_out(|| Ok(Progress::Ended)), Ok(()));
+        assert_eq!(play_out(ENDS), Ok(()));
     }
 
     #[test]
     fn says_why_playback_failed() {
-        let outcome = play_out(|| Err(EngineError::Failed("crashed".into())));
-        assert_eq!(outcome, Err("Playback error: crashed".into()));
+        assert_eq!(play_out(CRASHES), Err("Playback error: crashed".into()));
     }
 }

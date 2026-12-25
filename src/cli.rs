@@ -3,11 +3,10 @@
 
 //! The command line, and what it means for a session.
 
-use crate::platform;
-#[cfg(feature = "c64")]
-use crate::platform::{C64Settings, Chip, Sampling};
-use crate::session::{Settings, Start};
 use clap::Parser;
+#[cfg(feature = "c64")]
+use crabsid_core::{C64Settings, Chip, Sampling};
+use crabsid_core::{PlatformSettings, Settings, Start};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -86,7 +85,7 @@ impl Args {
 
     /// The settings, for an audio output with this sample rate.
     pub fn settings(self, sample_rate: u32) -> Settings {
-        let platforms = platform::Settings {
+        let platforms = PlatformSettings {
             #[cfg(feature = "c64")]
             c64: self.c64.settings(),
         };

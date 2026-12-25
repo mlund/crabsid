@@ -592,7 +592,7 @@ impl Sequencer {
         self.pending.is_some()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn skip_ahead(&mut self, by: Duration) {
         self.clock.before += by;
     }

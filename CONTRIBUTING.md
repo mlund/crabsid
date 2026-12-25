@@ -13,6 +13,7 @@ Every change needs human review and approval before merging. AI tools may help w
 
 ## Before opening a pull request
 
-- Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked`.
+- Run `cargo fmt --all --check`, `cargo clippy --locked --workspace --all-targets -- -D warnings`, and `cargo test --locked --workspace`.
+- Put playback, browsing and playlists in `crates/crabsid-core`, and anything about the terminal in `src`.
 - Test new behavior. For a bug fix, add a test that fails before the fix.
 - Follow the existing MIT license header in new Rust source files.
