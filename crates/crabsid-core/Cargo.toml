@@ -20,12 +20,16 @@ suppaftp = { version = "13.1", default-features = false, optional = true }
 uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", features = ["lha"], optional = true }
 # 3.6 needs a C library for encryption, and CMake to build it.
 ureq = "~3.5"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"], optional = true }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [features]
 default = ["c64", "amiga"]
 # Platforms; nothing outside src/platform may need one.
 c64 = ["dep:mos6502", "dep:residfp"]
-amiga = ["dep:delharc", "dep:suppaftp", "dep:uade"]
+amiga = ["dep:delharc", "dep:suppaftp", "dep:uade", "dep:zip"]
 # Sound through the system's default output, for those without one of their own.
 cpal = ["dep:cpal"]
 # Sessions with fake tunes, for the tests of frontends.

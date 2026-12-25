@@ -3,8 +3,11 @@
 
 //! The Commodore Amiga: music in the formats that UADE has players for.
 
+mod address;
 mod companions;
 mod engine;
+mod modland;
+mod namesakes;
 mod resample;
 mod scopes;
 mod subsongs;
@@ -15,18 +18,35 @@ use crate::collection::Cache;
 use crate::engine::{Engine, EngineError, Format, LARGEST_FILE, Module};
 use companions::{Companions, file_name};
 use engine::UadeEngine;
+use modland::Modland;
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use uade::players::Players;
 use uade::{NotDetected, PlayerCatalog};
 use unexotica::Unexotica;
 
+/// Gets a file by its path on the server of an archive.
+type Download = Box<dyn Fn(&str) -> io::Result<Vec<u8>> + Send + Sync>;
+
 /// Sets up the Amiga. Downloads are kept below `caches`, if given.
 pub fn install(caches: Option<&Path>, kit: &mut Kit) {
     let cache = Cache::new(caches.map(|folder| folder.join("unexotica")));
     let archive = Unexotica::new(cache, Box::new(unexotica::from_server));
     kit.collections.push(Box::new(archive));
+    let cache = Cache::new(caches.map(|folder| folder.join("modland")));
+    let archive = Modland::new(cache, Box::new(from_modland));
+    kit.collections.push(Box::new(archive));
     kit.formats.add(Uade::new());
+}
+
+#[cfg(not(test))]
+use modland::from_server as from_modland;
+
+/// Sessions load every index as they start, and no test should need the network.
+#[cfg(test)]
+fn from_modland(_: &str) -> io::Result<Vec<u8>> {
+    Err(io::Error::other("tests are offline"))
 }
 
 /// Enough of a file to tell most formats by.
@@ -96,6 +116,35 @@ fn refusal(why: NotDetected) -> EngineError {
 
 #[cfg(test)]
 mod testing {
+    use super::Download;
+    use crate::collection::testing::TempFolder;
+    use crate::collection::{Collection, fetch};
+    use crate::playlist::Playlist;
+    use std::io;
+
+    pub fn offline() -> Download {
+        Box::new(|_| Err(io::Error::other("offline")))
+    }
+
+    /// Saves the tune at `path` in a playlist, and loads what that names.
+    pub fn survives_a_playlist(
+        collection: impl Collection + 'static,
+        path: &str,
+        subsong: Option<u16>,
+    ) {
+        let tune = collection.fetch(path).unwrap();
+        let folder = TempFolder::new();
+        let file = folder.path().join("list.m3u");
+        let mut playlist = Playlist::default();
+        playlist.add(&tune.source, subsong);
+        playlist.save(&file).unwrap();
+        let saved = Playlist::load(&file).unwrap().entries.remove(0);
+
+        assert_eq!(saved.subsong, subsong);
+        let again = fetch(&[Box::new(collection)], &saved.source).unwrap();
+        assert_eq!((again.source, again.bytes), (tune.source, tune.bytes));
+    }
+
     /// Ends after about 1.4 and 7.8 seconds.
     pub const FAST: u8 = 1;
     pub const NORMAL: u8 = 6;
