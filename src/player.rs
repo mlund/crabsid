@@ -22,7 +22,6 @@ pub enum Event {
 #[derive(Debug, Default)]
 pub struct Snapshot {
     pub voices: Voices,
-    pub paused: bool,
     /// Reported once, then gone.
     pub event: Option<Event>,
 }
@@ -114,14 +113,19 @@ impl Player {
         Ok(())
     }
 
-    /// As [`play`](Self::play), but a subsong the tune lacks is only a hint:
-    /// playlists outlive the files they point to.
-    pub fn play_from_playlist(
+    /// As [`play`](Self::play), at the subsong `asked` for or else the one that
+    /// was `saved`. The latter is only a hint: playlists outlive the files they
+    /// point to.
+    pub fn play_saved(
         &mut self,
         module: &Module,
-        subsong: Option<u16>,
+        asked: Option<u16>,
+        saved: Option<u16>,
     ) -> Result<(), EngineError> {
-        match self.play(module, subsong) {
+        if asked.is_some() {
+            return self.play(module, asked);
+        }
+        match self.play(module, saved) {
             Err(EngineError::NoSuchSubsong { .. }) => self.play(module, None),
             outcome => outcome,
         }
@@ -181,7 +185,6 @@ impl Player {
         let mut deck = self.deck();
         Snapshot {
             voices: deck.voices(),
-            paused: deck.paused,
             event: deck.event.take(),
         }
     }
@@ -369,7 +372,7 @@ mod tests {
     fn paused_player_and_its_meters_are_silent() {
         let mut player = playing(STEADY);
         player.toggle_pause();
-        assert!(player.is_paused() && player.poll().paused);
+        assert!(player.is_paused());
         assert_silent!(player);
         assert_meters!(player, 0.0, 0.0);
         player.toggle_pause();
@@ -421,12 +424,28 @@ mod tests {
         let mut player = playing(STEADY);
         let missing = Some(SUBSONGS + 1);
         assert!(player.play(&module(STEADY), missing).is_err());
-        for (asked, played) in [(missing, 1), (Some(2), 2), (None, 1)] {
-            player.play_from_playlist(&module(STEADY), asked).unwrap();
+        for (saved, played) in [(missing, 1), (Some(2), 2), (None, 1)] {
+            player.play_saved(&module(STEADY), None, saved).unwrap();
             assert_eq!(player.info().subsong, played);
         }
-        let broken = player.play_from_playlist(&module(WILL_NOT_OPEN), None);
+        let broken = player.play_saved(&module(WILL_NOT_OPEN), None, None);
         assert!(broken.is_err());
+    }
+
+    // Invariant: the user gets the subsong asked for, or is told why not.
+    #[test]
+    fn subsong_asked_for_is_no_hint() {
+        let mut player = playing(STEADY);
+        player
+            .play_saved(&module(STEADY), Some(2), Some(3))
+            .unwrap();
+        assert_eq!(player.info().subsong, 2);
+        let missing = Some(SUBSONGS + 1);
+        assert!(matches!(
+            player.play_saved(&module(STEADY), missing, Some(3)),
+            Err(EngineError::NoSuchSubsong { .. })
+        ));
+        assert_eq!(player.info().subsong, 2);
     }
 
     // A new tune starts afresh, whatever became of the last one.
@@ -436,8 +455,7 @@ mod tests {
         pull(&player);
         player.toggle_pause();
         player.play(&module(STEADY), Some(3)).unwrap();
-        let snapshot = player.poll();
-        assert_eq!((snapshot.paused, snapshot.event), (false, None));
+        assert_eq!((player.is_paused(), player.poll().event), (false, None));
         assert_eq!(player.info().subsong, 3);
         assert_plays!(player);
     }

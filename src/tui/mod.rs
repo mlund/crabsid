@@ -23,31 +23,20 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::browser::Browser;
-use crate::player::Player;
-use crate::playlist::Playlist;
+use crate::sequencer::{Sequencer, Start};
 use crate::task;
 
 const TARGET_FPS: u64 = 30;
 
-/// What plays when the TUI opens.
-pub enum Start {
-    /// Whatever the player has already.
-    AsIs,
-    /// The first playlist entry, at this subsong instead of its own.
-    Playlist(Option<u16>),
-}
-
 /// Configuration for the TUI.
 pub struct TuiConfig {
-    pub player: Player,
-    pub playlist: Playlist,
+    pub sequencer: Sequencer,
     pub playlist_path: PathBuf,
     pub focus_collections: bool,
     /// What to play first.
     pub start: Start,
     pub playlist_modified: bool,
     pub browser: Browser,
-    pub playtime_secs: u64,
     pub color_scheme: usize,
 }
 
