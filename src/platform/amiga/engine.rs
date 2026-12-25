@@ -3,7 +3,7 @@
 
 //! Plays a tune with the Amiga player that UADE has for it.
 
-use super::companions::{Companions, file_name};
+use super::companions::{Late, file_name, start_with};
 use super::resample::Resampler;
 use super::scopes::Scopes;
 use super::subsongs::Subsongs;
@@ -34,7 +34,7 @@ struct Tune {
 
 impl Tune {
     /// Slow: the player sets itself up in emulated time.
-    fn start(&self, number: Option<u32>) -> Result<Song, EngineError> {
+    fn start(&self, number: Option<u32>) -> Result<(Song, Late), EngineError> {
         let bytes = self.module.bytes.as_slice();
         let files = SongFiles {
             score: SCORE,
@@ -50,8 +50,12 @@ impl Tune {
             start_limit: START_LIMIT,
             ..self.options.clone()
         };
-        let companions = Companions::new(self.players.clone(), Arc::clone(&self.module));
-        Song::boot(files, &options, companions).map_err(|why| EngineError::Failed(Box::new(why)))
+        start_with(
+            self.players.clone(),
+            Arc::clone(&self.module),
+            |companions| Song::boot(files, &options, companions),
+        )
+        .map_err(|why| EngineError::Failed(Box::new(why)))
     }
 }
 
@@ -60,6 +64,8 @@ pub struct UadeEngine {
     tune: Tune,
     /// Absent after a subsong would not start.
     song: Option<Song>,
+    /// What the song asked for since it started.
+    late: Late,
     subsongs: Subsongs,
     info: TuneInfo,
     sample_rate: u32,
@@ -84,7 +90,7 @@ impl UadeEngine {
             options: player.song_options(),
         };
         // Only a tune at its default tells which subsongs there are.
-        let song = tune.start(None)?;
+        let (song, late) = tune.start(None)?;
         let range = song.subsongs();
         let subsongs = Subsongs::new(range);
         let current = range.map_or(1, |range| subsongs.subsong(range.current));
@@ -96,6 +102,7 @@ impl UadeEngine {
             },
             tune,
             song: Some(song),
+            late,
             subsongs,
             sample_rate,
             resampler: resampler(sample_rate),
@@ -110,7 +117,9 @@ impl UadeEngine {
     fn progress(&self) -> Result<Progress, EngineError> {
         match self.song.as_ref().map(Song::status) {
             None | Some(Status::Ended(EndReason::SongEnd)) => Ok(Progress::Ended),
-            Some(Status::Ended(why)) => Err(EngineError::Failed(why.to_string().into())),
+            Some(Status::Ended(why)) => Err(EngineError::Failed(
+                self.late.explain(&why.to_string()).into(),
+            )),
             Some(_) => Ok(Progress::Playing),
         }
     }
@@ -136,7 +145,9 @@ impl Engine for UadeEngine {
         self.scopes = Scopes::default();
         // As asked for, since some players report another.
         self.info.subsong = subsong;
-        self.song = Some(self.tune.start(self.subsongs.number(subsong))?);
+        let (song, late) = self.tune.start(self.subsongs.number(subsong))?;
+        self.song = Some(song);
+        self.late = late;
         Ok(())
     }
 

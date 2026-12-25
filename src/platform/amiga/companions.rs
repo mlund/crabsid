@@ -4,22 +4,25 @@
 //! Files that a player reads besides the module, such as its samples.
 
 use crate::collection::path_on_disk;
-use crate::engine::Module;
+use crate::engine::{LARGEST_FILE, Module};
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use uade::players::Players;
 use uade::{CompanionFiles, CompanionPath};
 
 /// Where `Instruments:` is, beside the module.
 const INSTRUMENTS: &str = "instruments";
 
+/// Limits on what is read before anyone asks; [`LARGEST_FILE`] is another. Few
+/// tunes have more than one file named like them.
+const MOST_FILES: usize = 256;
+const MOST_NAMESAKES: usize = 8;
+
 /// What a tune's player may read: its own data, and files beside the module.
-///
-/// Nearly all of it while the tune starts. A player that asks later is answered
-/// on the audio thread, which could be heard.
 pub struct Companions {
     players: Players,
     /// Some players read it again, by name, wherever it came from.
@@ -27,6 +30,7 @@ pub struct Companions {
     /// Absent for tunes from the network, whose files can only be packed with
     /// them.
     folder: Option<PathBuf>,
+    late: Late,
 }
 
 impl Companions {
@@ -35,6 +39,7 @@ impl Companions {
             players,
             folder: folder_of(&module.source),
             module,
+            late: Late::default(),
         }
     }
 
@@ -45,6 +50,18 @@ impl Companions {
 
     fn on_disk(&self, path: CompanionPath<'_>) -> Option<PathBuf> {
         find(self.folder.as_ref()?, &beside(path)?)
+    }
+
+    fn unpacked(&self, path: CompanionPath<'_>) -> Option<Vec<u8>> {
+        let Some(nearby) = self.late.0.nearby.get() else {
+            return fs::read(self.on_disk(path)?).ok();
+        };
+        let path = beside(path)?;
+        let found = nearby.get(&path).cloned();
+        if found.is_none() && self.folder.is_some() {
+            self.late.0.missed.get_or_init(|| path.into_owned());
+        }
+        found
     }
 
     fn packed(&self, path: CompanionPath<'_>) -> Option<&[u8]> {
@@ -61,6 +78,117 @@ fn beside(path: CompanionPath<'_>) -> Option<Cow<'_, str>> {
     }
 }
 
+/// Starts a tune with its companions, which may read the disk until `start`
+/// returns. From then on they are asked on the audio thread, and answer from
+/// memory alone.
+pub fn start_with<T, E>(
+    players: Players,
+    module: Arc<Module>,
+    start: impl FnOnce(Companions) -> Result<T, E>,
+) -> Result<(T, Late), E> {
+    let companions = Companions::new(players, module);
+    let late = companions.late.clone();
+    let folder = companions.folder.clone();
+    let name = file_name(&companions.module);
+    let started = start(companions)?;
+    let nearby = folder.map(|folder| Nearby::read(&folder, &name));
+    // Set only here, so it cannot have been before.
+    let _ = late.0.nearby.set(nearby.unwrap_or_default());
+    Ok((started, late))
+}
+
+/// What happens to requests once a tune has started.
+#[derive(Clone, Default)]
+pub struct Late(Arc<Requests>);
+
+#[derive(Default)]
+struct Requests {
+    /// Present once the tune has started.
+    nearby: OnceLock<Nearby>,
+    /// The first file that might have been on disk.
+    missed: OnceLock<String>,
+}
+
+impl Late {
+    /// Adds to `why` a tune broke off what it may have lacked.
+    pub fn explain(&self, why: &str) -> String {
+        match self.0.missed.get() {
+            Some(file) => format!("{why}, after asking too late for {file}"),
+            None => why.to_string(),
+        }
+    }
+}
+
+/// Files read before anyone asked, by [`key`].
+#[derive(Default)]
+struct Nearby(BTreeMap<String, Vec<u8>>);
+
+impl Nearby {
+    /// Reads what a tune is most likely to ask for, within limits: files named
+    /// like the module, and then the instruments.
+    fn read(folder: &Path, module: &str) -> Self {
+        let mut nearby = Self::default();
+        let mut room = LARGEST_FILE;
+        let instruments = child(folder, INSTRUMENTS.as_ref());
+        let instruments = instruments.map(|folder| file_names(&folder));
+        let instruments = instruments.into_iter().flatten();
+        let paths = namesakes(module, file_names(folder))
+            .into_iter()
+            .chain(instruments.map(|name| format!("{INSTRUMENTS}/{name}")));
+        for path in paths.take(MOST_FILES) {
+            if let Some(bytes) = find(folder, &path).and_then(|file| read_within(&file, room)) {
+                room -= bytes.len() as u64;
+                nearby.0.entry(key(&path)).or_insert(bytes);
+            }
+        }
+        nearby
+    }
+
+    fn get(&self, path: &str) -> Option<&Vec<u8>> {
+        self.0.get(&key(path))
+    }
+}
+
+/// The Amiga does not tell upper from lower case.
+fn key(path: &str) -> String {
+    path.to_ascii_lowercase()
+}
+
+/// In order, so that the limits always leave out the same.
+fn file_names(folder: &Path) -> Vec<String> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let names = entries.filter_map(|entry| entry.file_name().into_string().ok());
+    let mut names: Vec<_> = names.collect();
+    names.sort();
+    names
+}
+
+/// Which of `names` share the module's, as `smpl.x` does with `mdat.x`, and
+/// `x.ins` with `x.mod`. The other side of the dot tells the format, which a
+/// whole folder may share, so the rarer side comes first.
+fn namesakes(module: &str, names: Vec<String>) -> Vec<String> {
+    let before = |name: &str| key(name.rsplit_once('.').map_or(name, |(stem, _)| stem));
+    let after = |name: &str| name.split_once('.').map(|(_, stem)| key(stem));
+    let others = names.into_iter().filter(|name| key(name) != key(module));
+    let (mut rare, rest): (Vec<_>, Vec<_>) =
+        others.partition(|name| before(name) == before(module));
+    let mut common: Vec<_> = rest
+        .into_iter()
+        .filter(|name| after(name).is_some() && after(name) == after(module))
+        .collect();
+    if common.len() < rare.len() {
+        std::mem::swap(&mut rare, &mut common);
+    }
+    rare.extend(common);
+    rare.truncate(MOST_NAMESAKES);
+    rare
+}
+
+fn read_within(file: &Path, room: u64) -> Option<Vec<u8>> {
+    let size = fs::metadata(file).ok()?.len();
+    (size <= room).then(|| fs::read(file).ok())?
+}
+
 impl CompanionFiles for Companions {
     fn load(&mut self, path: CompanionPath<'_>) -> Option<Vec<u8>> {
         if self.is_module(path) {
@@ -69,14 +197,17 @@ impl CompanionFiles for Companions {
         self.players
             .load(path)
             .or_else(|| self.packed(path).map(<[u8]>::to_vec))
-            .or_else(|| fs::read(self.on_disk(path)?).ok())
+            .or_else(|| self.unpacked(path))
     }
 
     fn exists(&mut self, path: CompanionPath<'_>) -> bool {
         self.is_module(path)
             || self.players.exists(path)
             || self.packed(path).is_some()
-            || self.on_disk(path).is_some()
+            || match self.late.0.nearby.get() {
+                Some(nearby) => beside(path).is_some_and(|path| nearby.get(&path).is_some()),
+                None => self.on_disk(path).is_some(),
+            }
     }
 }
 
@@ -199,6 +330,117 @@ mod tests {
         no_climbing_out_of_instruments: CompanionPath::Instrument("../../secret") => None,
         no_absolute_paths: CompanionPath::Module("/etc/hosts") => None,
         no_drive_letters: CompanionPath::Module("C:\\Windows\\win.ini") => None,
+    }
+
+    /// Companions of a tune that has started, and what it asked for since.
+    fn started(folder: &TempFolder, module: &str) -> (Companions, Late) {
+        let source = folder.path().join(module);
+        let module = module_from(source.to_str().unwrap(), b"as loaded");
+        start_with(Players::all(), Arc::new(module), Ok::<_, ()>).unwrap()
+    }
+
+    // Invariant: nothing reads the disk once a tune has started. Without the
+    // files there, whatever still comes was in memory.
+    macro_rules! late_tests {
+        ($($name:ident: $path:expr => $expected:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    let folder = music();
+                    folder.write("tunes/unrelated", "unrelated");
+                    let (mut companions, _) = started(&folder, "tunes/mdat.x");
+                    drop(folder);
+                    let expected: Option<&[u8]> = $expected;
+                    assert_eq!(companions.load($path).as_deref(), expected);
+                    assert_eq!(companions.exists($path), expected.is_some());
+                }
+            )*
+        };
+    }
+
+    late_tests! {
+        late_module: CompanionPath::Module("MDAT.x") => Some(b"as loaded"),
+        late_namesake: CompanionPath::Module("smpl.X") => Some(b"samples"),
+        late_instrument: CompanionPath::Instrument("DRUM") => Some(b"drum"),
+        late_instrument_by_path: CompanionPath::Module("instruments/drum") => Some(b"drum"),
+        late_unrelated: CompanionPath::Module("unrelated") => None,
+        late_missing: CompanionPath::Module("smpl.y") => None,
+        late_climbing_out: CompanionPath::Module("../secret") => None,
+        late_player_data: CompanionPath::Environment("nothing") => None,
+    }
+
+    #[test]
+    fn late_file_is_not_looked_for() {
+        let folder = music();
+        let (mut companions, late) = started(&folder, "tunes/mdat.x");
+        assert_eq!(late.explain("crashed"), "crashed");
+        folder.write("tunes/new", "new");
+        for name in ["new", "newer"] {
+            assert!(companions.load(CompanionPath::Module(name)).is_none());
+        }
+        assert_eq!(
+            late.explain("crashed"),
+            "crashed, after asking too late for new"
+        );
+    }
+
+    #[test]
+    fn packed_files_come_at_any_time() {
+        let files = [("a/mdat.x", "module"), ("a/other", "other")];
+        let files = files.map(|(path, text)| (path.into(), text.into()));
+        let module = Module::packed("ftp://example.com/a.lha/x", "a/mdat.x", files.into());
+        let module = Arc::new(module.unwrap());
+        let (mut companions, _) = start_with(Players::all(), module, Ok::<_, ()>).unwrap();
+        let other = companions.load(CompanionPath::Module("other"));
+        assert_eq!(other.as_deref(), Some(&b"other"[..]));
+    }
+
+    // Many names are alike only for their format, on either side of the dot.
+    #[test]
+    fn namesakes_are_found_in_a_full_folder() {
+        for (module, wanted) in [("x.mod", "x.ins"), ("mod.x", "smp.x")] {
+            let folder = TempFolder::new();
+            for i in 0..100 {
+                folder.write(&module.replace('x', &i.to_string()), "another");
+            }
+            folder.write(module, "module");
+            folder.write(wanted, "samples");
+            let nearby = Nearby::read(folder.path(), module);
+            assert!(nearby.0.contains_key(wanted), "{wanted}");
+            assert!(nearby.0.len() <= MOST_FILES);
+        }
+    }
+
+    #[test]
+    fn too_much_is_left_out() {
+        let folder = music();
+        let large = vec![0; LARGEST_FILE as usize];
+        folder.write("tunes/big.x", &large);
+        folder.write("tunes/Instruments/Large", &large);
+        for i in 0..2 * MOST_FILES {
+            folder.write(&format!("tunes/Instruments/more {i}"), "more");
+        }
+        let nearby = Nearby::read(&folder.path().join("tunes"), "mdat.x").0;
+        let size: usize = nearby.values().map(Vec::len).sum();
+        assert!(size as u64 <= LARGEST_FILE);
+        assert!(nearby.len() <= MOST_FILES);
+        for (path, is_there) in [
+            ("smpl.x", true),
+            ("big.x", false),
+            ("instruments/drum", true),
+            ("instruments/large", false),
+        ] {
+            assert_eq!(nearby.contains_key(path), is_there, "{path}");
+        }
+    }
+
+    #[test]
+    fn tune_that_does_not_start_reads_nothing() {
+        let folder = music();
+        let source = folder.path().join("tunes/mdat.x");
+        let module = Arc::new(module_from(source.to_str().unwrap(), b""));
+        let outcome = start_with(Players::all(), module, |_| Err::<(), _>("no"));
+        assert_eq!(outcome.err(), Some("no"));
     }
 
     #[test]
