@@ -101,6 +101,24 @@ fn queue_waits_until_the_notice_is_read() {
     assert_eq!(playing_name(&session), "0 c");
 }
 
+// Invariant: nothing but the frontend can end this wait, so it has to look.
+#[test]
+fn notice_may_be_all_that_is_left() {
+    let shelves = vec![Shelf::plain("Shelf", &["0 b"])];
+    let mut session = session(
+        list(&["broken", "0 b"]),
+        shelves,
+        sequencer::Start::Playlist(None),
+    );
+    settle(&mut session);
+    assert_eq!(session.update().again_in, None);
+    assert!(!session.is_finished());
+    assert_eq!(read_notice(&mut session), "Skipped: broken");
+    session.toggle_pause();
+    settle(&mut session);
+    assert_eq!(playing_name(&session), "0 b");
+}
+
 #[test]
 fn notices_come_one_at_a_time() {
     let mut session = playing(&Gate::default(), &["2 a"]);
@@ -584,6 +602,18 @@ fn unreadable_files_are_errors_at_the_start() {
     };
     let why = outcome(not_a_file, Start::Playlist { song });
     assert!(matches!(why, Some(OpenError::Playlist(_))));
+}
+
+#[test]
+fn idle_start_leaves_the_playlist_alone() {
+    let folder = TempFolder::new();
+    folder.write("list.m3u", "missing");
+    let mut session = Session::open(settings(&folder), Start::Idle).unwrap();
+    settle(&mut session);
+    session.skip_ahead(FALLBACK);
+    assert_eq!(session.update().again_in, None);
+    assert_eq!(session.take_notice(), None);
+    assert_eq!(session.playlist().len(), 1);
 }
 
 #[test]

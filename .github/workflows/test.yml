@@ -71,6 +71,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # As other frontends would build it.
       - run: cargo clippy --locked -p crabsid-core -- -D warnings
+      - run: cargo doc --locked -p crabsid-core --no-deps --features cpal
+        env:
+          RUSTDOCFLAGS: -D warnings
       - name: Keep user interfaces out of the core
         run: |
           tree=$(cargo tree --locked -p crabsid-core --all-features -e normal --target all --prefix none)
