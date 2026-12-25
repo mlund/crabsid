@@ -348,6 +348,7 @@ mod tests {
                 fn $name() {
                     let folder = music();
                     folder.write("tunes/unrelated", "unrelated");
+                    folder.write("tunes/other.y", "unrelated");
                     let (mut companions, _) = started(&folder, "tunes/mdat.x");
                     drop(folder);
                     let expected: Option<&[u8]> = $expected;
@@ -364,6 +365,7 @@ mod tests {
         late_instrument: CompanionPath::Instrument("DRUM") => Some(b"drum"),
         late_instrument_by_path: CompanionPath::Module("instruments/drum") => Some(b"drum"),
         late_unrelated: CompanionPath::Module("unrelated") => None,
+        late_unrelated_with_a_dot: CompanionPath::Module("other.y") => None,
         late_missing: CompanionPath::Module("smpl.y") => None,
         late_climbing_out: CompanionPath::Module("../secret") => None,
         late_player_data: CompanionPath::Environment("nothing") => None,
@@ -390,9 +392,12 @@ mod tests {
         let files = files.map(|(path, text)| (path.into(), text.into()));
         let module = Module::packed("ftp://example.com/a.lha/x", "a/mdat.x", files.into());
         let module = Arc::new(module.unwrap());
-        let (mut companions, _) = start_with(Players::all(), module, Ok::<_, ()>).unwrap();
+        let (mut companions, late) = start_with(Players::all(), module, Ok::<_, ()>).unwrap();
         let other = companions.load(CompanionPath::Module("other"));
         assert_eq!(other.as_deref(), Some(&b"other"[..]));
+        // It could not have been anywhere else.
+        assert!(companions.load(CompanionPath::Module("missing")).is_none());
+        assert_eq!(late.explain("crashed"), "crashed");
     }
 
     // Many names are alike only for their format, on either side of the dot.
@@ -432,6 +437,18 @@ mod tests {
         ] {
             assert_eq!(nearby.contains_key(path), is_there, "{path}");
         }
+    }
+
+    // Invariant: the limit is on all files together.
+    #[test]
+    fn files_share_the_room() {
+        let folder = TempFolder::new();
+        let half = vec![0; LARGEST_FILE as usize / 2];
+        for name in ["a.x", "b.x", "c.x"] {
+            folder.write(name, &half);
+        }
+        let nearby = Nearby::read(folder.path(), "mdat.x").0;
+        assert_eq!(nearby.into_keys().collect::<Vec<_>>(), ["a.x", "b.x"]);
     }
 
     #[test]
