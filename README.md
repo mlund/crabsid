@@ -48,7 +48,7 @@ Some RSID tunes require hardware features CrabSID does not emulate.
 
 If an Amiga file is missing from *Local files*, try opening it from the command line or a playlist. Unpack local archives first and keep companion sample files beside the module, such as `smpl.title` beside `mdat.title`. In UnExoticA, *Perhaps music* contains files identified by suffix alone, including some instruments.
 
-Use `--song 3` to start at subsong 3 or `--no-tui` to play one subsong with text output. In the interactive player, `--playtime` sets the fallback duration when no song length is known (180 seconds by default). Run `crabsid --help` for all options.
+Use `--song 3` to start at subsong 3, which is an error if the tune has fewer. A subsong saved in a playlist is only a hint: if the tune lacks it, the default one plays. Files on the command line are added to the playlist, which goes on from the first of them. Use `--no-tui` to play one subsong with text output. In the interactive player, `--playtime` sets the fallback duration when no song length is known (180 seconds by default). Run `crabsid --help` for all options.
 
 ## License
 
@@ -71,7 +71,8 @@ flowchart TB
     CLI["CLI startup"] -->|"explicit file or text mode"| Player
     CLI -->|"text-mode playlist lookup"| Collections
     CLI -->|"interactive playlist startup"| TUI
-    TUI["Terminal UI · ratatui"] <-->|"controls and playback state"| Player
+    TUI["Terminal UI · ratatui"] <-->|"choices and what to load next"| Sequencer
+    Sequencer["Sequencer · playlist, order, and timing"] <-->|"controls and playback state"| Player
     TUI <-->|"requests and results"| Browser
     Browser --> Tasks["Background tasks · folder, tune, and index loads"]
     Browser -->|"search, labels, and song lengths"| Collections

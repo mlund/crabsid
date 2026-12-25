@@ -58,7 +58,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
-    let entries = &app.playlist_browser.playlist.entries;
+    let entries = &app.sequencer.playlist().entries;
     let items = entries.iter().map(|entry| {
         let mut name = entry.display_name.clone();
         if let Some(sub) = entry.subsong {
@@ -68,7 +68,7 @@ fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
     });
     let panel = ListPanel {
         title: "Playlist",
-        selected: app.playlist_browser.state.selected(),
+        selected: app.playlist_row(),
         is_focused: app.browser_focus == BrowserFocus::Playlist,
     };
     panel.draw(frame, area, app.scheme(), items);
@@ -153,15 +153,15 @@ fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
 
 fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
     let scheme = app.scheme();
-    let tune = app.player.info();
+    let tune = app.sequencer.info();
     let label = Style::default().fg(scheme.text_secondary);
 
-    let remaining = app.song_timeout().saturating_sub(app.song_elapsed_total());
+    let remaining = app.time_left();
     let mins = remaining.as_secs() / 60;
     let secs = remaining.as_secs() % 60;
     let time_str = format!(" [{mins}:{secs:02}]");
 
-    let status = if app.paused {
+    let status = if app.sequencer.paused() {
         Span::styled("  [PAUSED]", Style::default().fg(scheme.title).bold())
     } else {
         Span::styled(

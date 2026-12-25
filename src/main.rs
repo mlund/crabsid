@@ -13,6 +13,7 @@ mod engine;
 mod platform;
 mod player;
 mod playlist;
+mod sequencer;
 mod task;
 mod tui;
 
@@ -23,12 +24,12 @@ use collection::{Collection, LocalFiles};
 use config::Config;
 use engine::{Formats, Module};
 use player::{Event, Player};
-use playlist::Playlist;
-use std::path::PathBuf;
+use playlist::{Playlist, PlaylistEntry};
+use sequencer::{Sequencer, Start};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
-use tui::Start;
 
 /// How often to ask whether the tune has ended, without a TUI.
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
@@ -48,7 +49,8 @@ struct Args {
     #[arg(short = 'l', long)]
     playlist: Option<PathBuf>,
 
-    /// Song number to play (default: start song from file)
+    /// Song number to play first (default: the one saved in the playlist, or else
+    /// the tune's own). It is an error if the tune has no such song
     #[arg(short, long)]
     song: Option<u16>,
 
@@ -89,8 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut playlist = Playlist::load_or_create(&playlist_path, &kit.starter_tunes)?;
     let mut playlist_modified = false;
     for file in &args.files {
-        let absolute = file.canonicalize().unwrap_or_else(|_| file.clone());
-        playlist_modified |= playlist.add(&absolute.to_string_lossy(), None);
+        playlist_modified |= playlist.add(&source_of(file), None);
     }
 
     let formats = Arc::new(kit.formats);
@@ -109,7 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Start::Playlist(args.song)
     } else {
         start_first(&mut player, &args.files, args.song, &playlist, &collections)?;
-        Start::AsIs
+        first_file(&args.files, &playlist).map_or(Start::Idle, Start::Playing)
     };
 
     // The callback runs on cpal's internal audio thread.
@@ -120,15 +121,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let mut user_config = Config::load();
         let focus_collections = args.files.is_empty() && playlist.is_empty();
+        let default_length = Duration::from_secs(args.playtime);
+        let playlist_row = match start {
+            Start::Playing(entry) => entry,
+            _ => 0,
+        };
         let tui_config = tui::TuiConfig {
-            player,
-            playlist,
+            sequencer: Sequencer::new(player, playlist, default_length, start),
+            playlist_row,
             playlist_path,
             focus_collections,
-            start,
             playlist_modified,
             browser: Browser::new(collections),
-            playtime_secs: args.playtime,
             color_scheme: user_config.color_scheme,
         };
         let final_color_scheme = tui::run_tui(tui_config)?;
@@ -137,6 +141,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     Ok(())
+}
+
+/// What a playlist calls `file`, wherever the program is started.
+fn source_of(file: &Path) -> String {
+    let absolute = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    absolute.to_string_lossy().into_owned()
+}
+
+/// Where the first file on the command line is in the playlist.
+fn first_file(files: &[PathBuf], playlist: &Playlist) -> Option<usize> {
+    let source = source_of(files.first()?);
+    let is_file = |entry: &PlaylistEntry| entry.source == source && entry.subsong.is_none();
+    playlist.entries.iter().position(is_file)
 }
 
 /// Starts the first file on the command line, or else the first in the playlist.
@@ -158,10 +175,7 @@ fn start_first(
     } else {
         return Ok(());
     };
-    let started = match song {
-        Some(_) => player.play(&module, song),
-        None => player.play_from_playlist(&module, stored_subsong),
-    };
+    let started = player.play_saved(&module, song, stored_subsong);
     // A string, as `main` prints other errors in their debug form.
     started.map_err(|why| why.to_string().into())
 }
@@ -191,8 +205,10 @@ fn run_simple(player: &mut Player) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collection::testing::TempFolder;
     use engine::testing::{FakeEngine, module};
     use engine::{EngineError, Progress, SILENCE};
+    use std::sync::Mutex;
 
     /// Plays one buffer of a tune for which the engine gives `outcome`.
     fn play_out(outcome: fn() -> Result<Progress, EngineError>) -> Result<(), String> {
@@ -202,6 +218,70 @@ mod tests {
         player.play(&module(b""), None).unwrap();
         player.audio_source()(&mut [SILENCE]);
         run_simple(&mut player)
+    }
+
+    const SUBSONGS: u16 = 3;
+
+    /// Tells which subsong was asked for, and lacks those after the third.
+    fn start(song: Option<u16>, files: &[PathBuf], playlist: &Playlist) -> (String, Vec<u16>) {
+        let asked = Arc::new(Mutex::new(vec![]));
+        let log = Arc::clone(&asked);
+        let mut player = Player::new(Box::new(move |_, subsong| {
+            let subsong = subsong.unwrap_or(1);
+            log.lock().unwrap().push(subsong);
+            if subsong > SUBSONGS {
+                let subsongs = SUBSONGS;
+                return Err(EngineError::NoSuchSubsong { subsong, subsongs });
+            }
+            Ok(Box::new(FakeEngine("tune", || Ok(Progress::Playing))))
+        }));
+        let outcome = start_first(&mut player, files, song, playlist, &[]);
+        let why = outcome.err().map(|why| why.to_string()).unwrap_or_default();
+        let asked = asked.lock().unwrap().clone();
+        (why, asked)
+    }
+
+    // Invariant: the user gets the song asked for, or is told why not. A saved
+    // one is only a hint.
+    macro_rules! song_tests {
+        ($($name:ident: $song:expr, saved $saved:expr => $why:expr, $asked:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let folder = TempFolder::new();
+                folder.write("tune", "tune");
+                let file = folder.path().join("tune");
+                let mut playlist = Playlist::default();
+                playlist.add(file.to_str().unwrap(), $saved);
+                let expected = ($why.to_string(), $asked.to_vec());
+                assert_eq!(start($song, &[], &playlist), expected);
+                if $saved.is_none() {
+                    let files = [file];
+                    assert_eq!(start($song, &files, &Playlist::default()), expected);
+                }
+            }
+        )*};
+    }
+
+    song_tests! {
+        song_asked_for: Some(2), saved None::<u16> => "", [2];
+        missing_song_asked_for:
+            Some(4), saved None::<u16> => "no subsong 4; the tune has 3", [4];
+        saved_song: None, saved Some(2) => "", [2];
+        missing_saved_song: None, saved Some(4) => "", [4, 1];
+        song_asked_for_beats_a_saved_one: Some(3), saved Some(2) => "", [3];
+    }
+
+    #[test]
+    fn file_is_found_in_the_playlist() {
+        let folder = TempFolder::new();
+        folder.write("tune", "tune");
+        let file = folder.path().join("tune");
+        let mut playlist = Playlist::default();
+        playlist.add("other", None);
+        playlist.add(&source_of(&file), Some(2));
+        playlist.add(&source_of(&file), None);
+        assert_eq!(first_file(&[file], &playlist), Some(2));
+        assert_eq!(first_file(&[], &playlist), None);
     }
 
     #[test]
