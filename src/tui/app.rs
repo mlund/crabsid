@@ -174,9 +174,8 @@ pub struct App {
     pub playlist_path: PathBuf,
     pub browser: Browser,
     pub browser_focus: BrowserFocus,
-    /// The panel whose tunes play on, wherever the user looks. None until one of
-    /// them has played.
-    playing_from: Option<BrowserFocus>,
+    /// The panel whose tunes play on, wherever the user looks.
+    playing_from: BrowserFocus,
     pub current_source: Option<String>,
     pub popup: Popup,
     pub playlist_modified: bool,
@@ -207,7 +206,7 @@ impl App {
             playlist_path: config.playlist_path,
             browser: config.browser,
             browser_focus,
-            playing_from: None,
+            playing_from: browser_focus,
             current_source: None,
             popup: Popup::None,
             playlist_modified: config.playlist_modified,
@@ -227,7 +226,7 @@ impl App {
     /// cannot be played, the next one is.
     fn start_playlist(&mut self, subsong: Option<u16>) {
         self.playlist_browser.next = Some(0);
-        self.playing_from = Some(BrowserFocus::Playlist);
+        self.playing_from = BrowserFocus::Playlist;
         if let Some((entry, mut turn)) = self.playlist_browser.advance() {
             turn.subsong = subsong.or(turn.subsong);
             self.stage = Stage::Ended;
@@ -349,7 +348,7 @@ impl App {
         }
         // Once, even if the next tune fails.
         self.reset_song_timer();
-        match self.playing_from.unwrap_or(self.browser_focus) {
+        match self.playing_from {
             BrowserFocus::Playlist => {
                 if let Some((entry, turn)) = self.playlist_browser.advance() {
                     self.browser.load(&entry.source, turn);
@@ -473,7 +472,7 @@ impl App {
             }
             Origin::Chosen | Origin::Next => (BrowserFocus::Collections, None),
         };
-        self.playing_from = Some(panel);
+        self.playing_from = panel;
         if let Err(why) = self.player.play_from_playlist(&module, subsong) {
             let trouble = Trouble::Skipped(io::Error::other(why.to_string()), origin);
             self.untold.push_back(Untold::Trouble(trouble));
@@ -1102,6 +1101,21 @@ mod tests {
         folder_continues_after_the_playlist_played:
             [KeyCode::Tab, KeyCode::Enter, KeyCode::Tab, KeyCode::Down, KeyCode::Enter,
              KeyCode::Tab] => "0 c";
+    }
+
+    // As after a start with files on the command line.
+    #[test]
+    fn playlist_continues_after_tab_when_a_file_plays_already() {
+        let mut playlist = Playlist::default();
+        for tune in ["0 a", "0 b"] {
+            playlist.add(&format!("Shelf://{tune}"), None);
+        }
+        let shelf = Shelf::with_index("Shelf", &["0 a", "0 b"]);
+        let mut app = App::new(config(playlist, Browser::new(vec![shelf])));
+        update_until(&mut app, |app| app.song_timeout() == Shelf::LENGTH);
+        press(&mut app, &[KeyCode::Tab]);
+        play_on(&mut app);
+        assert_eq!(app.current_source.as_deref(), Some("Shelf://0 b"));
     }
 
     #[test]
