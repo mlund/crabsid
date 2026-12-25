@@ -501,8 +501,8 @@ impl Session {
         self.sequencer.paused()
     }
 
-    /// Whether the music is over, nothing is on its way, and nothing follows until
-    /// the user asks.
+    /// Whether there is no music, nor any on its way, until the user asks. True as
+    /// well before the first tune, if none starts by itself.
     pub fn is_finished(&self) -> bool {
         self.sequencer.is_finished()
     }

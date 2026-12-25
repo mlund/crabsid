@@ -54,6 +54,9 @@ fn plain(why: OpenError) -> Box<dyn std::error::Error> {
 
 /// Waits for the tune to end, which many never do.
 fn run_simple(session: &mut Session) -> Result<(), String> {
+    if session.is_finished() {
+        return Err("Nothing to play".into());
+    }
     let tune = session.info();
     println!("Title:    {}", tune.title);
     println!("Author:   {}", tune.author);
@@ -79,13 +82,20 @@ fn run_simple(session: &mut Session) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crabsid_core::testing::{CRASHES, ENDS, only, play_buffer};
+    use crabsid_core::Playlist;
+    use crabsid_core::testing::{CRASHES, ENDS, First, only, play_buffer, session};
 
     /// Plays one buffer of a tune.
     fn play_out(kind: u8) -> Result<(), String> {
         let mut session = only(kind);
         play_buffer(&session);
         run_simple(&mut session)
+    }
+
+    #[test]
+    fn says_that_there_is_nothing_to_play() {
+        let mut nothing = session(Playlist::default(), vec![], First::Idle);
+        assert_eq!(run_simple(&mut nothing), Err("Nothing to play".into()));
     }
 
     #[test]
