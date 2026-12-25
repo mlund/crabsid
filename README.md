@@ -43,7 +43,7 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
 
-Press `r` to refresh the HVSC and Modland indexes. Downloaded tunes stay, and are renewed when they have changed. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, which must include its `DOCUMENTS` folder.
+Press `r` to refresh the HVSC and Modland indexes. Downloaded tunes stay, and are renewed when they have changed. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, whose `DOCUMENTS` folder is needed for searching, titles, and song lengths.
 
 Some RSID tunes require hardware features CrabSID does not emulate.
 

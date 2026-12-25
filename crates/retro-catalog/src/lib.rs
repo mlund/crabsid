@@ -44,6 +44,7 @@
 mod hvsc;
 mod index;
 mod names;
+mod turns;
 
 pub use names::{Checksum, ParseError, TuneId};
 
@@ -52,6 +53,7 @@ use index::Index;
 use std::io;
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
+use turns::Turns;
 
 /// What the catalog needs from the world around it.
 #[expect(async_fn_in_trait, reason = "browsers cannot promise `Send`")]
@@ -74,6 +76,9 @@ pub struct Catalog<H> {
     hvsc_url: String,
     /// Locked only to look at or to swap, and never while waiting.
     index: RwLock<Index>,
+    /// For loading lists: an old one that arrives late must not replace a new one,
+    /// neither here nor where the host keeps it.
+    turns: Turns,
 }
 
 /// What to search for.
@@ -169,6 +174,7 @@ impl<H: Host> Catalog<H> {
             host,
             hvsc_url: hvsc_url.trim_end_matches('/').to_string(),
             index: RwLock::default(),
+            turns: Turns::default(),
         }
     }
 
@@ -176,9 +182,12 @@ impl<H: Host> Catalog<H> {
     /// `refresh` downloads all of them again. Until that is done, or if it is given
     /// up, everything else goes by the old ones.
     ///
+    /// Calls take turns, so keep polling or drop one that has begun.
+    ///
     /// # Errors
     /// Why a list could not be had. Others may be new, and old ones stay.
     pub async fn prepare(&self, refresh: bool) -> io::Result<()> {
+        let _turn = self.turns.take().await;
         let songs = self.load_list(hvsc::SONGLENGTHS, refresh, Songs::parse, |it| &mut it.songs);
         // Already of use while the other list loads.
         let songs = songs.await;
@@ -186,8 +195,8 @@ impl<H: Host> Catalog<H> {
         songs.and(notes.await)
     }
 
-    /// Puts the list at `path` in its `place` in the index. Only a refresh replaces
-    /// one that is there, as others may have been overtaken by it.
+    /// Puts the list at `path` in its `place` in the index, where only a refresh
+    /// replaces one that is there.
     async fn load_list<T>(
         &self,
         path: &str,
@@ -197,14 +206,7 @@ impl<H: Host> Catalog<H> {
     ) -> io::Result<()> {
         let address = self.address(path);
         let is_here = || place(&mut self.index()).is_some();
-        let put = |list| {
-            self.update(|index| {
-                let place = place(index);
-                if refresh || place.is_none() {
-                    *place = Some(Arc::new(list));
-                }
-            });
-        };
+        let put = |list| self.update(|index| *place(index) = Some(Arc::new(list)));
         let use_kept = async || {
             let list = parse(&self.host.kept(&address).await?).ok()?;
             put(list);

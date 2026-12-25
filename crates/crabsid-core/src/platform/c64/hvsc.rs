@@ -4,10 +4,10 @@
 //! The High Voltage SID Collection, online or as a local copy. The catalog knows
 //! all about it; here it gets a disk and a network.
 
-use crate::collection::{Cache, Collection, Entry, Kind, local_path, read};
+use crate::collection::{Cache, Collection, Entry, Kind, local_path, read, read_folder};
 use crate::engine::{Module, TuneInfo};
 use retro_catalog::{Catalog, Host, Query, TuneId};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Mutex, PoisonError, TryLockError};
 use std::task::{Context, Poll, Waker};
@@ -27,6 +27,8 @@ const GLANCE: Duration = Duration::from_millis(20);
 
 pub struct Hvsc {
     catalog: Catalog<Native>,
+    /// Where a local copy is.
+    on_disk: Option<PathBuf>,
     /// Held while loading, so that nobody downloads the same lists as well.
     loading: Mutex<()>,
 }
@@ -60,13 +62,15 @@ impl Hvsc {
     /// HVSC at an `http(s)://` or `file://` URL.
     pub fn new(base_url: &str, cache: Cache) -> Self {
         let base_url = base_url.trim_end_matches('/');
-        let cache = match local_path(base_url) {
+        let on_disk = local_path(base_url).map(PathBuf::from);
+        let cache = match on_disk {
             // A local copy is as quick to read as the cache would be.
             Some(_) => Cache::new(None),
             None => cache.section(base_url),
         };
         Self {
             catalog: Catalog::new(Native(cache), base_url),
+            on_disk,
             loading: Mutex::default(),
         }
     }
@@ -104,6 +108,9 @@ impl Collection for Hvsc {
         if folder.is_empty() {
             let folders = TOP_FOLDERS.map(|name| Entry::new("", name, Kind::Folder));
             return Ok(folders.into());
+        }
+        if let Some(top) = &self.on_disk {
+            return list_on_disk(top, folder);
         }
         let entries = self.browse(folder)?;
         if entries.is_empty() {
@@ -154,6 +161,14 @@ impl Collection for Hvsc {
             .get(usize::from(tune.subsong.checked_sub(1)?))
             .copied()
     }
+}
+
+/// What a local copy really has, which may be less or more than its list says.
+fn list_on_disk(top: &Path, folder: &str) -> io::Result<Vec<Entry>> {
+    let mut entries = read_folder(top, folder, |_| true)?;
+    // Only what the catalog could load.
+    entries.retain(|entry| entry.kind == Kind::Folder || id(&entry.path).is_some());
+    Ok(entries)
 }
 
 fn entry(entry: retro_catalog::Entry) -> Entry {
@@ -210,16 +225,7 @@ mod tests {
     };
 
     collection_contract_tests! {
-        on_disk: SID, open_music,
-    }
-
-    /// As [`open`], with a list of the tunes that the contract is about.
-    fn open_music(folder: &TempFolder) -> Hvsc {
-        let line = |(at, name)| format!("; /MUSICIANS/{name}.sid\n{at:032}=0:10\n");
-        let list: String = (0..).zip(["b", "A", "Zed/deep"]).map(line).collect();
-        folder.write(SONGLENGTHS, list);
-        folder.write(STIL, "/MUSICIANS/b.sid\n  TITLE: B\n");
-        open(folder)
+        on_disk: SID, open,
     }
 
     const TUNE: &str = "MUSICIANS/A/Ahlen/Smorgas.sid";
@@ -331,13 +337,30 @@ mod tests {
         assert_eq!(kept.label(&Entry::at("a.sid", Kind::Tune)), "a - New");
     }
 
+    // A local copy may lack some tunes, and have others of the user's own.
+    #[test]
+    fn local_folders_show_what_is_on_disk() {
+        const OWN: &str = "MUSICIANS/A/Ahlen/Own.sid";
+        let folder = small_hvsc(b"Title");
+        fs::remove_file(folder.path().join(TUNE)).unwrap();
+        folder.write(OWN, SID);
+        folder.write("MUSICIANS/A/Ahlen/notes.txt", "x");
+        let hvsc = open(&folder);
+        hvsc.prepare(false).unwrap();
+        let own = Entry::at(OWN, Kind::Tune);
+        assert_eq!(hvsc.list("MUSICIANS/A/Ahlen").unwrap(), [own]);
+        assert_eq!(hvsc.fetch(OWN).unwrap().bytes, SID);
+    }
+
     // Only titles are missing without STIL, which the user should still be told.
     #[test]
     fn folders_open_without_titles() {
-        let folder = small_hvsc(b"Title");
-        fs::remove_file(folder.path().join(STIL)).unwrap();
-        let hvsc = open(&folder);
+        const LIST: &[u8] =
+            b"; /MUSICIANS/A/Ahlen/Smorgas.sid\n00112233445566778899aabbccddeeff=0:10\n";
+        let folder = TempFolder::new();
+        let hvsc = cached(&serve(&[LIST]), &folder);
         assert_eq!(hvsc.list("MUSICIANS/A/Ahlen").unwrap(), [tune()]);
+        assert!(hvsc.list("MUSICIANS/B").is_err());
         assert!(hvsc.prepare(false).is_err());
         assert_eq!(hvsc.label(&tune()), "Smorgas.sid");
         // Finding nothing would look as if there were no such tune.
@@ -367,9 +390,8 @@ mod tests {
 
     #[test]
     fn tunes_play_without_a_list_of_them() {
-        let folder = small_hvsc(b"Title");
-        fs::remove_file(folder.path().join(SONGLENGTHS)).unwrap();
-        let hvsc = open(&folder);
+        let folder = TempFolder::new();
+        let hvsc = cached(&serve(&[b"No such file", b"No such file", SID]), &folder);
         assert!(hvsc.list("MUSICIANS").is_err());
         assert_eq!(hvsc.fetch(TUNE).unwrap().bytes, SID);
     }

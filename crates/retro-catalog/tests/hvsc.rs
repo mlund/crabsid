@@ -10,6 +10,9 @@ use proptest::prelude::*;
 use retro_catalog::{Catalog, Checksum, Entry, Query, TuneId};
 use std::io::ErrorKind;
 use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Wake};
 use std::time::Duration;
 
 const URL: &str = "https://example.org/C64Music";
@@ -430,22 +433,70 @@ fn abandoned_refresh_leaves_whole_lists() {
     assert_eq!(were_abandoned, 4);
 }
 
-// Invariant: whoever started first, old lists never replace new ones.
+// Invariant: whoever finishes last, old lists never replace new ones, neither here
+// nor on disk.
 #[test]
 fn slow_start_does_not_undo_a_refresh() {
     for waits in 1..MANY_WAITS {
-        let host = renewed();
+        let host = online();
         let catalog = Catalog::new(&host, URL);
         host.is_slow.set(true);
         let mut start = pin!(catalog.prepare(false));
-        let is_done = !abandon(start.as_mut(), waits);
+        let is_starting = abandon(start.as_mut(), waits);
         host.is_slow.set(false);
-        now(catalog.prepare(true)).unwrap();
-        if !is_done {
+        host.serve(SONGLENGTHS, NEW_LENGTHS);
+        host.serve(STIL, NEW_TITLES);
+        let mut refresh = pin!(catalog.prepare(true));
+        let is_refreshing = abandon(refresh.as_mut(), 1);
+        if is_starting {
             now(start).unwrap();
         }
-        assert_eq!(search(&catalog, "newer"), [NEW], "{waits}");
+        if is_refreshing {
+            now(refresh).unwrap();
+        }
+        host.go_offline();
+        for catalog in [&catalog, &prepared(&host)] {
+            assert_eq!(search(catalog, "newer"), [NEW], "{waits}");
+        }
     }
+}
+
+/// Counts how often it was told to look again.
+#[derive(Default)]
+struct Bell(AtomicUsize);
+
+impl Wake for Bell {
+    fn wake(self: Arc<Self>) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+// Invariant: nobody waits for one who gave up, and all who wait are told.
+#[test]
+fn next_in_turn_is_woken_when_another_gives_up() {
+    let host = online();
+    let catalog = Catalog::new(&host, URL);
+    host.is_slow.set(true);
+    let mut first = Box::pin(catalog.prepare(false));
+    assert!(abandon(first.as_mut(), 1));
+    host.is_slow.set(false);
+    let bells = [(); 2].map(|()| Arc::new(Bell::default()));
+    let mut others = [(); 2].map(|()| Box::pin(catalog.prepare(false)));
+    for (other, bell) in others.iter_mut().zip(&bells) {
+        let waker = bell.clone().into();
+        // Being asked twice is no reason to be told twice.
+        for _ in 0..2 {
+            let mut context = Context::from_waker(&waker);
+            assert!(other.as_mut().poll(&mut context).is_pending());
+        }
+    }
+    drop(first);
+    assert!(bells.iter().all(|bell| bell.0.load(Ordering::Relaxed) == 1));
+    // The one who comes next may have lost interest, too.
+    let [gone, last] = others;
+    drop(gone);
+    now(last).unwrap();
+    assert_eq!(search(&catalog, "arcade"), [COMMANDO]);
 }
 
 const TUNE_URL: &str = "https://example.org/C64Music/MUSICIANS/H/Hubbard_Rob/Commando.sid";

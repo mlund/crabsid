@@ -60,8 +60,9 @@ impl Fake {
 impl Host for &Fake {
     async fn download(&self, address: &str) -> io::Result<Vec<u8>> {
         self.downloads.set(self.downloads.get() + 1);
-        self.wait().await;
+        // As the server had it when asked, however long it takes to arrive.
         let bytes = self.server.borrow().get(address).cloned();
+        self.wait().await;
         bytes.ok_or_else(|| io::Error::other("offline"))
     }
 
