@@ -135,10 +135,10 @@ mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::parse;
     use super::testing::{NORMAL, tracker_module};
     use super::*;
     use crate::engine::testing::{SAMPLE_RATE, module_from};
+    use crate::platform::Settings;
 
     const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
 
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn is_among_the_platforms() {
-        let kit = parse(&[]).unwrap().install(None);
+        let kit = Settings::default().install(None);
         assert!(kit.formats.recognises("x", &tune()));
     }
 
