@@ -102,7 +102,7 @@ pub fn only(kind: u8) -> Session {
         collections: vec![],
         playlist: Playlist::default(),
         default_length: FALLBACK,
-        start: Start::Idle,
+        start: Start::Playing(0),
         plays_on: false,
     })
 }
