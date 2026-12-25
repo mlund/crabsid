@@ -71,6 +71,8 @@ impl Settings {
 /// playlist is only a hint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Start {
+    /// Nothing, until the user chooses.
+    Idle,
     /// The playlist, without waiting for it. Entries that do not play are told
     /// as notices, and passed.
     Playlist {
@@ -199,6 +201,7 @@ impl Session {
             formats.open(module, subsong, rate)
         }));
         let first = match start {
+            Start::Idle => sequencer::Start::Idle,
             Start::Playlist { song } => sequencer::Start::Playlist(song),
             Start::First { song } | Start::Only { song } => {
                 start_first(&mut player, &settings.files, song, &playlist, &collections)?

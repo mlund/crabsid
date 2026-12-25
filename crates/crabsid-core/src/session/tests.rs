@@ -576,6 +576,18 @@ fn unreadable_files_are_errors_at_the_start() {
 }
 
 #[test]
+fn idle_start_leaves_the_playlist_alone() {
+    let folder = TempFolder::new();
+    folder.write("list.m3u", "missing");
+    let mut session = Session::open(settings(&folder), Start::Idle).unwrap();
+    settle(&mut session);
+    session.skip_ahead(FALLBACK);
+    assert_eq!(session.update().again_in, None);
+    assert_eq!(session.take_notice(), None);
+    assert_eq!(session.playlist().len(), 1);
+}
+
+#[test]
 fn files_join_the_playlist() {
     let folder = TempFolder::new();
     folder.write("list.m3u", "");

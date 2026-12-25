@@ -70,7 +70,7 @@ pub struct Entry {
     pub kind: Kind,
 }
 
-/// What an [`Entry`] is. The order is the one for browsing.
+/// What a name in a folder stands for. The order is the one for browsing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     /// Something to open.

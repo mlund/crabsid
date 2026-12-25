@@ -30,3 +30,7 @@ amiga = ["dep:delharc", "dep:suppaftp", "dep:uade"]
 cpal = ["dep:cpal"]
 # Sessions with fake tunes, for the tests of frontends.
 testing = []
+
+[[example]]
+name = "play"
+required-features = ["cpal"]

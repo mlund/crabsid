@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Mikael Lund
+
+//! A whole player in one file: finds a tune, and plays from there.
+//!
+//! Give the way there, one name or beginning of a name at a time:
+//!
+//! ```sh
+//! cargo run -p crabsid-core --example play --features cpal -- HVSC DEMOS A-F
+//! ```
+//!
+//! Without a tune at the end, it lists what there is.
+
+use crabsid_core::{AudioOutput, Kind, PlatformSettings, Session, Settings, Start};
+use std::error::Error;
+use std::thread;
+use std::time::Duration;
+
+/// Loads and plays whatever is due, and says when to look again. Tells of
+/// problems, and carries on.
+fn wait(session: &mut Session) -> Option<Duration> {
+    let again_in = session.update().again_in;
+    if let Some(problem) = session.take_notice() {
+        eprintln!("{problem}");
+        session.dismiss_notice();
+        if session.is_paused() {
+            session.toggle_pause();
+        }
+        return Some(Duration::ZERO);
+    }
+    again_in
+}
+
+/// Opens the row that begins with `name`, and waits until it is there.
+fn open(session: &mut Session, name: &str) -> Result<(), Box<dyn Error>> {
+    let rows = session.view().rows;
+    let row = rows.iter().position(|(label, _)| label.starts_with(name));
+    session.select(row.ok_or_else(|| format!("there is no {name} here"))?);
+    session.open_selected();
+    while session.loading().is_some() {
+        thread::sleep(wait(session).unwrap_or_default());
+    }
+    Ok(())
+}
+
+fn list(session: &Session) {
+    let view = session.view();
+    println!("{}:", view.title);
+    for (label, kind) in view.rows {
+        println!("  {label}{}", if kind == Kind::Folder { "/" } else { "" });
+    }
+}
+
+/// Plays until nothing follows, and tells of each new tune.
+fn play(session: &mut Session) {
+    let mut playing = None;
+    while let Some(again_in) = wait(session) {
+        let tune = session.info();
+        let now = Some((session.source().map(str::to_owned), tune.subsong));
+        if now != playing {
+            let (song, songs) = (tune.subsong, tune.subsongs);
+            println!("{} by {} ({song}/{songs})", tune.title, tune.author);
+            playing = now;
+        }
+        thread::sleep(again_in);
+    }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let audio = AudioOutput::probe()?;
+    let mut settings = Settings::new(PlatformSettings::default(), audio.sample_rate);
+    // Leaves the user's playlist alone: this one does not exist, nor is it saved.
+    settings.playlist = "example.m3u".into();
+    let mut session = Session::open(settings, Start::Idle)?;
+    let _sound = audio.start(session.audio_source())?;
+
+    for name in std::env::args().skip(1) {
+        open(&mut session, &name)?;
+    }
+    if session.source().is_some() {
+        play(&mut session);
+    } else {
+        list(&session);
+    }
+    Ok(())
+}

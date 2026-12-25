@@ -4,7 +4,38 @@
 //! Music from old computers: finding it, playing it, and what plays next. All of
 //! CrabSID but its looks, for any frontend.
 //!
-//! Start with [`Session::open`].
+//! [`Session`] is all there is to it. A frontend sends it commands, such as
+//! [`play_entry`](Session::play_entry), calls [`update`](Session::update) when it is
+//! told to, and draws what it finds.
+//!
+//! ```no_run
+//! use crabsid_core::{PlatformSettings, Session, Settings, Start};
+//!
+//! # fn draw(_: &Session, _: Option<&str>) {}
+//! # const SAMPLE_RATE: u32 = 48_000;
+//! let settings = Settings::new(PlatformSettings::default(), SAMPLE_RATE);
+//! let mut session = Session::open(settings, Start::Playlist { song: None })?;
+//!
+//! // For your sound output to call, on whatever thread it likes.
+//! let mut fill = session.audio_source();
+//! std::thread::spawn(move || fill(&mut [[0.0; 2]; 512]));
+//!
+//! // Without `again_in`, a real frontend waits for the user instead.
+//! while let Some(again_in) = session.update().again_in {
+//!     let problem = session.take_notice();
+//!     draw(&session, problem.as_deref());
+//!     // Once the user has read it.
+//!     session.dismiss_notice();
+//!     std::thread::sleep(again_in);
+//! }
+//! # Ok::<(), crabsid_core::OpenError>(())
+//! ```
+//!
+//! # Features
+//!
+//! - `c64` and `amiga`, both on by default: the music to play.
+//! - `cpal`: `AudioOutput`, for those without a sound output of their own.
+//! - `testing`: sessions with fake tunes, for the tests of frontends.
 
 #![deny(missing_docs)]
 #![cfg_attr(
