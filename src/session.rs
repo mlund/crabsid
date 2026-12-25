@@ -36,7 +36,7 @@ const FOLDER: &str = "crabsid";
 /// What to play, and with what.
 pub struct Settings {
     /// Preferences for each kind of computer.
-    pub platforms: platform::Options,
+    pub platforms: platform::Settings,
     /// Of the audio output, which the caller provides.
     pub sample_rate: u32,
     /// Loaded if it exists, and otherwise made up.
@@ -53,7 +53,7 @@ pub struct Settings {
 
 impl Settings {
     /// The user's own playlist, home and cache.
-    pub fn new(platforms: platform::Options, sample_rate: u32) -> Self {
+    pub fn new(platforms: platform::Settings, sample_rate: u32) -> Self {
         let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         Self {
             platforms,

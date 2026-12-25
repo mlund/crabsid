@@ -7,6 +7,7 @@
 
 mod audio;
 mod browser;
+mod cli;
 mod collection;
 mod config;
 mod engine;
@@ -20,69 +21,14 @@ mod tui;
 
 use audio::AudioOutput;
 use clap::Parser;
+use cli::Args;
 use config::Config;
-use session::{OpenError, Session, Settings, Start};
-use std::path::PathBuf;
+use session::{OpenError, Session};
 use std::thread;
 use std::time::Duration;
 
 /// How long to wait at a time when nothing plays, without a TUI.
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
-
-#[derive(Parser)]
-#[command(
-    name = "crabsid",
-    version,
-    about = "Player for music from old computers, in pure Rust"
-)]
-struct Args {
-    /// Music file(s) to play or add to playlist
-    #[arg(name = "FILE")]
-    files: Vec<PathBuf>,
-
-    /// Path to .m3u playlist file
-    #[arg(short = 'l', long)]
-    playlist: Option<PathBuf>,
-
-    /// Song number to play first (default: the one saved in the playlist, or else
-    /// the tune's own). It is an error if the tune has no such song
-    #[arg(short, long)]
-    song: Option<u16>,
-
-    /// Disable TUI and use simple text output
-    #[arg(long)]
-    no_tui: bool,
-
-    /// Maximum song playtime in seconds before advancing
-    #[arg(long, default_value = "180")]
-    playtime: u64,
-
-    #[command(flatten)]
-    platforms: platform::Options,
-}
-
-impl Args {
-    /// Files the user asked for, or nobody to tell, make a problem an error. The
-    /// TUI starts a playlist itself, without waiting for downloads.
-    const fn start(&self) -> Start {
-        let song = self.song;
-        match (self.no_tui, self.files.is_empty()) {
-            (true, _) => Start::Only { song },
-            (false, true) => Start::Playlist { song },
-            (false, false) => Start::First { song },
-        }
-    }
-
-    fn settings(self, sample_rate: u32) -> Settings {
-        let mut settings = Settings::new(self.platforms, sample_rate);
-        settings.files = self.files;
-        settings.default_length = Duration::from_secs(self.playtime);
-        if let Some(playlist) = self.playlist {
-            settings.playlist = playlist;
-        }
-        settings
-    }
-}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();

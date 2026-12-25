@@ -539,16 +539,18 @@ fn only_sessions_that_play_on_load_indexes() {
 
 /// Settings that keep away from the user's own files, and from the network.
 fn settings(folder: &TempFolder) -> Settings {
-    #[cfg(feature = "c64")]
-    let args = ["--hvsc-url", "file:///nowhere"];
-    #[cfg(not(feature = "c64"))]
-    let args = [];
-    let options = crate::platform::testing::parse(&args).unwrap();
+    let platforms = platform::Settings {
+        #[cfg(feature = "c64")]
+        c64: platform::C64Settings {
+            hvsc_url: "file:///nowhere".into(),
+            ..Default::default()
+        },
+    };
     Settings {
         playlist: folder.path().join("list.m3u"),
         caches: None,
         home: None,
-        ..Settings::new(options, SAMPLE_RATE)
+        ..Settings::new(platforms, SAMPLE_RATE)
     }
 }
 
