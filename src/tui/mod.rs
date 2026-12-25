@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::browser::Browser;
-use crate::sequencer::{Sequencer, Start};
+use crate::sequencer::Sequencer;
 use crate::task;
 
 const TARGET_FPS: u64 = 30;
@@ -33,8 +33,8 @@ pub struct TuiConfig {
     pub sequencer: Sequencer,
     pub playlist_path: PathBuf,
     pub focus_collections: bool,
-    /// What to play first.
-    pub start: Start,
+    /// The playlist entry to select first.
+    pub playlist_row: usize,
     pub playlist_modified: bool,
     pub browser: Browser,
     pub color_scheme: usize,

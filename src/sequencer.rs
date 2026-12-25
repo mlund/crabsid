@@ -52,9 +52,9 @@ pub enum Choice {
 /// Why a tune that was on its way does not play.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trouble {
-    /// Its turn is over.
+    /// It was due, or came from the playlist, or does not open.
     Skipped(String),
-    /// The user's choice cannot be loaded. The music is not affected.
+    /// The user's choice in a listing cannot be loaded; the music plays on.
     NotLoaded(String),
 }
 
@@ -105,13 +105,13 @@ impl Pending {
     }
 }
 
-/// The entry to play at `next`. The last one repeats, unless it is the one that
+/// The entry to play at `next`. The last one repeats, unless it has
 /// `failed`: trying again would only repeat the error.
-fn upcoming(playlist: &Playlist, next: usize, failed: Option<&Track>) -> Option<usize> {
+fn upcoming(playlist: &Playlist, next: usize, failed: &[Track]) -> Option<usize> {
     let last = playlist.len().checked_sub(1)?;
     let is_repeat = next > last;
     let last_track = Track::from_source(&playlist.entries[last].source);
-    let is_dead_end = is_repeat && failed == Some(&last_track);
+    let is_dead_end = is_repeat && failed.contains(&last_track);
     (!is_dead_end).then_some(next.min(last))
 }
 
@@ -158,50 +158,43 @@ pub struct Sequencer {
     clock: Clock,
     /// Where the tunes come from. None until one has been chosen.
     active: Option<Queue>,
+    /// The subsong the user asked for, until a track has been taken for it.
+    asked: Option<u16>,
     pending: Option<Pending>,
     /// Whether the user paused after asking for the track on its way.
     keep_paused: bool,
-    /// The latest track that would not play, until another does.
-    failed: Option<Track>,
+    /// Tracks that would not play, until another does.
+    failed: Vec<Track>,
     /// Where the current tune came from.
     source: Option<String>,
 }
 
 impl Sequencer {
-    pub fn new(player: Player, playlist: Playlist, default_length: Duration) -> Self {
+    pub fn new(player: Player, playlist: Playlist, default_length: Duration, start: Start) -> Self {
+        let (next, stage, asked, source) = match start {
+            Start::Idle => (None, Stage::Playing, None, None),
+            // As if another tune had just ended: if the first cannot be played,
+            // the next one is.
+            Start::Playlist(asked) => (Some(0), Stage::Ended, asked, None),
+            Start::Playing(index) => {
+                let entry = playlist.entries.get(index);
+                let source = entry.map(|entry| entry.source.clone());
+                (Some(index + 1), Stage::Playing, None, source)
+            }
+        };
         Self {
             player,
             playlist,
             default_length,
-            stage: Stage::Playing,
+            stage,
             clock: Clock::start(),
-            active: None,
+            active: next.map(|next| Queue::Playlist { next }),
+            asked,
             pending: None,
             keep_paused: false,
-            failed: None,
-            source: None,
+            failed: vec![],
+            source,
         }
-    }
-
-    /// Must come first, and only once.
-    pub fn start(&mut self, start: Start) -> Option<Step> {
-        let next = match start {
-            Start::Idle => return None,
-            Start::Playlist(_) => 0,
-            Start::Playing(index) => index + 1,
-        };
-        self.active = Some(Queue::Playlist { next });
-        let Start::Playlist(asked) = start else {
-            return None;
-        };
-        // As if another tune had just ended: if this one cannot be played, the
-        // next one is.
-        self.stage = Stage::Ended;
-        let step = self.take_next();
-        if let Some(pending) = &mut self.pending {
-            pending.asked = asked;
-        }
-        step
     }
 
     /// Moves on if the current subsong is over: to the next subsong, or else to
@@ -250,7 +243,11 @@ impl Sequencer {
             }
             Err(why) => Err(Trouble::Skipped(why.to_string())),
         };
-        self.failed = outcome.is_err().then_some(track);
+        if outcome.is_ok() {
+            self.failed.clear();
+        } else {
+            self.failed.push(track);
+        }
         outcome
     }
 
@@ -282,7 +279,7 @@ impl Sequencer {
     fn take_next(&mut self) -> Option<Step> {
         let (pending, cue) = match self.active.as_mut()? {
             Queue::Playlist { next } => {
-                let index = upcoming(&self.playlist, *next, self.failed.as_ref())?;
+                let index = upcoming(&self.playlist, *next, &self.failed)?;
                 *next = index + 1;
                 (
                     Pending::entry(&self.playlist.entries[index]),
@@ -300,7 +297,10 @@ impl Sequencer {
             }
         };
         let track = pending.track.clone();
-        self.pending = Some(pending);
+        self.pending = Some(Pending {
+            asked: self.asked.take(),
+            ..pending
+        });
         Some(Step { track, cue })
     }
 
@@ -383,13 +383,14 @@ impl Sequencer {
     /// The track on its way will not arrive, as the user wished. `known` is the
     /// length of the current subsong.
     pub fn cancel(&mut self, known: Option<Duration>) {
-        if self.pending.take().is_none() {
+        let Some(pending) = self.pending.take() else {
             return;
-        }
-        // Keeps the next one from loading right away again.
+        };
+        // Keeps the next one from loading right away again. A choice given up is
+        // no reason to stop.
         match self.stage {
             Stage::Playing if self.is_over(known) => self.clock.restart(),
-            Stage::Ended => self.stage = Stage::Stopped,
+            Stage::Ended if pending.chosen.is_none() => self.stage = Stage::Stopped,
             _ => {}
         }
     }
@@ -554,17 +555,17 @@ mod tests {
     }
 
     impl Desk {
-        fn with(entries: &[&str]) -> Self {
+        fn with(entries: &[&str], start: Start) -> Self {
             let mut playlist = Playlist::default();
             for entry in entries {
                 playlist.add(entry, None);
             }
-            Self::of(playlist)
+            Self::of(playlist, start)
         }
 
-        fn of(playlist: Playlist) -> Self {
+        fn of(playlist: Playlist, start: Start) -> Self {
             let player = Player::new(Box::new(open));
-            let sequencer = Sequencer::new(player, playlist, Duration::from_secs(180));
+            let sequencer = Sequencer::new(player, playlist, Duration::from_secs(180), start);
             Self {
                 sequencer,
                 wanted: None,
@@ -572,14 +573,10 @@ mod tests {
         }
 
         fn starting(entries: &[&str]) -> Self {
-            let mut desk = Self::with(entries);
-            desk.start(Start::Playlist(None));
+            let mut desk = Self::with(entries, Start::Playlist(None));
+            desk.time_is_up();
             desk.arrive().unwrap();
             desk
-        }
-
-        fn start(&mut self, start: Start) {
-            self.wanted = self.sequencer.start(start).map(|step| step.track);
         }
 
         /// The current subsong's time is up.
@@ -654,16 +651,14 @@ mod tests {
 
     #[test]
     fn nothing_starts_by_itself() {
-        let mut desk = Desk::with(&["a"]);
-        desk.start(Start::Idle);
+        let mut desk = Desk::with(&["a"], Start::Idle);
         assert_eq!(desk.next(), "");
     }
 
     #[test]
     fn playlist_goes_on_from_the_entry_the_player_has() {
-        let mut desk = Desk::with(&["a", "b", "c", "d"]);
-        desk.start(Start::Playing(1));
-        assert!(desk.wanted.is_none());
+        let mut desk = Desk::with(&["a", "b", "c", "d"], Start::Playing(1));
+        assert!(desk.sequencer.advance(None).unwrap().is_none());
         assert_eq!(desk.next(), "c");
     }
 
@@ -682,8 +677,8 @@ mod tests {
     #[test]
     fn broken_entry_is_passed() {
         for broken in ["lost", "bad"] {
-            let mut desk = Desk::with(&[broken, "b"]);
-            desk.start(Start::Playlist(None));
+            let mut desk = Desk::with(&[broken, "b"], Start::Playlist(None));
+            desk.time_is_up();
             assert_eq!(desk.arrive(), Err(Trouble::Skipped(broken.into())));
             assert_eq!(desk.next(), "b");
         }
@@ -691,7 +686,7 @@ mod tests {
 
     #[test]
     fn folder_plays_in_order_and_starts_over() {
-        let mut desk = Desk::with(&["a"]);
+        let mut desk = Desk::with(&["a"], Start::Idle);
         desk.choose_in(&["x", "y", "z"], 1);
         desk.arrive().unwrap();
         assert_eq!(desk.playing(), "y");
@@ -700,7 +695,7 @@ mod tests {
 
     #[test]
     fn only_tune_in_a_folder_plays_once() {
-        let mut desk = Desk::with(&["a"]);
+        let mut desk = Desk::with(&["a"], Start::Idle);
         desk.choose_in(&["x"], 0);
         desk.arrive().unwrap();
         desk.time_is_up();
@@ -709,7 +704,7 @@ mod tests {
 
     #[test]
     fn broken_tunes_in_a_folder_are_passed() {
-        let mut desk = Desk::with(&[]);
+        let mut desk = Desk::with(&[], Start::Idle);
         desk.choose_in(&["x", "bad", "lost", "y"], 0);
         desk.arrive().unwrap();
         for broken in ["bad", "lost"] {
@@ -1013,22 +1008,56 @@ mod tests {
         let mut playlist = Playlist::default();
         playlist.add("two", Some(9));
         playlist.add("two", Some(2));
-        let mut desk = Desk::of(playlist.clone());
-        desk.start(Start::Playlist(None));
+        let mut desk = Desk::of(playlist.clone(), Start::Playlist(None));
+        desk.time_is_up();
         desk.arrive().unwrap();
         assert_eq!(desk.sequencer.info().subsong, 1);
 
-        let mut desk = Desk::of(playlist.clone());
-        desk.start(Start::Playlist(Some(2)));
+        let mut desk = Desk::of(playlist.clone(), Start::Playlist(Some(2)));
+        desk.time_is_up();
         desk.arrive().unwrap();
         assert_eq!(desk.sequencer.info().subsong, 2);
 
-        let mut desk = Desk::of(playlist);
-        desk.start(Start::Playlist(Some(3)));
+        let mut desk = Desk::of(playlist, Start::Playlist(Some(3)));
+        desk.time_is_up();
         let why = "no subsong 3; the tune has 2".to_string();
         assert_eq!(desk.arrive(), Err(Trouble::Skipped(why)));
         // It was for the first tune alone.
         assert_eq!(desk.next(), "two");
         assert_eq!(desk.sequencer.info().subsong, 2);
+    }
+
+    #[test]
+    fn choice_given_up_after_the_end_lets_the_queue_go_on() {
+        let mut desk = Desk::starting(&["a", "b"]);
+        desk.choose_in(&["x", "y"], 0);
+        desk.sequencer.play_buffer();
+        desk.sequencer.poll();
+        desk.cancel();
+        assert_eq!(desk.next(), "b");
+    }
+
+    #[test]
+    fn broken_last_entry_is_remembered_until_another_tune_plays() {
+        let mut desk = Desk::starting(&["a", "lost"]);
+        desk.choose(1);
+        desk.arrive().unwrap_err();
+        desk.choose_in(&["also lost"], 0);
+        desk.arrive().unwrap_err();
+        desk.time_is_up();
+        assert!(desk.wanted.is_none());
+    }
+
+    #[test]
+    fn subsong_of_the_tune_at_the_start_can_be_added() {
+        let mut playlist = Playlist::default();
+        playlist.add("two", None);
+        let mut player = Player::new(Box::new(open));
+        player.play(&module_from("two", b""), Some(2)).unwrap();
+        let length = Duration::from_secs(180);
+        let mut sequencer = Sequencer::new(player, playlist, length, Start::Playing(0));
+        assert!(sequencer.add_current());
+        assert!(!sequencer.add_current());
+        assert_eq!(sequencer.playlist().entries[1].subsong, Some(2));
     }
 }

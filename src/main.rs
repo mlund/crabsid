@@ -121,11 +121,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let mut user_config = Config::load();
         let focus_collections = args.files.is_empty() && playlist.is_empty();
+        let default_length = Duration::from_secs(args.playtime);
+        let playlist_row = match start {
+            Start::Playing(entry) => entry,
+            _ => 0,
+        };
         let tui_config = tui::TuiConfig {
-            sequencer: Sequencer::new(player, playlist, Duration::from_secs(args.playtime)),
+            sequencer: Sequencer::new(player, playlist, default_length, start),
+            playlist_row,
             playlist_path,
             focus_collections,
-            start,
             playlist_modified,
             browser: Browser::new(collections),
             color_scheme: user_config.color_scheme,

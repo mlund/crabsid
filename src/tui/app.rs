@@ -6,7 +6,7 @@
 use crate::browser::{Browser, News};
 use crate::collection::Kind;
 use crate::engine::{EngineError, Voices};
-use crate::sequencer::{Choice, Cue, Sequencer, Start, Step, Trouble};
+use crate::sequencer::{Choice, Cue, Sequencer, Step, Trouble};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -76,7 +76,7 @@ impl App {
             untold: VecDeque::new(),
             vu_meter: VuMeter::with_voice_count(IDLE_VOICES),
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
-            playlist_row: 0,
+            playlist_row: config.playlist_row,
             playlist_path: config.playlist_path,
             browser: config.browser,
             browser_focus,
@@ -85,12 +85,6 @@ impl App {
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
         };
         app.browser.prepare(false);
-        if let Start::Playing(entry) = config.start {
-            app.playlist_row = entry;
-        }
-        if let Some(step) = app.sequencer.start(config.start) {
-            app.take(step);
-        }
         app
     }
 
@@ -364,6 +358,7 @@ mod tests {
     use crate::engine::{Engine, Frame, Module, Progress, TuneInfo};
     use crate::player::Player;
     use crate::playlist::Playlist;
+    use crate::sequencer::Start;
     use crossterm::event::KeyCode;
 
     /// What a file's first byte makes the fake engine do.
@@ -433,11 +428,12 @@ mod tests {
 
     /// An app that starts with its playlist.
     fn app_starting(name: &str, kinds: &[u8], subsong: Option<u16>) -> App {
-        let config = config(playlist_of(name, kinds), Browser::new(vec![]));
+        let playlist = playlist_of(name, kinds);
         let mut app = App::new(TuiConfig {
-            start: Start::Playlist(subsong),
-            ..config
+            sequencer: sequencer(playlist, Start::Playlist(subsong)),
+            ..config(Playlist::default(), Browser::new(vec![]))
         });
+        app.update();
         settle(&mut app);
         app
     }
@@ -454,11 +450,15 @@ mod tests {
         playlist
     }
 
+    fn sequencer(playlist: Playlist, start: Start) -> Sequencer {
+        Sequencer::new(Player::new(Box::new(open)), playlist, FALLBACK, start)
+    }
+
     fn config(playlist: Playlist, browser: Browser) -> TuiConfig {
         TuiConfig {
             focus_collections: playlist.is_empty(),
-            start: Start::Idle,
-            sequencer: Sequencer::new(Player::new(Box::new(open)), playlist, FALLBACK),
+            playlist_row: 0,
+            sequencer: sequencer(playlist, Start::Idle),
             playlist_path: PathBuf::new(),
             playlist_modified: false,
             browser,
@@ -627,10 +627,11 @@ mod tests {
     #[test]
     fn playlist_goes_on_from_the_file_that_plays() {
         let kinds = [CRASHES, CRASHES, ENDS, STEADY];
-        let config = config(playlist_of("file", &kinds), Browser::new(vec![]));
+        let playlist = playlist_of("file", &kinds);
         let mut app = App::new(TuiConfig {
-            start: Start::Playing(2),
-            ..config
+            sequencer: sequencer(playlist, Start::Playing(2)),
+            playlist_row: 2,
+            ..config(Playlist::default(), Browser::new(vec![]))
         });
         assert_eq!(app.playlist_row(), Some(2));
         app.sequencer.skip_ahead(FALLBACK);
