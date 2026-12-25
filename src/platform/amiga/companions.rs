@@ -456,7 +456,7 @@ mod tests {
         let nearby = Nearby::read(&folder.path().join("tunes"), "mdat.x").0;
         let size: usize = nearby.values().map(Vec::len).sum();
         assert!(size as u64 <= LARGEST_FILE);
-        assert!(nearby.len() <= MOST_FILES);
+        assert!((MOST_FILES - MOST_NAMESAKES..=MOST_FILES).contains(&nearby.len()));
         for (path, is_there) in [
             ("smpl.x", true),
             ("big.x", false),
