@@ -370,14 +370,15 @@ impl Sequencer {
                 }
             }
         };
-        let track = pending.track.clone();
+        let (track, saved) = (pending.track.clone(), pending.saved);
         if let Some(old) = self.pending.replace(pending)
             && old.chosen.is_none()
         {
             self.replaced = Some(old);
         }
         // Choosing it as well makes it the user's to give up.
-        self.replaced.take_if(|old| old.track == track);
+        self.replaced
+            .take_if(|old| old.track == track && old.saved == saved);
         // Choosing a tune is asking for music.
         self.keep_paused = false;
         Some(track)
@@ -1114,6 +1115,21 @@ mod tests {
         desk.choose_in(&["bad", "y"], 0);
         desk.arrive().unwrap_err();
         assert_eq!(desk.next(), "y");
+    }
+
+    // The same file, but not the same entry.
+    #[test]
+    fn tune_comes_back_after_another_of_its_subsongs_is_given_up() {
+        let mut playlist = Playlist::default();
+        for (source, subsong) in [("a", None), ("two", Some(1)), ("c", None), ("two", Some(2))] {
+            playlist.add(source, subsong);
+        }
+        let mut desk = Desk::of(playlist, Start::Playing(0));
+        desk.time_is_up();
+        desk.choose(3);
+        desk.cancel();
+        assert_eq!(desk.next(), "two");
+        assert_eq!(desk.sequencer.info().subsong, 1);
     }
 
     #[test]

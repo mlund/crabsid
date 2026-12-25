@@ -631,9 +631,11 @@ mod tests {
         let mut app = App::new(TuiConfig {
             sequencer: sequencer(playlist, Start::Playing(2)),
             playlist_row: 2,
+            focus_collections: false,
             ..config(Playlist::default(), Browser::new(vec![]))
         });
         assert_eq!(app.playlist_row(), Some(2));
+        press(&mut app, &[KeyCode::Tab]);
         app.sequencer.skip_ahead(FALLBACK);
         settle(&mut app);
         assert_playing!(app, STEADY);
