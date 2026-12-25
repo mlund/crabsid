@@ -55,10 +55,10 @@ mod tests {
 
     #[cfg(feature = "amiga")]
     #[test]
-    fn amiga_builds_have_unexotica() {
+    fn amiga_builds_have_its_archives() {
         let kit = Settings::default().install(None);
-        let mut names = kit.collections.iter().map(|collection| collection.name());
-        assert!(names.any(|name| name == "UnExoticA"));
+        let names: Vec<_> = kit.collections.iter().map(|it| it.name()).collect();
+        assert!(names.ends_with(&["UnExoticA", "Modland"]), "{names:?}");
     }
 
     // Invariant: a build works with any set of platforms, even none.

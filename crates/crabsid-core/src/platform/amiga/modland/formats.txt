@@ -1,0 +1,154 @@
+# Modland's folders with music that UADE plays, and how those tunes are named:
+# `tag.title` or `title.tag`. Other files there are samples and the like.
+# The folder has to be listed, as unrelated formats share many tags.
+# Where it says `shared`, tunes also use files that are not named like them.
+# Delitracker Custom needs nothing from its `instr` folders: tunes sound the same without.
+AHX	ahx
+AM Composer	amc
+AProSys	aps
+Actionamics	ast
+Activision Pro	avp
+Anders Oland	hot
+Arpeggiator	arp
+Art And Magic	aam
+Art Of Noise	aon
+Ashley Hogg	ash
+Audio Sculpture	adsc mod
+BP SoundMon 2	bp
+BP SoundMon 3	bp3
+Beathoven Synthesizer	bss
+Ben Daglish	bd
+Ben Daglish SID	bds
+Chiptracker	mod
+Core Design	core
+CustomMade	cm
+Darius Zendeh	dz
+Dave Lowe	dl
+Dave Lowe New	dln
+David Hanney	dh
+David Whittaker	dw
+Delitracker Custom	cus cust
+Delta Music	dm
+Delta Music 2	dm2
+Delta Packer	dp
+Desire	dsr
+Digibooster	digi
+Digital Mugician	dmu mug
+Digital Mugician 2	mug
+Digital Sonix And Chrome	dsc
+Digital Sound Studio	dss
+Dirk Bialluch	tpu
+Dynamic Synthesizer	dns
+EarAche	ea
+Electronic Music System	ems
+Electronic Music System v6	ems
+Face The Music	ftm
+Fashion Tracker	ex
+Follin Player II	tf
+Forgotten Worlds	fw
+Fred Gray	gray
+FredMon	fred
+Future Composer 1.3	smod
+Future Composer 1.4	fc
+Future Composer BSI	bsi
+Future Player	fp
+Game Music Creator	gmc
+GlueMon	glue
+Hippel	hip
+Hippel 7V	hip7
+Hippel COSO	hipc
+Hippel ST COSO	soc hst	shared
+His Master's Noise	mod
+Howie Davies	hd
+Images Music System	ims
+InStereo!	is
+InStereo! 2.0	is20
+Infogrames	dum	shared
+JamCracker	jam
+Janko Mrsic-Flogel	jmf
+Jason Brooke	jb
+Jason Page	jpn
+Jason Page Old	jpo
+Jeroen Tel	jt
+Kris Hatlelid	kh	shared
+Leggless Music Editor	lme
+Lionheart	lion
+MCMD	mcmd
+MIDI-Loriciel	midi
+Magnetic Fields Packer	mfp
+Maniacs Of Noise	mon
+Mark Cooksey	mc
+Mark Cooksey Old	mco mcr
+Mark II	mk2
+Maximum Effect	max	shared
+Medley	mso
+Mike Davies	md
+MultiMedia Sound	mms
+Music Assembler	ma
+MusicMaker V8	mm8 mm4
+MusicMaker V8 Old	sdata	shared
+Musicline Editor	ml
+NovoTrade Packer	ntp
+OctaMED MMD0	mmd0 med
+OctaMED MMD1	mmd1 med
+OctaMED MMD2	mmd2 med
+OctaMED MMD3	mmd3 med
+OctaMED MMDC	mmdc
+Oktalyzer	okta okt
+Paul Robotham	dat	shared
+Paul Shields	ps
+Paul Summers	snk
+Peter Verswyvelen	pvp
+Pierre Adane Packer	pap	shared
+Pretracker	prt
+Professional Sound Artists	psa
+Protracker	mod
+Protracker IFF	ptm
+Pumatracker	puma
+Quadra Composer	emod
+Quartet PSG	sqt
+Quartet ST	qts	shared
+Richard Joseph	sng
+Riff Raff	riff
+Rob Hubbard	rh
+Rob Hubbard ST	rho
+Ron Klaren	rk
+SCUMM	scumm
+Sean Connolly	scn
+Sean Conran	scr
+SidMon 1	sid
+SidMon 2	sid2
+Silmarils	mok
+Sonic Arranger	sa
+Sound Images	tw
+Sound Master	sm
+Sound Master II v1	smpro
+Sound Master II v3	sm3
+Sound Programming Language	spl
+SoundControl	sc
+SoundFX	sfx
+SoundFactory	psf
+SoundPlayer	sjs
+Soundtracker	mod
+Soundtracker 2.6	mod
+Special FX	jd
+Special FX ST	doda
+Speedy A1 System	sas
+Speedy System	ss
+Startrekker AM	mod
+Steve Barrett	sb
+SunTronic	sun
+SynTracker	synmod
+Synth Dream	sdr	shared
+Synth Pack	osp	shared
+Synthesis	syn
+TCB Tracker	tcb
+TFMX	mdat
+TFMX ST	mdat mdst
+The Musical Enlightenment	tme
+Thomas Hermann	thm
+Tomy Tracker	sg
+Unique Development	uds
+Voodoo Supreme Synthesizer	vss
+Wally Beben	wb
+YMST	ymst ym

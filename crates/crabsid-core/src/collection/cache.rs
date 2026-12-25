@@ -57,6 +57,13 @@ impl Cache {
         }
     }
 
+    /// Whether `url` has been here since before `other` came.
+    #[allow(dead_code, reason = "not every collection renews files one by one")]
+    pub fn is_older(&self, url: &str, other: &str) -> bool {
+        let kept_at = |url| fs::metadata(self.path(url)?).ok()?.modified().ok();
+        matches!((kept_at(url), kept_at(other)), (Some(at), Some(other)) if at < other)
+    }
+
     /// Keeps `files`, given with their URLs, and forgets everything else. They are
     /// safe on disk first, as the program may end at any time.
     pub fn renew(&self, files: &[(&str, &[u8])]) {

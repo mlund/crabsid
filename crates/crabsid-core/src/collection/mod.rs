@@ -263,7 +263,7 @@ pub mod testing {
     use std::time::Instant;
 
     /// Far more than anything here takes, so that a hang is a failed test.
-    const DEADLINE: Duration = Duration::from_secs(2);
+    pub const DEADLINE: Duration = Duration::from_secs(2);
 
     /// Calls `poll` until it is true.
     pub fn wait_until(mut poll: impl FnMut() -> bool) {

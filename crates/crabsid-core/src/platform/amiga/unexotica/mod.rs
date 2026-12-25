@@ -8,7 +8,8 @@ mod names;
 #[cfg(test)]
 mod testing;
 
-use super::Uade;
+use super::address::{decode, encode};
+use super::{Download, Uade};
 use crate::collection::{Cache, Collection, Entry, Kind, level};
 use crate::engine::{Format, LARGEST_FILE, Module};
 use std::collections::HashSet;
@@ -29,9 +30,6 @@ const TOP: &str = "/pub/exotica/media/audio/UnExoticA";
 /// The folder for files that only their suffix makes music, as it does many
 /// instruments. No file can be in a real one: `:` ends the name of a volume.
 const UNSURE: &str = ":unsure";
-
-/// Gets a file by its path below the archive's top.
-type Download = Box<dyn Fn(&str) -> io::Result<Vec<u8>> + Send + Sync>;
 
 /// Archives are folders here, with their tunes in them.
 pub struct Unexotica {
@@ -166,40 +164,6 @@ fn address() -> String {
     format!("ftp://{SERVER}{TOP}/")
 }
 
-/// Escapes only what an address or a line in a playlist cannot hold, as people
-/// read them.
-fn encode(path: &str) -> String {
-    let inner = path.trim_end().len();
-    let escape = |(at, letter): (usize, char)| {
-        let special = matches!(letter, '%' | '?' | '#' | '\\') || letter.is_control();
-        if special || at >= inner {
-            let mut bytes = [0; 4];
-            let bytes = letter.encode_utf8(&mut bytes).bytes();
-            bytes.map(|byte| format!("%{byte:02X}")).collect()
-        } else {
-            letter.to_string()
-        }
-    };
-    path.char_indices().map(escape).collect()
-}
-
-fn decode(text: &str) -> Option<String> {
-    let mut parts = text.split('%');
-    let mut bytes = parts.next()?.as_bytes().to_vec();
-    for part in parts {
-        let (byte, rest) = hex_byte(part)?;
-        bytes.push(byte);
-        bytes.extend(rest.as_bytes());
-    }
-    String::from_utf8(bytes).ok()
-}
-
-/// The byte that `text` starts with as two digits, and the rest.
-fn hex_byte(text: &str) -> Option<(u8, &str)> {
-    let (digits, rest) = text.split_at_checked(2)?;
-    Some((u8::from_str_radix(digits, 16).ok()?, rest))
-}
-
 /// What is in an `archive`. Of files with the same name, only the first can be
 /// told by its path.
 fn files(archive: &[u8]) -> io::Result<Vec<File>> {
@@ -258,17 +222,15 @@ fn is_archive(path: &str) -> bool {
 mod tests {
     use super::super::Uade;
     use super::super::companions::Companions;
-    use super::super::testing::{NORMAL, tracker_module};
+    use super::super::testing::{NORMAL, offline, survives_a_playlist, tracker_module};
     use super::testing::{archive, latin1_archive, newer_archive};
     use super::*;
     use crate::browser::Browser;
     use crate::browser::testing::enter;
-    use crate::collection::fetch;
     use crate::collection::testing::TempFolder;
     use crate::engine::Format;
     use crate::engine::SILENCE;
     use crate::engine::testing::{SAMPLE_RATE, render};
-    use crate::playlist::Playlist;
     use std::sync::Arc;
     use uade::players::Players;
     use uade::{CompanionFiles, CompanionPath};
@@ -420,28 +382,12 @@ mod tests {
             $(
                 #[test]
                 fn $name() {
-                    survives_a_playlist($file);
+                    let collection = serving(archive(&[($file, TEXT)]));
+                    let entries = collection.list(GOLF).unwrap();
+                    survives_a_playlist(collection, &entries[0].path, Some(2));
                 }
             )*
         };
-    }
-
-    /// Saves the tune in a playlist, and loads what that names.
-    fn survives_a_playlist(file: &str) {
-        let collection = serving(archive(&[(file, TEXT)]));
-        let entries = collection.list(GOLF).unwrap();
-        let tune = collection.fetch(&entries[0].path).unwrap();
-
-        let folder = TempFolder::new();
-        let path = folder.path().join("list.m3u");
-        let mut playlist = Playlist::default();
-        playlist.add(&tune.source, Some(2));
-        playlist.save(&path).unwrap();
-        let saved = Playlist::load(&path).unwrap().entries.remove(0);
-
-        assert_eq!(saved.subsong, Some(2));
-        let again = fetch(&[Box::new(collection)], &saved.source).unwrap();
-        assert_eq!((again.source, again.bytes), (tune.source, tune.bytes));
     }
 
     // Invariant: a tune's source leads back to it, whatever its name.
@@ -462,10 +408,6 @@ mod tests {
     /// A collection that keeps its downloads in `folder`.
     fn keeping(folder: &TempFolder, download: Download) -> Unexotica {
         Unexotica::new(Cache::new(Some(folder.path().into())), download)
-    }
-
-    fn offline() -> Download {
-        Box::new(|_| Err(io::Error::other("offline")))
     }
 
     // Invariant: an archive is downloaded once and for all.

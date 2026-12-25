@@ -3,6 +3,7 @@
 
 //! Files that a player reads besides the module, such as its samples.
 
+use super::namesakes::namesakes;
 use crate::collection::path_on_disk;
 use crate::engine::{LARGEST_FILE, Module};
 use std::borrow::Cow;
@@ -132,9 +133,11 @@ impl Nearby {
             let names = file_names(folder).into_iter();
             names.map(|name| (folder.join(&name), format!("{INSTRUMENTS}/{name}")))
         });
-        let files = namesakes(module, file_names(folder))
+        let names = file_names(folder);
+        let files = namesakes(module, names.iter().map(String::as_str))
             .into_iter()
-            .map(|name| (folder.join(&name), name));
+            .take(MOST_NAMESAKES)
+            .map(|name| (folder.join(name), name.to_string()));
         nearby.add(files);
         nearby.add(instruments.take(MOST_FILES - MOST_NAMESAKES));
         nearby
@@ -173,33 +176,6 @@ fn file_names(folder: &Path) -> Vec<String> {
     let mut names: Vec<_> = names.collect();
     names.sort();
     names
-}
-
-/// Which of `names` share the module's: `mod.x.nt` has all of `mod.x`, `smpl.x`
-/// what is after its dot, and `x.ins` what is before that of `x.mod`. The other
-/// side tells the format, which a whole folder may share, so the rarer comes first.
-fn namesakes(module: &str, names: Vec<String>) -> Vec<String> {
-    let lower = |name: &str| name.to_ascii_lowercase();
-    let before = |name: &str| lower(name.rsplit_once('.').map_or(name, |(stem, _)| stem));
-    let after = |name: &str| name.split_once('.').map(|(_, stem)| lower(stem));
-    let whole = format!("{}.", lower(module));
-
-    let others = names
-        .into_iter()
-        .filter(|name| lower(name) != lower(module));
-    let (mut found, others): (Vec<_>, Vec<_>) =
-        others.partition(|name| lower(name).starts_with(&whole));
-    let (mut rare, others): (Vec<_>, Vec<_>) = others
-        .into_iter()
-        .partition(|name| before(name) == before(module));
-    let is_alike = |name: &String| after(name).is_some() && after(name) == after(module);
-    let mut common: Vec<_> = others.into_iter().filter(is_alike).collect();
-    if common.len() < rare.len() {
-        std::mem::swap(&mut rare, &mut common);
-    }
-    found.extend(rare.into_iter().chain(common));
-    found.truncate(MOST_NAMESAKES);
-    found
 }
 
 /// Pipes and the like are left alone, as reading them might never end.
