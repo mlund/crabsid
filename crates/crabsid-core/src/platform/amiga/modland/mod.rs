@@ -446,9 +446,10 @@ mod tests {
     fn with_old_tune() -> TempFolder {
         let folder = TempFolder::new();
         keeping(&folder, serving(OLD)).fetch(SONG).unwrap();
+        // The same for all, or some would seem to be from before the list.
+        let then = SystemTime::now() - Duration::from_secs(60);
         for file in std::fs::read_dir(folder.path()).unwrap().flatten() {
             let file = std::fs::File::options().write(true).open(file.path());
-            let then = SystemTime::now() - Duration::from_secs(60);
             file.unwrap().set_modified(then).unwrap();
         }
         folder
