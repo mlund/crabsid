@@ -88,14 +88,19 @@ pub fn session(playlist: Playlist, collections: Vec<Box<dyn Collection>>, start:
     })
 }
 
-/// A session with nothing but the tune in `player`.
+/// A session with nothing but the tune in `player`, if any.
 pub fn session_of(player: Player) -> Session {
+    let start = if player.has_more() {
+        Start::Playing(0)
+    } else {
+        Start::Idle
+    };
     Session::assemble(Parts {
         player,
         collections: vec![],
         playlist: Playlist::default(),
         default_length: FALLBACK,
-        start: Start::Idle,
+        start,
         plays_on: false,
     })
 }

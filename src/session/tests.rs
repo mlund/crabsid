@@ -508,6 +508,17 @@ fn commands_reach_what_they_are_for() {
     assert!(session.browser.is_busy());
 }
 
+// Nobody would ever end it otherwise.
+#[test]
+fn session_without_a_tune_is_finished() {
+    let folder = TempFolder::new();
+    folder.write("list.m3u", "#EXTM3U");
+    let start = Start::Only { song: None };
+    let mut session = Session::open(settings(&folder), start).unwrap();
+    assert_eq!(session.update().again_in, None);
+    assert!(session.is_finished());
+}
+
 #[test]
 fn only_sessions_that_play_on_load_indexes() {
     let folder = TempFolder::new();

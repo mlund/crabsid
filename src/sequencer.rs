@@ -490,9 +490,11 @@ impl Sequencer {
         }
     }
 
-    /// Whether the music is over, and nothing follows unless the user asks for it.
+    /// Whether there is no music, and none follows unless the user asks for it.
     pub fn is_finished(&self) -> bool {
-        self.stage == Stage::Stopped && self.pending.is_none() && !self.player.has_more()
+        // Without a queue, nothing has been chosen yet.
+        let is_over = self.stage == Stage::Stopped || self.active.is_none();
+        is_over && self.pending.is_none() && !self.player.has_more()
     }
 
     /// Whether the engine may end the tune, or just did, whatever the clock says. It

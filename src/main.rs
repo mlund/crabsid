@@ -65,6 +65,9 @@ fn plain(why: OpenError) -> Box<dyn std::error::Error> {
 
 /// Waits for the tune to end, which many never do.
 fn run_simple(session: &mut Session) -> Result<(), String> {
+    if session.is_finished() {
+        return Err("Nothing to play".into());
+    }
     let tune = session.info();
     println!("Title:    {}", tune.title);
     println!("Author:   {}", tune.author);
@@ -104,6 +107,13 @@ mod tests {
         let mut session = session_of(player);
         session.audio_source()(&mut [SILENCE]);
         run_simple(&mut session)
+    }
+
+    #[test]
+    fn says_that_there_is_nothing_to_play() {
+        let player = Player::new(Box::new(|_, _| Err(EngineError::UnknownFormat)));
+        let outcome = run_simple(&mut session_of(player));
+        assert_eq!(outcome, Err("Nothing to play".into()));
     }
 
     #[test]
