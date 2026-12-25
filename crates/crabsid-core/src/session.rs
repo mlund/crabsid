@@ -149,9 +149,10 @@ struct Notice {
 ///
 /// # Notices
 ///
-/// Problems wait in line until [`take_notice`](Self::take_notice). Until the last
-/// one is taken and [dismissed](Self::dismiss_notice), no other tune starts by
-/// itself, so that the user can tell what a message is about.
+/// Problems wait in line until [`take_notice`](Self::take_notice). Look for one
+/// after every update, even if no other is due. Until the last one is taken and
+/// [dismissed](Self::dismiss_notice), no other tune starts by itself, so that the
+/// user can tell what a message is about.
 pub struct Session {
     sequencer: Sequencer,
     browser: Browser,

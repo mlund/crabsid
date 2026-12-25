@@ -20,13 +20,21 @@
 //! let mut fill = session.audio_source();
 //! std::thread::spawn(move || fill(&mut [[0.0; 2]; 512]));
 //!
-//! // Without `again_in`, a real frontend waits for the user instead.
-//! while let Some(again_in) = session.update().again_in {
+//! loop {
+//!     let again_in = session.update().again_in;
+//!     // Also when no update is due: the last one may have left a problem.
 //!     let problem = session.take_notice();
 //!     draw(&session, problem.as_deref());
-//!     // Once the user has read it.
-//!     session.dismiss_notice();
-//!     std::thread::sleep(again_in);
+//!     if problem.is_some() {
+//!         // Once the user has read it. This is a command, so update again.
+//!         session.dismiss_notice();
+//!         continue;
+//!     }
+//!     match again_in {
+//!         Some(again_in) => std::thread::sleep(again_in),
+//!         // A real frontend waits for the user, who may resume the music.
+//!         None => break,
+//!     }
 //! }
 //! # Ok::<(), crabsid_core::OpenError>(())
 //! ```
