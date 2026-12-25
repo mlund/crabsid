@@ -25,6 +25,9 @@ const UNKNOWN: &str = "_unknown";
 /// Marks the error of a file that differs from its entry in the list.
 const OUTDATED: io::ErrorKind = io::ErrorKind::InvalidData;
 
+/// Path and bytes of a file.
+type Contents = (String, Vec<u8>);
+
 pub struct Modland {
     cache: Cache,
     download: Download,
@@ -85,7 +88,7 @@ impl Modland {
         (self.download)(LIST)
     }
 
-    /// Tunes in the cache may stay: those that have changed no longer fit the list.
+    /// Tunes in the cache stay, for want of a network, but are now older than the list.
     fn renew_index(&self) -> io::Result<Arc<Index>> {
         let list = self.download_list()?;
         let index = Index::parse(&list)?;
@@ -103,23 +106,49 @@ impl Modland {
         index
     }
 
-    fn all_contents(&self, files: Vec<File>) -> io::Result<Vec<(String, Vec<u8>)>> {
-        files.into_iter().map(|file| self.contents(file)).collect()
+    /// The contents of all `files` of a tune. Those kept since before the list was
+    /// renewed may have changed, but will do if the server cannot give all of them.
+    fn all_contents(&self, files: &[File]) -> io::Result<Vec<Contents>> {
+        let is_old = |file: &File| self.cache.is_older(&address(&file.path), LIST);
+        if !files.iter().any(is_old) {
+            let download = |address: &str| (self.download)(address);
+            return self.kept_or(files, download);
+        }
+        self.download_all(files).or_else(|why| {
+            let kept = self.kept_or(files, |_| Err(io::ErrorKind::NotFound.into()));
+            kept.map_err(|_| why)
+        })
     }
 
-    /// Tries a tune again if there is a newer list than the `old` one, which may be
-    /// `why` it failed.
-    fn retry(
+    /// Keeps nothing until all is here, as an old tune may not fit new samples.
+    fn download_all(&self, files: &[File]) -> io::Result<Vec<Contents>> {
+        let download = |file: &File| {
+            let bytes = (self.download)(&address(&file.path))?;
+            Ok((file.path.clone(), checked(file, &bytes)?))
+        };
+        let contents: Vec<_> = files.iter().map(download).collect::<io::Result<_>>()?;
+        for (path, bytes) in &contents {
+            self.cache.put(&address(path), bytes);
+        }
+        Ok(contents)
+    }
+
+    /// The contents of `files`, with `download` for those that are not here yet.
+    fn kept_or(
         &self,
-        tune: &str,
-        old: &Arc<Index>,
-        why: io::Error,
-    ) -> io::Result<Vec<(String, Vec<u8>)>> {
-        let newer = (why.kind() == OUTDATED).then(|| self.newer_index(old));
-        let parts = newer.flatten().and_then(|index| index.parts(tune));
-        self.all_contents(parts.ok_or(why)?)
+        files: &[File],
+        download: impl Fn(&str) -> io::Result<Vec<u8>>,
+    ) -> io::Result<Vec<Contents>> {
+        let contents = |file: &File| {
+            let address = address(&file.path);
+            let check = |bytes: &[u8]| checked(file, bytes);
+            let bytes = self.cache.get(&address, || download(&address), check)?;
+            Ok((file.path.clone(), bytes))
+        };
+        files.iter().map(contents).collect()
     }
 
+    /// A newer list than the `old` one, if there may be any.
     fn newer_index(&self, old: &Arc<Index>) -> Option<Arc<Index>> {
         let _turn = self.take_turn();
         let index = self.index()?;
@@ -131,34 +160,42 @@ impl Modland {
     }
 
     /// Every file `tune` needs, itself first.
-    fn files(&self, tune: &str) -> io::Result<Vec<(String, Vec<u8>)>> {
-        // Without a list, the tune may still be there.
-        if let Ok(index) = self.loaded_index()
-            && let Some(parts) = index.parts(tune)
-        {
-            return self
-                .all_contents(parts)
-                .or_else(|why| self.retry(tune, &index, why));
+    fn files(&self, tune: &str) -> io::Result<Vec<Contents>> {
+        if let Ok(index) = self.loaded_index() {
+            let mut found = self.listed_files(tune, &index);
+            if may_be_outdated(found.as_ref())
+                && let Some(index) = self.newer_index(&index)
+            {
+                found = self.listed_files(tune, &index).or(found);
+            }
+            if let Some(files) = found {
+                return files;
+            }
         }
+        // Without a list, the tune may still be there.
         let bytes = (self.download)(&address(tune))?;
         Ok(vec![(tune.to_string(), bytes)])
     }
 
-    /// The contents of `file`. Servers may answer with a login page instead, which
-    /// only its size gives away: not every format shows in the content.
-    fn contents(&self, file: File) -> io::Result<(String, Vec<u8>)> {
-        let is_right = |bytes: &[u8]| {
-            if bytes.len() as u64 == file.size {
-                return Ok(bytes.to_vec());
-            }
-            let why = format!("{} is not as listed; a refresh may help", file.path);
-            Err(io::Error::new(OUTDATED, why))
-        };
-        let address = address(&file.path);
-        let download = || (self.download)(&address);
-        let bytes = self.cache.get(&address, download, is_right)?;
-        Ok((file.path, bytes))
+    /// `None` if `tune` is not in the `index`.
+    fn listed_files(&self, tune: &str, index: &Index) -> Option<io::Result<Vec<Contents>>> {
+        Some(self.all_contents(&index.parts(tune)?))
     }
+}
+
+/// Whether a newer list may give what one had: nothing, or a file of another size.
+fn may_be_outdated(found: Option<&io::Result<Vec<Contents>>>) -> bool {
+    found.is_none_or(|files| matches!(files, Err(why) if why.kind() == OUTDATED))
+}
+
+/// `bytes`, if they can be those of `file`. Servers may answer with a login page
+/// instead, which only its size gives away: not every format shows in the content.
+fn checked(file: &File, bytes: &[u8]) -> io::Result<Vec<u8>> {
+    if bytes.len() as u64 == file.size {
+        return Ok(bytes.to_vec());
+    }
+    let why = format!("{} is not as listed; a refresh may help", file.path);
+    Err(io::Error::new(OUTDATED, why))
 }
 
 impl Collection for Modland {
@@ -239,6 +276,7 @@ mod tests {
     use std::collections::HashMap;
     use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc::channel;
+    use std::time::{Duration, SystemTime};
 
     const SONG: &str = "TFMX/Chris Huelsbeck/mdat.Turrican 2";
     const SAMPLES: &str = "TFMX/Chris Huelsbeck/smpl.Turrican 2";
@@ -381,6 +419,83 @@ mod tests {
         keeping(&folder, server(&[SONG])).prepare(false).unwrap();
         let later = keeping(&folder, serving(&[(SONG, b"better")]));
         assert_eq!(later.fetch(SONG).unwrap().bytes, b"better");
+    }
+
+    /// What a tune and its samples contain.
+    fn both(tune: &Module) -> (&[u8], &[u8]) {
+        let samples = tune.siblings.as_ref().unwrap().find("smpl.Turrican 2");
+        (&tune.bytes, samples.unwrap())
+    }
+
+    // A playlist may name what is newer than the list here.
+    #[test]
+    fn new_tunes_need_no_refresh() {
+        let folder = TempFolder::new();
+        keeping(&folder, server(&[AHX])).prepare(false).unwrap();
+        for download in [server(&[SONG, SAMPLES]), offline()] {
+            let tune = keeping(&folder, download).fetch(SONG).unwrap();
+            assert_eq!(both(&tune), (SONG.as_bytes(), SAMPLES.as_bytes()));
+        }
+    }
+
+    const OLD: &[(&str, &[u8])] = &[(SONG, b"old tune"), (SAMPLES, b"old wave")];
+    /// As long as the old ones, so the list looks the same.
+    const NEW: &[(&str, &[u8])] = &[(SONG, b"new tune"), (SAMPLES, b"new wave")];
+
+    /// A cache with the old tune, from a minute ago.
+    fn with_old_tune() -> TempFolder {
+        let folder = TempFolder::new();
+        keeping(&folder, serving(OLD)).fetch(SONG).unwrap();
+        for file in std::fs::read_dir(folder.path()).unwrap().flatten() {
+            let file = std::fs::File::options().write(true).open(file.path());
+            let then = SystemTime::now() - Duration::from_secs(60);
+            file.unwrap().set_modified(then).unwrap();
+        }
+        folder
+    }
+
+    #[test]
+    fn refresh_renews_tunes_of_the_same_size() {
+        let folder = with_old_tune();
+        keeping(&folder, serving(NEW)).prepare(true).unwrap();
+        // Also after a restart, and then for good.
+        for download in [serving(NEW), offline()] {
+            let tune = keeping(&folder, download).fetch(SONG).unwrap();
+            assert_eq!(both(&tune), (&b"new tune"[..], &b"new wave"[..]));
+        }
+    }
+
+    // Invariant: a tune and its samples are of the same version.
+    #[test]
+    fn old_tunes_stay_until_all_of_the_new_one_is_here() {
+        let faulty = [
+            offline(),
+            except(SONG, None, serving(NEW)),
+            except(SAMPLES, None, serving(NEW)),
+            except(SAMPLES, Some(b"<html>Busy</html>"), serving(NEW)),
+        ];
+        let folder = with_old_tune();
+        keeping(&folder, serving(NEW)).prepare(true).unwrap();
+        for download in faulty {
+            let tune = keeping(&folder, download).fetch(SONG).unwrap();
+            assert_eq!(both(&tune), (&b"old tune"[..], &b"old wave"[..]));
+        }
+    }
+
+    #[test]
+    fn old_tunes_do_not_mix_with_longer_samples() {
+        let newer = || serving(&[(SONG, b"new tune"), (SAMPLES, b"longer wave")]);
+        let folder = with_old_tune();
+        keeping(&folder, newer()).prepare(true).unwrap();
+        let faulty = keeping(&folder, except(SONG, None, newer()));
+        assert!(faulty.fetch(SONG).is_err());
+    }
+
+    #[test]
+    fn tunes_are_not_downloaded_again_without_a_refresh() {
+        let folder = with_old_tune();
+        let tune = keeping(&folder, serving(NEW)).fetch(SONG).unwrap();
+        assert_eq!(both(&tune), (&b"old tune"[..], &b"old wave"[..]));
     }
 
     // The list is long, and a server in trouble has no better one.
