@@ -21,8 +21,7 @@ use ratatui::DefaultTerminal;
 use std::io::{self, stdout};
 use std::time::{Duration, Instant};
 
-use crate::session::Session;
-use crate::task;
+use crabsid_core::Session;
 
 const TARGET_FPS: u64 = 30;
 
@@ -38,7 +37,7 @@ pub fn run_tui(config: TuiConfig) -> io::Result<usize> {
     enable_raw_mode()?;
 
     let terminal = ratatui::init();
-    task::keep_crashes_quiet();
+    crabsid_core::keep_crashes_quiet();
     let app = App::new(config);
     let result = run_app(terminal, app);
 

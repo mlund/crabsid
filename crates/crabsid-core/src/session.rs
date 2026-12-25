@@ -371,7 +371,6 @@ impl Session {
     ///
     /// # Errors
     /// It cannot be read; the old one stays.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for other frontends"))]
     pub fn open_playlist(&mut self, path: &Path) -> io::Result<()> {
         let playlist = Playlist::load(path)?;
         if self.sequencer.replace_playlist(playlist) {
@@ -415,7 +414,6 @@ impl Session {
 
     /// Adds a file or URL to the end of the playlist. Says whether it is new.
     /// Relative paths start from the working directory.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for other frontends"))]
     pub fn add(&mut self, source: &str, song: Option<u16>) -> bool {
         // In a saved playlist they would start from its folder.
         let source = if collection::is_url(source) {
@@ -527,7 +525,6 @@ impl Session {
     }
 
     /// The file or URL of the current tune.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for other frontends"))]
     pub fn source(&self) -> Option<&str> {
         self.sequencer.source()
     }
@@ -552,7 +549,7 @@ impl Session {
     }
 
     /// As if the current subsong had played for longer.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "testing"))]
     pub fn skip_ahead(&mut self, by: Duration) {
         self.sequencer.skip_ahead(by);
     }
@@ -594,7 +591,7 @@ fn start_first(
     Ok(row)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 pub mod testing;
 #[cfg(test)]
 mod tests;

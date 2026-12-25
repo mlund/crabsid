@@ -1,36 +1,40 @@
-[package]
-name = "crabsid"
+[workspace]
+members = ["crates/crabsid-core"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 authors = ["Mikael Lund"]
 license = "GPL-3.0-or-later"
-description = "A command-line player for C64 SID and Amiga music"
 repository = "https://github.com/mlund/crabsid"
+
+[package]
+name = "crabsid"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "A command-line player for C64 SID and Amiga music"
 keywords = ["sid", "c64", "amiga", "chiptune", "music"]
 categories = ["multimedia::audio", "emulators"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-cpal = "0.17"
+crabsid-core = { path = "crates/crabsid-core", default-features = false, features = ["cpal"] }
 crossterm = "0.29"
-delharc = { version = "0.8", default-features = false, features = ["std"], optional = true }
 dirs = "6"
-md-5 = "0.10"
-mos6502 = { version = "0.9", optional = true }
 ratatui = "0.30"
-residfp = { git = "https://github.com/mlund/residfp", features = ["ekv-filter"], optional = true }
 serde = { version = "1", features = ["derive"] }
-suppaftp = { version = "13.1", default-features = false, optional = true }
 toml = "0.8"
-uade = { git = "https://github.com/mlund/uade-rs", rev = "5524174", features = ["lha"], optional = true }
-# 3.6 needs a C library for encryption, and CMake to build it.
-ureq = "~3.5"
+
+[dev-dependencies]
+crabsid-core = { path = "crates/crabsid-core", default-features = false, features = ["testing"] }
 
 [features]
 default = ["c64", "amiga"]
-# Platforms; nothing outside src/platform may need one.
-c64 = ["dep:mos6502", "dep:residfp"]
-amiga = ["dep:delharc", "dep:suppaftp", "dep:uade"]
+c64 = ["crabsid-core/c64"]
+amiga = ["crabsid-core/amiga"]
 
 # Emulating an Amiga is too slow for tests otherwise.
 [profile.dev.package]

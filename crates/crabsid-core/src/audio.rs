@@ -19,6 +19,11 @@ pub struct AudioOutput {
     pub sample_rate: u32,
 }
 
+/// Sound going out, until this is dropped.
+pub struct AudioStream {
+    _stream: Stream,
+}
+
 impl AudioOutput {
     /// Probes the system default output device.
     pub fn probe() -> Result<Self, Box<dyn Error>> {
@@ -45,7 +50,7 @@ impl AudioOutput {
 
     /// Starts the audio stream. `fill` provides stereo, which is spread over
     /// however many channels the device has.
-    pub fn start<F>(self, fill: F) -> Result<Stream, Box<dyn Error>>
+    pub fn start<F>(self, fill: F) -> Result<AudioStream, Box<dyn Error>>
     where
         F: FnMut(&mut [Frame]) + Send + 'static,
     {
@@ -56,7 +61,7 @@ impl AudioOutput {
             other => return Err(format!("unsupported audio sample format: {other:?}").into()),
         };
         stream.play()?;
-        Ok(stream)
+        Ok(AudioStream { _stream: stream })
     }
 }
 
