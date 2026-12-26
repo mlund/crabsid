@@ -13,7 +13,7 @@ const PARTIAL: &str = "partial";
 
 /// Downloaded files, exactly as they came.
 ///
-/// Problems with the disk are never errors: the file is downloaded again.
+/// Problems with the disk are no errors where the file can be downloaded again.
 pub struct Cache {
     /// Where to keep files; without it, nothing is kept.
     folder: Option<PathBuf>,
@@ -55,10 +55,16 @@ impl Cache {
 
     /// Keeps `bytes` as the contents of `url`.
     pub fn put(&self, url: &str, bytes: &[u8]) {
-        if let Some(path) = self.path(url) {
-            // Only a loss of speed: the next start downloads again.
-            let _ = store(&path, bytes);
-        }
+        // Only a loss of speed: the next start downloads again.
+        let _ = self.keep(url, bytes);
+    }
+
+    /// As [`put`](Self::put), for what cannot be had again.
+    ///
+    /// # Errors
+    /// If there is a folder, but it does not have `bytes` now.
+    pub fn keep(&self, url: &str, bytes: &[u8]) -> io::Result<()> {
+        self.path(url).map_or(Ok(()), |path| store(&path, bytes))
     }
 
     /// Whether `url` has been here since before `other` came.
