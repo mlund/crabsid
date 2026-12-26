@@ -28,9 +28,10 @@ pub struct Content {
     pub header: Header,
 }
 
-/// The format, the checksum of the rest, and one record after the other.
-pub fn encode(records: &[Record]) -> Vec<u8> {
-    let mut body = vec![];
+/// The format, the checksum of the rest, whether the scan was complete, and one record
+/// after the other.
+pub fn encode(records: &[Record], is_complete: bool) -> Vec<u8> {
+    let mut body = vec![is_complete.into()];
     for record in records {
         put_record(&mut body, record);
     }
@@ -38,19 +39,21 @@ pub fn encode(records: &[Record]) -> Vec<u8> {
     [FORMAT, checksum.bytes(), &body].concat()
 }
 
-/// The records in `bytes`, unless they are damaged or of another version.
-pub fn decode(bytes: &[u8]) -> Option<Vec<Record>> {
+/// The records in `bytes` and whether the scan was complete, unless they are damaged or
+/// of another version.
+pub fn decode(bytes: &[u8]) -> Option<(Vec<Record>, bool)> {
     let rest = bytes.strip_prefix(FORMAT)?;
     let (checksum, body) = rest.split_first_chunk::<CHECKSUM_BYTES>()?;
     if Checksum::of(body).bytes() != checksum {
         return None;
     }
     let mut body = Reader(body);
+    let is_complete = body.flag()?;
     let mut records = vec![];
     while !body.0.is_empty() {
         records.push(body.record()?);
     }
-    Some(records)
+    Some((records, is_complete))
 }
 
 fn put_record(out: &mut Vec<u8>, record: &Record) {
@@ -104,10 +107,14 @@ impl Reader<'_> {
     }
 
     fn option<T>(&mut self, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<Option<T>> {
-        match self.array()? {
-            [0] => Some(None),
-            _ => read(self).map(Some),
+        match self.flag()? {
+            false => Some(None),
+            true => read(self).map(Some),
         }
+    }
+
+    fn flag(&mut self) -> Option<bool> {
+        self.array().map(|[byte]| byte != 0)
     }
 
     fn text(&mut self) -> Option<String> {

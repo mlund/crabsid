@@ -178,6 +178,47 @@ fn first_scan_passes_over_unreadable_folders() {
     assert_eq!(host.lists(), 1);
 }
 
+/// Whether a search says that `folder` may have more.
+fn may_have_more<H: Host>(folder: &Folder<H>) -> bool {
+    let found = folder.catalog.search(&Query::new(""), 1).unwrap();
+    !found.incomplete.is_empty()
+}
+
+// Invariant: a search never claims to cover what could not be read.
+#[test]
+fn unreadable_folders_leave_a_search_incomplete() {
+    let host = disk();
+    host.lock("/home/me/Music/a");
+    let folder = Folder::new(&host);
+    assert!(now(folder.prepare(false)).is_err());
+    assert!(has(&folder, &["Blue"]) && may_have_more(&folder));
+    host.unlock();
+    now(folder.prepare(true)).unwrap();
+    assert!(has(&folder, &ALL) && !may_have_more(&folder));
+}
+
+// The same after a restart, even if the folder is not there to scan again, and with
+// nothing else new to save.
+#[test]
+fn saved_scans_tell_whether_they_are_whole() {
+    let host = disk();
+    let folder = Folder::prepared(&host);
+    let missing = MissingDrive(&host);
+    let saved_as_partial = || {
+        let folder = Folder::new(&missing);
+        assert!(now(folder.prepare(false)).is_err());
+        assert_eq!(titles(&folder), some(&ALL));
+        may_have_more(&folder)
+    };
+    assert!(!saved_as_partial());
+    host.lock("/home/me/Music/a");
+    assert!(now(folder.prepare(true)).is_err());
+    assert!(saved_as_partial());
+    host.unlock();
+    now(folder.prepare(true)).unwrap();
+    assert!(!saved_as_partial());
+}
+
 // Invariant: a failed scan changes nothing.
 #[test]
 fn missing_folder_keeps_the_last_scan() {

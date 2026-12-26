@@ -35,6 +35,8 @@ struct Scan {
     records: Vec<Record>,
     /// Of those that are music.
     table: Arc<Table>,
+    /// Whether everything could be read.
+    is_complete: bool,
 }
 
 /// The address of something that could not be read, if there was any.
@@ -44,7 +46,7 @@ impl Files {
     pub fn snapshot(&self) -> Snapshot {
         let last = self.0.get().last;
         Snapshot {
-            is_complete: last.is_some(),
+            is_complete: last.as_ref().is_some_and(|scan| scan.is_complete),
             table: last.map(|scan| scan.table.clone()),
         }
     }
@@ -63,8 +65,8 @@ impl Files {
 
     async fn use_saved(&self, host: &impl Host, id: &SourceId) {
         let saved = host.kept(&id.address(RECORDS)).await;
-        if let Some(records) = saved.and_then(|bytes| records::decode(&bytes)) {
-            let scan = Arc::new(Scan::new(records));
+        if let Some((records, is_complete)) = saved.and_then(|bytes| records::decode(&bytes)) {
+            let scan = Arc::new(Scan::new(records, is_complete));
             self.0.update(|state| {
                 state.last = Some(scan);
                 state.is_saved = true;
@@ -79,13 +81,15 @@ impl Files {
         let State { last, is_saved, .. } = self.0.get();
         let old = last.as_ref().map(|scan| &scan.records[..]);
         let (records, outcome) = look_through(host, id, listing, old.unwrap_or_default()).await;
-        let new = if is_saved && old == Some(&records) {
+        let is_complete = outcome.is_ok();
+        let is_same = |scan: &Scan| scan.is_complete == is_complete && scan.records == records;
+        let new = if is_saved && last.as_deref().is_some_and(is_same) {
             last
         } else {
-            let bytes = records::encode(&records);
+            let bytes = records::encode(&records, is_complete);
             self.0.update(|state| state.is_saved = false);
             host.keep(&id.address(RECORDS), &bytes).await?;
-            Some(Arc::new(Scan::new(records)))
+            Some(Arc::new(Scan::new(records, is_complete)))
         };
         self.0.update(|state| {
             state.last = new;
@@ -97,9 +101,13 @@ impl Files {
 }
 
 impl Scan {
-    fn new(records: Vec<Record>) -> Self {
+    fn new(records: Vec<Record>, is_complete: bool) -> Self {
         let table = Arc::new(Table::new(records.iter().filter_map(row).collect()));
-        Self { records, table }
+        Self {
+            records,
+            table,
+            is_complete,
+        }
     }
 }
 

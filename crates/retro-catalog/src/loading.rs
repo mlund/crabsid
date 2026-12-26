@@ -20,8 +20,9 @@ impl<H: Host> Catalog<H> {
     /// Local files are never kept.
     ///
     /// An ID from [`find`](Self::find) needs no preparation, but only that can tell when
-    /// a tune has changed. For any other ID, the origin is that of the first location;
-    /// if you began with an address, hold on to that one.
+    /// a tune has changed. For any other ID, the origin is that of the first location
+    /// if that is online, or else of the copy that was read; if you began with an
+    /// address, hold on to that one.
     ///
     /// # Errors
     /// If the tune is nowhere to be had, or its address has something else.
@@ -35,12 +36,11 @@ impl<H: Host> Catalog<H> {
     /// Only what has this checksum, wherever it is.
     async fn load_content(&self, checksum: Checksum) -> io::Result<Loaded> {
         let copies = self.copies(checksum);
-        let first = copies.first().ok_or(io::ErrorKind::NotFound)?;
-        let bytes = match self.at_hand(&copies, checksum).await {
-            Some(bytes) => bytes,
+        let (copy, bytes) = match self.at_hand(&copies, checksum).await {
+            Some(found) => found,
             None => self.download_exact(&copies, checksum).await?,
         };
-        Ok(loaded(first.address.clone(), bytes))
+        Ok(loaded(best_origin(&copies, copy), bytes))
     }
 
     /// Best what is known to be there, but whatever is there will do.
@@ -67,13 +67,17 @@ impl<H: Host> Catalog<H> {
     }
 
     /// The file from one of `copies` that needs no network, those kept first.
-    async fn at_hand(&self, copies: &[Copy], checksum: Checksum) -> Option<Vec<u8>> {
+    async fn at_hand<'a>(
+        &self,
+        copies: &'a [Copy],
+        checksum: Checksum,
+    ) -> Option<(&'a Copy, Vec<u8>)> {
         let online = copies.iter().filter(|copy| !copy.is_local);
         let local = copies.iter().filter(|copy| copy.is_local);
         for copy in online.chain(local) {
             let bytes = self.without_network(copy).await;
             if let Some(bytes) = bytes.filter(|it| Checksum::of(it) == checksum) {
-                return Some(bytes);
+                return Some((copy, bytes));
             }
         }
         None
@@ -87,13 +91,17 @@ impl<H: Host> Catalog<H> {
         }
     }
 
-    async fn download_exact(&self, copies: &[Copy], checksum: Checksum) -> io::Result<Vec<u8>> {
+    async fn download_exact<'a>(
+        &self,
+        copies: &'a [Copy],
+        checksum: Checksum,
+    ) -> io::Result<(&'a Copy, Vec<u8>)> {
         let mut why = io::ErrorKind::NotFound.into();
         for copy in copies.iter().filter(|copy| !copy.is_local) {
             match self.host.download(&copy.address).await {
                 Ok(bytes) if Checksum::of(&bytes) == checksum => {
                     self.keep(&copy.address, &bytes).await;
-                    return Ok(bytes);
+                    return Ok((copy, bytes));
                 }
                 Ok(_) => why = wrong(&copy.address),
                 Err(error) => why = error,
@@ -118,7 +126,7 @@ impl<H: Host> Catalog<H> {
 
     async fn online_file(&self, address: &str, expected: Option<Checksum>) -> io::Result<Vec<u8>> {
         if let Some(checksum) = expected
-            && let Some(bytes) = self.at_hand(&self.copies(checksum), checksum).await
+            && let Some((_, bytes)) = self.at_hand(&self.copies(checksum), checksum).await
         {
             return Ok(bytes);
         }
@@ -149,6 +157,15 @@ impl<H: Host> Catalog<H> {
     async fn keep(&self, address: &str, bytes: &[u8]) {
         let _ = self.host.keep(address, bytes).await;
     }
+}
+
+/// Where a playlist should point, if the file came from `read`. An online address also
+/// works on other computers, but a local file may have changed since the scan.
+fn best_origin(copies: &[Copy], read: &Copy) -> String {
+    let first = copies
+        .first()
+        .filter(|copy| !copy.is_local && read.is_local);
+    first.unwrap_or(read).address.clone()
 }
 
 fn loaded(origin: String, bytes: Vec<u8>) -> Loaded {

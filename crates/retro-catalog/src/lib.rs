@@ -152,7 +152,8 @@ pub struct Found {
     pub total: usize,
     /// The first of them.
     pub tunes: Vec<Tune>,
-    /// Those of which something is not here yet, so that a later search may find more.
+    /// Those of which something is not here yet or could not be read, so that a later
+    /// search may find more.
     /// This can be any, as words may come from every place of a tune.
     pub incomplete: Vec<SourceId>,
 }

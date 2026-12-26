@@ -290,6 +290,57 @@ fn changed_copies_are_passed_over() {
     assert_eq!(now(sources.catalog.load(&id)).unwrap().bytes, delta());
 }
 
+/// Loads the tune that is at `address` by its content, once `change` was made, and
+/// checks that the origin leads back to it.
+fn origin_after(sources: &Sources, address: &str, change: impl Fn()) -> String {
+    let place = sources.catalog.find(address).unwrap();
+    let checksum = sources.catalog.tune(&place).unwrap().checksum;
+    let tunes = sources.search(&Query::new("")).tunes;
+    let id = tunes.into_iter().find(|it| it.checksum == checksum);
+    let id = id.unwrap().id;
+    change();
+    let tune = now(sources.catalog.load(&id)).unwrap();
+    let back = sources.catalog.find(&tune.origin).unwrap();
+    let again = now(sources.catalog.load(&back)).unwrap();
+    assert_eq!(Some(tune.checksum), checksum);
+    assert_eq!((again.checksum, again.bytes), (tune.checksum, tune.bytes));
+    tune.origin
+}
+
+// Invariant: the origin of what was loaded by content leads back to that content.
+#[test]
+fn origins_are_not_of_changed_copies() {
+    const TWIN: &str = "/home/me/Music/mine/e.sid";
+    let host = world();
+    host.write(COPY, sid(7));
+    host.write(TWIN, sid(7));
+    let sources = Sources::prepared(&host);
+    let change = || host.write(COPY, sid(9));
+    assert_eq!(origin_after(&sources, TWIN, change), TWIN);
+}
+
+// The same, where the user's folder comes before HVSC.
+#[test]
+fn origins_are_not_of_changed_copies_before_hvsc() {
+    let host = world();
+    let mut catalog = Catalog::new(&host);
+    let music = catalog.add(Source::files(MUSIC));
+    let hvsc = catalog.add(Source::hvsc(URL));
+    let sources = Sources {
+        catalog,
+        hvsc,
+        music,
+    };
+    for source in [&sources.music, &sources.hvsc] {
+        now(sources.catalog.prepare(source, false)).unwrap();
+    }
+    let change = || host.write(COPY, sid(9));
+    // First downloaded, then kept.
+    for _ in 0..2 {
+        assert_eq!(origin_after(&sources, ONLINE, change), ONLINE);
+    }
+}
+
 // Invariant: nothing uncertain replaces what is kept.
 #[test]
 fn wrong_downloads_are_not_kept_for_content() {
