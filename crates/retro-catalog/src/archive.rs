@@ -100,7 +100,7 @@ struct State {
     /// Whether the server has answered this session with a list, or what it has instead,
     /// so that asking again is of little use.
     has_answered: bool,
-    /// Whether a download has timed out since the last list came.
+    /// Whether a download has timed out since the last one that arrived.
     is_silent: bool,
 }
 
@@ -332,9 +332,6 @@ impl Archive {
             return Ok(kept.files);
         }
         let files = self.download_all(host, id, parts).await;
-        if files.as_ref().is_err_and(is_silence) {
-            self.state.update(|state| state.is_silent = true);
-        }
         match files.and_then(|files| self.if_current(list, files)) {
             Ok(files) => {
                 let new = Kept {
@@ -383,7 +380,13 @@ impl Archive {
             true => encode_for_request(&path),
             false => path,
         };
-        host.download(&id.address(&path)).await
+        let result = host.download(&id.address(&path)).await;
+        match &result {
+            Ok(_) => self.state.update(|state| state.is_silent = false),
+            Err(why) if is_silence(why) => self.state.update(|state| state.is_silent = true),
+            Err(_) => (),
+        }
+        result
     }
 
     fn below_root(&self, path: &str) -> String {

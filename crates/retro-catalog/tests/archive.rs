@@ -562,6 +562,27 @@ fn silent_servers_hold_up_only_one_kept_tune() {
     assert_eq!(contents(&archive.load(SONG).unwrap()), CORRECTED);
 }
 
+// Any file that arrives tells that the server is back.
+#[test]
+fn downloads_end_the_silence() {
+    const NEW: &str = "Usual/You/uncached.tune";
+    let host = Fake::default();
+    publish(&host, &[FILES, &[(NEW, b"uncached")]].concat());
+    let archive = Archive::new(&host);
+    for path in [SONG, OTHER] {
+        archive.load(path).unwrap();
+    }
+    archive.prepare(true).unwrap();
+    correct_samples(&host);
+    host.is_silent.set(true);
+    archive.load(OTHER).unwrap();
+    assert_eq!(contents(&archive.load(SONG).unwrap()), OLD_SONG);
+
+    host.is_silent.set(false);
+    assert_eq!(archive.load(NEW).unwrap().bytes, b"uncached");
+    assert_eq!(contents(&archive.load(SONG).unwrap()), CORRECTED);
+}
+
 // Each may count without the other.
 #[test]
 fn refreshes_of_two_programs_both_count() {

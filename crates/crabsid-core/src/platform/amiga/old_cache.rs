@@ -31,6 +31,9 @@ pub fn convert(cache: &Cache, root: &str) {
 struct OldCache<'a> {
     cache: &'a Cache,
     root: &'a str,
+    /// Tells what is there in the new form already, and still good.
+    new: Catalog<NewCache<'a>>,
+    modland: SourceId,
     /// The list in its new form, stored last.
     list: RefCell<Option<Vec<u8>>>,
     /// The old files that were read.
@@ -41,9 +44,13 @@ struct OldCache<'a> {
 
 impl<'a> OldCache<'a> {
     fn new(cache: &'a Cache, root: &'a str) -> Self {
+        let mut new = Catalog::new(NewCache(cache));
+        let modland = new.add(Source::modland(root));
         Self {
             cache,
             root,
+            new,
+            modland,
             list: RefCell::default(),
             used: RefCell::default(),
             has_failed: Cell::new(false),
@@ -79,14 +86,23 @@ impl<'a> OldCache<'a> {
     }
 
     fn store_list(&self) {
-        if let Some(list) = self.list.take() {
+        let list = self.list.take();
+        // One that is there in the new form is newer.
+        let needed = list.filter(|_| wait(self.new.prepare(&self.modland, false)).is_err());
+        if let Some(list) = needed {
             self.store(&self.list_address(), &list);
         }
     }
 
-    /// Whatever is there in the new form is newer.
+    /// Whether the tune is there in the new form, and so newer. Damaged ones don't count,
+    /// as the old files go.
+    fn has_new(&self, address: &str) -> bool {
+        let tune = self.new.find(address);
+        tune.is_some_and(|id| wait(self.new.load(&id)).is_ok())
+    }
+
     fn store(&self, address: &str, bytes: &[u8]) {
-        if !self.cache.has(address) && self.cache.keep(address, bytes).is_err() {
+        if self.cache.keep(address, bytes).is_err() {
             self.has_failed.set(true);
         }
     }
@@ -121,9 +137,30 @@ impl Host for &OldCache<'_> {
     async fn keep(&self, address: &str, bytes: &[u8]) -> io::Result<()> {
         if address == self.list_address() {
             self.list.replace(Some(bytes.to_vec()));
-        } else {
+        } else if !self.has_new(address) {
             self.store(address, bytes);
         }
+        Ok(())
+    }
+
+    async fn list(&self, _: &str) -> io::Result<Listing> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
+/// What is kept in the new form, without a network.
+struct NewCache<'a>(&'a Cache);
+
+impl Host for NewCache<'_> {
+    async fn download(&self, _: &str) -> io::Result<Vec<u8>> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+
+    async fn kept(&self, address: &str) -> Option<Vec<u8>> {
+        self.0.kept(address)
+    }
+
+    async fn keep(&self, _: &str, _: &[u8]) -> io::Result<()> {
         Ok(())
     }
 
@@ -226,6 +263,35 @@ mod tests {
         fill(&cache, &[(SONG, b"odd tune"), (SAMPLES, b"odd wave")]);
         assert_eq!(song(OFFLINE, &caches).unwrap(), OLD);
         assert!(!cache.has(LIST));
+    }
+
+    /// Cuts what is kept for `address`, as a failing disk may.
+    fn cut(cache: &Cache, address: &str) {
+        let bytes = cache.kept(address).unwrap();
+        cache.put(address, &bytes[..bytes.len() / 2]);
+    }
+
+    // Invariant: nothing old goes unless there is something new that plays.
+    #[test]
+    fn damaged_new_files_are_replaced() {
+        let song_address = format!("{OFFLINE}/{FILES}{SONG}");
+        let list_address = format!("{OFFLINE}/{LIST}");
+        for damaged in [
+            &[&song_address][..],
+            &[&list_address],
+            &[&song_address, &list_address],
+        ] {
+            let (caches, cache) = old_cache(&ALL);
+            start(OFFLINE, &caches);
+            damaged.iter().for_each(|address| cut(&cache, address));
+            fill(&cache, &ALL);
+            for _ in ["converted", "after a restart"] {
+                assert_eq!(song(OFFLINE, &caches).unwrap(), OLD, "{damaged:?}");
+                let collection = start(OFFLINE, &caches);
+                collection.prepare(false).unwrap();
+            }
+            assert!(!cache.has(LIST));
+        }
     }
 
     // Some old files were kept before the list, and may have been corrected since.
