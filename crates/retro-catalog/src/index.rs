@@ -74,15 +74,14 @@ impl<'a> Index<'a> {
 
     /// Incomplete sources that may add something to a search of `wanted`, or of all.
     fn missed(&self, wanted: Option<&SourceId>) -> Vec<SourceId> {
-        let of = |id: &SourceId| self.shelves.iter().find(|it| it.is(id));
-        let shares = wanted
-            .and_then(of)
-            .is_none_or(|it| it.source.has_checksums());
-        let adds = |source: &&&Source| {
-            let is_wanted = wanted.is_none_or(|id| id == source.id());
-            is_wanted || (shares && source.has_checksums())
+        // There is a shelf, or there would be no search.
+        let wanted = wanted.and_then(|id| self.shelves.iter().find(|it| it.is(id)));
+        let adds = |other: &Source, wanted: &Shelf| {
+            let shares = wanted.source.has_checksums() && other.has_checksums();
+            shares || wanted.is(other.id())
         };
-        let missed = self.incomplete.iter().filter(adds);
+        let missed = self.incomplete.iter();
+        let missed = missed.filter(|source| wanted.is_none_or(|it| adds(source, it)));
         missed.map(|source| source.id().clone()).collect()
     }
 

@@ -62,24 +62,24 @@ impl Layout for Modland {
             return vec![];
         };
         let beside = beside.iter().copied();
-        let (tunes, others): (Vec<_>, Vec<_>) = beside.partition(|it| format.title(it).is_some());
+        let (tunes, mut others): (Vec<_>, Vec<_>) =
+            beside.partition(|it| format.title(it).is_some());
         let mut companions = namesakes(name(tune), others.iter().copied());
         if format.shares {
-            let mut shared = shared(name(tune), &tunes, others);
-            shared.retain(|name| !companions.contains(name));
-            companions.extend(shared);
+            others.retain(|name| !companions.contains(name));
+            companions.extend(shared(name(tune), &tunes, others));
         }
         companions
     }
 }
 
-/// Which of `others` a tune may use although they are not named like it: those for a
+/// Which of `others`, none of them named like the tune, it may use: those for a
 /// variant of it, as `x.ins` is for `x2.dum`, or for none of the `tunes`.
 fn shared<'a>(tune: &str, tunes: &[&str], others: Vec<&'a str>) -> Vec<&'a str> {
     let lowercase = tune.to_ascii_lowercase();
     let is_variant = |name: &&str| lowercase.starts_with(&stem(name));
     let (mut shared, mut unclaimed): (Vec<_>, Vec<_>) = others.into_iter().partition(is_variant);
-    for tune in [&tune].into_iter().chain(tunes) {
+    for tune in tunes {
         let claimed = namesakes(tune, unclaimed.iter().copied());
         unclaimed.retain(|name| !claimed.contains(name));
     }

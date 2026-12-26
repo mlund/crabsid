@@ -68,13 +68,6 @@ impl Cache {
         self.path(url).map_or(Ok(()), |path| store(&path, bytes))
     }
 
-    /// Whether `url` has been here since before `other` came.
-    #[allow(dead_code, reason = "not every collection renews files one by one")]
-    pub fn is_older(&self, url: &str, other: &str) -> bool {
-        let kept_at = |url| fs::metadata(self.path(url)?).ok()?.modified().ok();
-        matches!((kept_at(url), kept_at(other)), (Some(at), Some(other)) if at < other)
-    }
-
     /// Named by a hash, so that no server can choose a path on this disk, and
     /// URLs that differ only in case do not collide.
     fn path(&self, url: &str) -> Option<PathBuf> {

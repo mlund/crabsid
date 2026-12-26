@@ -35,11 +35,13 @@ pub fn install(caches: Option<&Path>, kit: &mut Kit) {
     kit.formats.add(Uade::new());
 }
 
-#[cfg(not(test))]
-const MODLAND: &str = "https://modland.com";
+const SERVER: &str = "https://modland.com";
 /// Sessions load every index as they start, and no test should need the network.
-#[cfg(test)]
-const MODLAND: &str = "file:///nowhere/modland";
+const MODLAND: &str = if cfg!(test) {
+    "file:///nowhere/modland"
+} else {
+    SERVER
+};
 
 fn modland(url: &str, caches: Option<&Path>) -> Archive {
     let folder = caches.map(|folder| folder.join("modland"));
@@ -340,32 +342,41 @@ mod tests {
         opened.err().map(|why| why.to_string())
     }
 
+    /// Whether a tune does not play; says why.
+    fn fails(collection: &dyn Collection, uade: &Uade, tune: &Entry) -> bool {
+        let why = problem(collection, uade, tune);
+        let why = why.inspect(|why| println!("{}: {why}", tune.path));
+        why.is_some()
+    }
+
+    /// Takes `formats` until none are left. Those without a tune that plays end up in
+    /// `failed`.
+    fn try_formats(
+        collection: &dyn Collection,
+        formats: &Mutex<Vec<Vec<Entry>>>,
+        failed: &Mutex<Vec<String>>,
+    ) {
+        let uade = Uade::new();
+        let next = || formats.lock().unwrap().pop();
+        while let Some(tunes) = next() {
+            if tunes.iter().all(|tune| fails(collection, &uade, tune)) {
+                failed.lock().unwrap().push(tunes[0].path.clone());
+            }
+        }
+    }
+
     /// Asks the real server, so run it by hand with `--ignored --nocapture`.
     /// Whatever fails here should not be in the catalog's `formats.txt`.
     #[test]
     #[ignore = "needs the network"]
     fn every_real_format_plays() {
-        let collection = collection("https://modland.com", None);
+        let collection = collection(SERVER, None);
         collection.prepare(false).unwrap();
         let formats = Mutex::new(samples(&*collection));
         let failed = Mutex::new(vec![]);
         std::thread::scope(|scope| {
             for _ in 0..DOWNLOADS_AT_ONCE {
-                scope.spawn(|| {
-                    let uade = Uade::new();
-                    let next = || formats.lock().unwrap().pop();
-                    while let Some(tunes) = next() {
-                        // The first that plays will do.
-                        let fails = |tune: &Entry| {
-                            let why = problem(&*collection, &uade, tune);
-                            why.inspect(|why| println!("{}: {why}", tune.path))
-                                .is_some()
-                        };
-                        if tunes.iter().all(fails) {
-                            failed.lock().unwrap().push(tunes[0].path.clone());
-                        }
-                    }
-                });
+                scope.spawn(|| try_formats(&*collection, &formats, &failed));
             }
         });
         let failed = failed.into_inner().unwrap();
