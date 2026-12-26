@@ -6,9 +6,11 @@
 mod host;
 
 use host::{Fake, abandon, now, songlengths};
+use md5::{Digest, Md5};
 use proptest::prelude::*;
 use retro_catalog::{
-    Catalog, Entry, File, Found, Layout, Loaded, Names, Platform, Query, Source, SourceId, TuneId,
+    Catalog, Entry, File, Found, Host, Layout, Loaded, Names, Platform, Query, Source, SourceId,
+    TuneId,
 };
 use std::io;
 use std::pin::pin;
@@ -394,6 +396,28 @@ fn refresh_finds_corrections_that_the_list_does_not_tell() {
     assert_eq!(contents(&archive.load(SONG).unwrap()), OLD_SONG);
     archive.prepare(true).unwrap();
     assert_eq!(contents(&archive.load(SONG).unwrap()), CORRECTED);
+}
+
+/// `body` as it was kept before refreshes were counted.
+fn sealed(format: &str, body: &[u8]) -> Vec<u8> {
+    let format = format!("retro-catalog {format} 1\n");
+    [format.as_bytes(), &Md5::digest(body), body].concat()
+}
+
+// Users may have no network after an upgrade.
+#[test]
+fn lists_from_before_refreshes_counted_are_still_good() {
+    let host = Fake::default();
+    now((&host).keep(LIST, &sealed("list", list(FILES).as_bytes()))).unwrap();
+    let archive = Archive::prepared(&host);
+    assert_eq!(
+        archive
+            .catalog
+            .search(&Query::new("song"), 1)
+            .unwrap()
+            .total,
+        1
+    );
 }
 
 #[test]

@@ -21,6 +21,8 @@ const MOST_COMPANIONS: usize = 16;
 
 /// Marks a list that was kept.
 const LIST_FORMAT: &[u8] = b"retro-catalog list 2\n";
+/// The same, from before refreshes were counted.
+const UNCOUNTED: &[u8] = b"retro-catalog list 1\n";
 
 /// Whether another list may lead to the tune that was `found` so: this one may be older
 /// than the tune, or name files that are no longer there. A server that is silent would
@@ -28,6 +30,16 @@ const LIST_FORMAT: &[u8] = b"retro-catalog list 2\n";
 fn may_be_outdated(found: Option<&io::Result<Files>>) -> bool {
     let is_silence = |why: &io::Error| why.kind() == io::ErrorKind::TimedOut;
     found.is_none_or(|files| files.as_ref().is_err_and(|why| !is_silence(why)))
+}
+
+/// A list that was kept, and how many refreshes there were.
+fn opened(kept: &[u8]) -> Option<(&[u8], u64)> {
+    if let Some(list) = saved::open(UNCOUNTED, kept) {
+        return Some((list.rest(), 0));
+    }
+    let mut list = saved::open(LIST_FORMAT, kept)?;
+    let refreshes = list.number()?;
+    Some((list.rest(), refreshes))
 }
 
 /// Tells one state of an archive from others. A list may stay the same when files are
@@ -154,9 +166,8 @@ impl Archive {
     async fn use_kept(&self, host: &impl Host, id: &SourceId) -> bool {
         let kept = host.kept(&self.list_address(id)).await;
         let list = kept.and_then(|bytes| {
-            let mut list = saved::open(LIST_FORMAT, &bytes)?;
-            let refreshes = list.number()?;
-            self.read(id, list.rest(), refreshes).ok()
+            let (list, refreshes) = opened(&bytes)?;
+            self.read(id, list, refreshes).ok()
         });
         let is_here = list.is_some();
         if let Some(list) = list {
