@@ -87,6 +87,11 @@ impl Source {
         Self::new(root, Kind::Archive(Archive::new(layout)))
     }
 
+    /// Without them, no file is known to be the same as one elsewhere.
+    pub(crate) const fn has_checksums(&self) -> bool {
+        !matches!(self.kind, Kind::Archive(_))
+    }
+
     fn new(root: &str, kind: Kind) -> Self {
         Self {
             id: SourceId::new(root.trim_end_matches('/')),

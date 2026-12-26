@@ -86,7 +86,8 @@ pub trait Host {
     /// not answer, as others may have the same.
     ///
     /// # Errors
-    /// If there is nothing there, or no way to get it.
+    /// If there is nothing there, or no way to get it. [`io::ErrorKind::TimedOut`] if
+    /// nobody answers, which saves the user from waiting for more of the same.
     async fn download(&self, address: &str) -> io::Result<Vec<u8>>;
     /// What was last kept for `address`, if it is still here. Addresses only name what
     /// is kept: nothing goes into the user's own folders.

@@ -460,6 +460,49 @@ fn unanswered_requests_for_a_list_do_not_count() {
     assert_eq!(archive.load(SONG).unwrap().bytes, b"much better");
 }
 
+// Each request may take as long as the user's patience.
+#[test]
+fn silent_servers_are_asked_once() {
+    let host = world();
+    Archive::prepared(&host);
+    let archive = Archive::prepared(&host);
+    host.downloads();
+    host.is_silent.set(true);
+    assert!(archive.load(SONG).is_err());
+    assert_eq!(host.downloads(), 1);
+}
+
+// Invariant: a new list is used, whenever the user gives up on it.
+#[test]
+fn abandoned_lists_are_not_lost() {
+    for waits in 0..12 {
+        let host = Fake::default();
+        publish(&host, &[(OTHER, b"other")]);
+        Archive::prepared(&host);
+        let archive = Archive::prepared(&host);
+        publish(&host, FILES);
+        host.is_slow.set(true);
+        abandon(archive.catalog.load(&archive.id(SONG)), waits);
+        host.is_slow.set(false);
+        assert_eq!(contents(&archive.load(SONG).unwrap()), OLD_SONG, "{waits}");
+    }
+}
+
+#[test]
+fn only_what_may_add_something_is_missed() {
+    let host = world();
+    let mut archive = Archive::prepared(&host);
+    let hvsc = archive.catalog.add(Source::hvsc("https://hvsc.example"));
+    let incomplete = |source| {
+        let mut query = Query::new("");
+        query.source = source;
+        archive.catalog.search(&query, 1).unwrap().incomplete
+    };
+    assert_eq!(incomplete(None), [hvsc]);
+    // Files without a checksum are never the same as others.
+    assert_eq!(incomplete(Some(archive.source.clone())), []);
+}
+
 // Only web servers want escapes.
 #[test]
 fn archives_on_disk_are_read_as_they_are() {
