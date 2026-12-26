@@ -385,7 +385,7 @@ mod tests {
                 fn $name() {
                     let collection = serving(archive(&[($file, TEXT)]));
                     let entries = collection.list(GOLF).unwrap();
-                    survives_a_playlist(collection, &entries[0].path, Some(2));
+                    survives_a_playlist(Box::new(collection), &entries[0].path, Some(2));
                 }
             )*
         };

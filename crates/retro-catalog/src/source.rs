@@ -6,6 +6,7 @@
 use crate::archive::{Archive, Layout};
 use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
+use crate::modland::Modland;
 use crate::sid;
 use crate::table::Table;
 use crate::turns::Turns;
@@ -72,6 +73,12 @@ impl Source {
     /// whatever else the [`Host`] knows it by.
     pub fn files(root: &str) -> Self {
         Self::new(root, Kind::Files(Files::default()))
+    }
+
+    /// The tunes in Modland that are for the Amiga, by format and composer; `url` is that
+    /// of the server.
+    pub fn modland(url: &str) -> Self {
+        Self::archive(url, Modland)
     }
 
     /// An archive that publishes a list of its files; `root` is what all its addresses

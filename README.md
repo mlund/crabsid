@@ -26,9 +26,9 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 - **C64 playback** for PSID and supported RSID tunes, including 2SID and 3SID files with up to nine voices. PAL and NTSC timing follows the file, and you can switch between 6581 and 8580 chip models during playback.
 - **Stereo Amiga playback** for ProTracker, AHX, Future Player, and many other formats.
 - **HVSC browser and search** for the High Voltage SID Collection. Find any tune by words from its path, title, or artist.
-- **UnExoticA browser and search** for Amiga game and demo music. Find archives by composer or name in [UnExoticA](https://www.exotica.org.uk/wiki/UnExoticA).
 - **Modland browser and search** for nearly 100,000 Amiga tunes, sorted by format and composer. Combine words from both to find a tune in [Modland](https://modland.com), as in `huelsbeck turrican`. Only formats that CrabSID plays are shown.
 - **Your own SID folders.** Search them together with HVSC, by path or by the title, author, and release in each file. A tune that is in both shows up once and plays without a download.
+- **UnExoticA browser and search** for Amiga game and demo music. Find archives by composer or name in [UnExoticA](https://www.exotica.org.uk/wiki/UnExoticA).
 - **Local files and M3U playlists.** Browse music in your home folder and save playlists with file paths and URLs.
 - **Background downloads and offline playback.** Keep listening while something loads. HVSC folders, downloaded HVSC and Modland tunes, and opened UnExoticA archives are cached.
 - **Subsong navigation and auto-advance.** Jump directly to a subsong or move through them in order. HVSC song lengths determine when to advance if available.
@@ -81,7 +81,7 @@ flowchart TB
     TUI <-->|"requests and results"| Browser
     Browser --> Tasks["Background tasks · folder, tune, and index loads"]
     Browser -->|"search, labels, and song lengths"| Collections
-    Tasks --> Collections["Collections · local files, SID folders, HVSC, UnExoticA, Modland"]
+    Tasks --> Collections["Collections · HVSC, Modland, SID folders, UnExoticA, local files"]
     Collections <-->|"remote entries and indexes"| Cache["Disk cache"]
     Player --> Formats["Format registry"]
     Formats --> SID["C64 · mos6502 and residfp"]

@@ -3,9 +3,9 @@
 
 //! Files that a player reads besides the module, such as its samples.
 
-use super::namesakes::namesakes;
 use crate::collection::path_on_disk;
 use crate::engine::{LARGEST_FILE, Module};
+use retro_catalog::namesakes;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;

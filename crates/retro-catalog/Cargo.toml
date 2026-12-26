@@ -12,6 +12,8 @@ publish = false
 
 [dependencies]
 md-5 = "0.10"
+miniz_oxide = "0.8"
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }

@@ -5,8 +5,8 @@
 //!
 //! A [`Catalog`] hides where tunes come from: add each [`Source`], prepare it, then
 //! search or browse, and load what you find by its [`TuneId`]. Sources are
-//! HVSC, with its C64 tunes, folders of the user's own, and any archive that publishes
-//! a list of its files, once you describe its [`Layout`].
+//! HVSC, with its C64 tunes, Modland, with its Amiga tunes, folders of the user's own, and
+//! any archive that publishes a list of its files, once you describe its [`Layout`].
 //!
 //! It has no threads, files or networks of its own. Those are up to your [`Host`],
 //! so that the same catalog works in a browser, which may not block.
@@ -57,7 +57,9 @@ mod index;
 mod kept;
 mod loading;
 mod local;
+mod modland;
 mod names;
+mod namesakes;
 mod records;
 mod saved;
 mod shared;
@@ -65,9 +67,11 @@ mod sid;
 mod source;
 mod table;
 mod turns;
+mod unzip;
 
 pub use archive::{Layout, Names};
 pub use names::{Checksum, ParseError, TuneId};
+pub use namesakes::namesakes;
 pub use source::{Source, SourceId};
 
 use index::Index;
