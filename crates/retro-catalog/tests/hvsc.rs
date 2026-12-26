@@ -5,10 +5,11 @@
 
 mod host;
 
-use host::{Fake, abandon, now};
+use host::sid::sid;
+use host::{Fake, abandon, now, songlengths};
 use proptest::prelude::*;
-use retro_catalog::{Catalog, Checksum, Entry, Query, TuneId};
-use std::io::ErrorKind;
+use retro_catalog::{Catalog, Checksum, Entry, Loaded, Query, Source, SourceId, Tune};
+use std::io::{self, ErrorKind};
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,10 +20,10 @@ const URL: &str = "https://example.org/C64Music";
 const SONGLENGTHS: &str = "https://example.org/C64Music/DOCUMENTS/Songlengths.md5";
 const STIL: &str = "https://example.org/C64Music/DOCUMENTS/STIL.txt";
 
-const COMMANDO: &str = "HVSC/MUSICIANS/H/Hubbard_Rob/Commando.sid";
-const HAWKEYE: &str = "HVSC/MUSICIANS/T/Tel_Jeroen/Hawkeye.sid";
-const ORBYTE: &str = "HVSC/DEMOS/0-9/10_Orbyte.sid";
-const SPIJKERHOEK: &str = "HVSC/MUSICIANS/0-9/20CC/van_Santen_Edwin/Spijkerhoek.sid";
+const COMMANDO: &str = "MUSICIANS/H/Hubbard_Rob/Commando.sid";
+const HAWKEYE: &str = "MUSICIANS/T/Tel_Jeroen/Hawkeye.sid";
+const ORBYTE: &str = "DEMOS/0-9/10_Orbyte.sid";
+const SPIJKERHOEK: &str = "MUSICIANS/0-9/20CC/van_Santen_Edwin/Spijkerhoek.sid";
 const EVERYTHING: [&str; 4] = [ORBYTE, SPIJKERHOEK, COMMANDO, HAWKEYE];
 
 const LENGTHS: &str = "[Database]
@@ -69,22 +70,63 @@ fn online() -> Fake {
         .with(STIL, TITLES)
 }
 
-fn prepared(host: &Fake) -> Catalog<&Fake> {
-    let catalog = Catalog::new(host, URL);
-    now(catalog.prepare(false)).unwrap();
-    catalog
+/// A catalog with nothing but HVSC.
+struct Hvsc<'a> {
+    catalog: Catalog<&'a Fake>,
+    source: SourceId,
 }
 
-fn id(text: &str) -> TuneId {
-    text.parse().unwrap()
+impl<'a> Hvsc<'a> {
+    fn new(host: &'a Fake) -> Self {
+        let mut catalog = Catalog::new(host);
+        let source = catalog.add(Source::hvsc(URL));
+        Self { catalog, source }
+    }
+
+    async fn prepare(&self, refresh: bool) -> io::Result<()> {
+        self.catalog.prepare(&self.source, refresh).await
+    }
+
+    fn browse(&self, folder: &str) -> Option<Vec<Entry>> {
+        self.catalog.browse(&self.source, folder)
+    }
+
+    fn tune(&self, path: &str) -> Option<Tune> {
+        self.catalog.tune(&self.catalog.find(&address(path))?)
+    }
+
+    /// As from a playlist.
+    fn load(&self, path: &str) -> io::Result<Loaded> {
+        now(self
+            .catalog
+            .load(&self.catalog.find(&address(path)).unwrap()))
+    }
 }
 
-/// The IDs of everything that matches `text`.
-fn search(catalog: &Catalog<&Fake>, text: &str) -> Vec<String> {
-    let found = catalog.search(&Query::new(text), usize::MAX).unwrap();
+fn address(path: &str) -> String {
+    format!("{URL}/{path}")
+}
+
+fn prepared(host: &Fake) -> Hvsc<'_> {
+    let hvsc = Hvsc::new(host);
+    now(hvsc.prepare(false)).unwrap();
+    hvsc
+}
+
+/// The paths of everything that matches `text`.
+fn search(hvsc: &Hvsc, text: &str) -> Vec<String> {
+    let found = hvsc.catalog.search(&Query::new(text), usize::MAX).unwrap();
     assert_eq!(found.total, found.tunes.len());
-    let ids = found.tunes.iter().map(|tune| tune.id.to_string());
-    ids.collect()
+    found.tunes.iter().map(path).collect()
+}
+
+/// Where the only copy of `tune` is.
+fn path(tune: &Tune) -> String {
+    let [location] = &tune.locations[..] else {
+        panic!("{tune:?}");
+    };
+    assert_eq!(location.origin, address(&location.path));
+    location.path.clone()
 }
 
 macro_rules! search_tests {
@@ -121,18 +163,21 @@ search_tests! {
 #[test]
 fn long_results_are_cut_but_counted() {
     let host = online();
-    let found = prepared(&host).search(&Query::new("musicians"), 1).unwrap();
+    let found = prepared(&host)
+        .catalog
+        .search(&Query::new("musicians"), 1)
+        .unwrap();
     assert_eq!((found.total, found.tunes.len()), (3, 1));
-    assert_eq!(found.tunes[0].id, id(SPIJKERHOEK));
+    assert_eq!(path(&found.tunes[0]), SPIJKERHOEK);
 }
 
 #[test]
 fn unprepared_is_not_the_same_as_empty() {
     let host = online();
-    let catalog = Catalog::new(&host, URL);
-    assert_eq!(catalog.search(&Query::new("commando"), 1), None);
+    let catalog = Hvsc::new(&host);
+    assert_eq!(catalog.catalog.search(&Query::new("commando"), 1), None);
     assert_eq!(catalog.browse(""), None);
-    assert_eq!(catalog.tune(&id(COMMANDO)), None);
+    assert_eq!(catalog.tune(COMMANDO), None);
 }
 
 macro_rules! tune_tests {
@@ -141,9 +186,9 @@ macro_rules! tune_tests {
             #[test]
             fn $name() {
                 let host = online();
-                let tune = prepared(&host).tune(&id($id)).unwrap();
-                assert_eq!(tune.id, id($id));
-                assert_eq!((tune.format, tune.source), ("SID", "HVSC"));
+                let tune = prepared(&host).tune($id).unwrap();
+                assert_eq!(path(&tune), $id);
+                assert_eq!(tune.format, "SID");
                 assert_eq!(tune.title, $title);
                 assert_eq!(tune.author.as_deref(), $author);
                 assert_eq!(tune.about.as_deref(), $about);
@@ -164,9 +209,9 @@ tune_tests! {
 #[test]
 fn checksums_come_with_the_list() {
     let host = online();
-    let checksum = prepared(&host).tune(&id(COMMANDO)).unwrap().checksum;
+    let tune = prepared(&host).tune(COMMANDO).unwrap();
     let expected = "00112233445566778899aabbccddeeff";
-    assert_eq!(checksum.unwrap().to_string(), expected);
+    assert_eq!(tune.checksum.unwrap().to_string(), expected);
 }
 
 fn folder(path: &str) -> Entry {
@@ -185,39 +230,32 @@ fn folders_come_first() {
     );
     let host = Fake::default().with(SONGLENGTHS, list).with(STIL, TITLES);
     let catalog = prepared(&host);
-    let tune = |path| Entry::Tune(catalog.tune(&id(path)).unwrap());
-    assert_eq!(catalog.browse("").unwrap(), [folder("HVSC")]);
-    let top = [folder("HVSC/DEMOS"), folder("HVSC/MUSICIANS")];
-    assert_eq!(catalog.browse("HVSC").unwrap(), top);
-    let mixed = [
-        folder("HVSC/DEMOS/0-9/a"),
-        tune(ORBYTE),
-        tune("HVSC/DEMOS/0-9/A.sid"),
-    ];
-    assert_eq!(catalog.browse("HVSC/DEMOS/0-9").unwrap(), mixed);
+    let tune = |path: &str| Entry::Tune {
+        path: path.into(),
+        name: path.rsplit('/').next().unwrap().into(),
+        tune: catalog.tune(path).unwrap(),
+    };
+    let top = [folder("DEMOS"), folder("MUSICIANS")];
+    assert_eq!(catalog.browse("").unwrap(), top);
+    let mixed = [folder("DEMOS/0-9/a"), tune(ORBYTE), tune("DEMOS/0-9/A.sid")];
+    assert_eq!(catalog.browse("DEMOS/0-9").unwrap(), mixed);
 }
 
 #[test]
 fn missing_folders_are_empty() {
     let host = online();
     let catalog = prepared(&host);
-    for path in [
-        "HVSC/DEMO",
-        "HVSC/",
-        "Other",
-        "HVSC/DEMOS/0-9/10_Orbyte.sid",
-        "/",
-    ] {
+    for path in ["DEMO", "DEMOS/", "Other", "DEMOS/0-9/10_Orbyte.sid", "/"] {
         assert_eq!(catalog.browse(path).unwrap(), [], "{path}");
     }
 }
 
 /// All tunes in and below `folder`.
-fn walk(catalog: &Catalog<&Fake>, folder: &str) -> Vec<String> {
+fn walk(catalog: &Hvsc, folder: &str) -> Vec<String> {
     let entries = catalog.browse(folder).unwrap();
     let below = entries.into_iter().flat_map(|entry| match entry {
         Entry::Folder { path, .. } => walk(catalog, &path),
-        Entry::Tune(tune) => vec![tune.id.to_string()],
+        Entry::Tune { path, .. } => vec![path],
     });
     below.collect()
 }
@@ -231,26 +269,24 @@ fn every_tune_is_in_a_folder() {
     assert_eq!(tunes, EVERYTHING);
 }
 
-// An ID ends up in an address, and may come from anywhere.
+// An address may come from anywhere.
 #[test]
-fn only_plain_paths_are_ids() {
-    for text in [
+fn only_plain_paths_lead_to_tunes() {
+    let host = Fake::default();
+    let hvsc = Hvsc::new(&host);
+    for path in [
         "",
-        "HVSC",
-        "HVSC/",
-        "a.sid",
-        "Other/a.sid",
-        "HVSC//a.sid",
-        "HVSC/../a.sid",
-        "HVSC/a.txt",
-        "HVSC/./a.sid",
-        "HVSC/%2e%2e/a.sid",
-        "HVSC/..\\a.sid",
-        "HVSC/a?b.sid",
-        "HVSC/a#b.sid",
-        "HVSC/a\nb.sid",
+        "/a.sid",
+        "../a.sid",
+        "a.txt",
+        "./a.sid",
+        "%2e%2e/a.sid",
+        "..\\a.sid",
+        "a?b.sid",
+        "a#b.sid",
+        "a\nb.sid",
     ] {
-        assert!(text.parse::<TuneId>().is_err(), "{text}");
+        assert_eq!(hvsc.catalog.find(&address(path)), None, "{path}");
     }
 }
 
@@ -260,10 +296,10 @@ macro_rules! bad_list_tests {
             #[test]
             fn $name() {
                 let host = online().with($address, $bytes);
-                let catalog = Catalog::new(&host, URL);
+                let catalog = Hvsc::new(&host);
                 let why = now(catalog.prepare(false)).unwrap_err();
                 assert_eq!(why.kind(), ErrorKind::InvalidData);
-                let found = catalog.search(&Query::new("commando"), 9);
+                let found = catalog.catalog.search(&Query::new("commando"), 9);
                 assert_eq!(found.map(|it| it.total), $found);
             }
         )*
@@ -278,11 +314,8 @@ bad_list_tests! {
 }
 
 proptest! {
-    // Invariant: IDs survive being text.
     #[test]
-    fn ids_and_checksums_survive_being_text(name in "[^/%\\\\?#\\pC]{1,9}", bytes: Vec<u8>) {
-        let text = format!("HVSC/{name}.sid");
-        prop_assert_eq!(id(&text).to_string(), text);
+    fn checksums_survive_being_text(bytes: Vec<u8>) {
         let checksum = Checksum::of(&bytes);
         prop_assert_eq!(checksum.to_string().parse(), Ok(checksum));
     }
@@ -299,7 +332,7 @@ proptest! {
         let at = cut.min(TITLES.len());
         let titles = [&TITLES[..at], &junk, &TITLES[at..]].concat();
         let host = Fake::default().with(SONGLENGTHS, list).with(STIL, titles);
-        let catalog = Catalog::new(&host, URL);
+        let catalog = Hvsc::new(&host);
         let _ = now(catalog.prepare(false));
         prop_assert!(!walk(&catalog, "").is_empty());
     }
@@ -307,7 +340,7 @@ proptest! {
 
 const NEW_LENGTHS: &str = "; /DEMOS/New.sid\n5f08a730b280e54fd1e75a7046b93fdc=0:01\n";
 const NEW_TITLES: &str = "/DEMOS/New.sid\n  TITLE: Newer\n";
-const NEW: &str = "HVSC/DEMOS/New.sid";
+const NEW: &str = "DEMOS/New.sid";
 
 /// A host that has kept the old lists, although the server has new ones.
 fn renewed() -> Fake {
@@ -358,13 +391,13 @@ macro_rules! failed_refresh_tests {
                 }
                 assert!(now(catalog.prepare(true)).is_err());
                 for catalog in [catalog, prepared(&host)] {
-                    let tune = catalog.tune(&id($tune)).unwrap();
+                    let tune = catalog.tune($tune).unwrap();
                     assert_eq!(tune.about.is_some(), $about);
                 }
                 // As when a program starts with a refresh.
-                let first = Catalog::new(&host, URL);
+                let first = Hvsc::new(&host);
                 assert!(now(first.prepare(true)).is_err());
-                assert!(first.tune(&id($tune)).is_some());
+                assert!(first.tune($tune).is_some());
             }
         )*
     };
@@ -397,15 +430,29 @@ fn old_kept_lists_do_not_replace_newer_ones() {
 fn next_try_loads_only_what_is_missing() {
     let host = online();
     host.remove(STIL);
-    let catalog = Catalog::new(&host, URL);
+    let catalog = Hvsc::new(&host);
     assert!(now(catalog.prepare(false)).is_err());
     let query = Query::new("commando");
-    assert!(!catalog.search(&query, 9).unwrap().is_complete);
+    assert!(
+        !catalog
+            .catalog
+            .search(&query, 9)
+            .unwrap()
+            .incomplete
+            .is_empty()
+    );
     host.serve(STIL, TITLES);
     host.downloads();
     now(catalog.prepare(false)).unwrap();
     assert_eq!(host.downloads(), 1);
-    assert!(catalog.search(&query, 9).unwrap().is_complete);
+    assert!(
+        catalog
+            .catalog
+            .search(&query, 9)
+            .unwrap()
+            .incomplete
+            .is_empty()
+    );
     assert_eq!(search(&catalog, "arcade"), [COMMANDO]);
 }
 
@@ -439,7 +486,7 @@ fn abandoned_refresh_leaves_whole_lists() {
 fn slow_start_does_not_undo_a_refresh() {
     for waits in 1..MANY_WAITS {
         let host = online();
-        let catalog = Catalog::new(&host, URL);
+        let catalog = Hvsc::new(&host);
         host.is_slow.set(true);
         let mut start = pin!(catalog.prepare(false));
         let is_starting = abandon(start.as_mut(), waits);
@@ -475,7 +522,7 @@ impl Wake for Bell {
 #[test]
 fn next_in_turn_is_woken_when_another_gives_up() {
     let host = online();
-    let catalog = Catalog::new(&host, URL);
+    let catalog = Hvsc::new(&host);
     host.is_slow.set(true);
     let mut first = Box::pin(catalog.prepare(false));
     assert!(abandon(first.as_mut(), 1));
@@ -500,34 +547,21 @@ fn next_in_turn_is_woken_when_another_gives_up() {
 }
 
 const TUNE_URL: &str = "https://example.org/C64Music/MUSICIANS/H/Hubbard_Rob/Commando.sid";
-const DATA_OFFSET: u8 = 0x7C;
-
-/// The smallest file that can be played, unlike others with another `mark`.
-fn sid(mark: u8) -> Vec<u8> {
-    let mut file = vec![0; usize::from(DATA_OFFSET)];
-    file[..4].copy_from_slice(b"PSID");
-    file[5] = 2;
-    file[7] = DATA_OFFSET;
-    // The address to load at, then code.
-    file.extend([0, 0x10, mark]);
-    file
-}
 
 /// A list that has Commando with the checksum of `file`.
 fn list_with(file: &[u8]) -> String {
-    let checksum = Checksum::of(file);
-    format!("; /MUSICIANS/H/Hubbard_Rob/Commando.sid\n{checksum}=0:10\n")
+    songlengths(&[(COMMANDO, file)])
 }
 
-fn load(host: &Fake) -> std::io::Result<Vec<u8>> {
-    now(Catalog::new(host, URL).load(&id(COMMANDO))).map(|tune| tune.bytes)
+fn load(host: &Fake) -> io::Result<Vec<u8>> {
+    Hvsc::new(host).load(COMMANDO).map(|tune| tune.bytes)
 }
 
 // A playlist may start with a tune before the lists are here.
 #[test]
 fn tunes_load_without_lists() {
     let host = Fake::default().with(TUNE_URL, sid(1));
-    let tune = now(Catalog::new(&host, URL).load(&id(COMMANDO))).unwrap();
+    let tune = Hvsc::new(&host).load(COMMANDO).unwrap();
     assert_eq!(tune.bytes, sid(1));
     assert_eq!(tune.name, "Commando.sid");
     assert_eq!(tune.checksum, Checksum::of(&sid(1)));
@@ -539,10 +573,20 @@ fn tunes_load_without_lists() {
 // Invariant: the origin of a tune leads back to it.
 #[test]
 fn origins_lead_back() {
-    let host = online();
+    let host = Fake::default().with(TUNE_URL, sid(1)).with(STIL, TITLES);
+    host.serve(SONGLENGTHS, list_with(&sid(1)));
     for url in [URL, "https://example.org/C64Music/"] {
-        let catalog = Catalog::new(&host, url);
-        assert_eq!(catalog.find(TUNE_URL), Some(id(COMMANDO)));
+        let mut catalog = Catalog::new(&host);
+        let source = catalog.add(Source::hvsc(url));
+        // Playlists should not have to wait for the lists.
+        let early = catalog.find(TUNE_URL).unwrap();
+        assert_eq!(catalog.tune(&early), None);
+        now(catalog.prepare(&source, false)).unwrap();
+        let tune = catalog.tune(&early).unwrap();
+        for id in [early, tune.id] {
+            let loaded = now(catalog.load(&id)).unwrap();
+            assert_eq!((loaded.origin.as_str(), loaded.bytes), (TUNE_URL, sid(1)));
+        }
         for other in [
             "https://example.org/C64Music2/a.sid",
             "https://example.org/a.sid",
@@ -574,7 +618,7 @@ wrong_content_tests! {
     login_page: [b"<!DOCTYPE html>".as_slice(), &[b' '; 200]].concat(),
     empty: b"",
     cut_header: b"PSID cut sho",
-    cut_before_the_code: &sid(1)[..usize::from(DATA_OFFSET) + 2],
+    cut_before_the_code: &sid(1)[..sid(1).len() - 1],
     data_inside_the_header: { let mut file = sid(1); file[7] = 4; file },
 }
 
@@ -593,7 +637,7 @@ fn changed_tunes_are_renewed_when_possible() {
     host.serve(SONGLENGTHS, list_with(&sid(2)));
     load(&host).unwrap();
     let catalog = prepared(&host);
-    let load = || now(catalog.load(&id(COMMANDO))).unwrap().bytes;
+    let load = || catalog.load(COMMANDO).unwrap().bytes;
     host.remove(TUNE_URL);
     assert_eq!(load(), sid(1));
     host.serve(TUNE_URL, "Log in");
@@ -613,7 +657,7 @@ fn cut_downloads_do_not_replace_tunes() {
     host.serve(SONGLENGTHS, list_with(&[sid(2), sid(2)].concat()));
     host.serve(TUNE_URL, sid(2));
     let catalog = prepared(&host);
-    let load = || now(catalog.load(&id(COMMANDO))).unwrap().bytes;
+    let load = || catalog.load(COMMANDO).unwrap().bytes;
     assert_eq!(load(), sid(1));
     host.go_offline();
     assert_eq!(load(), sid(1));
@@ -625,10 +669,10 @@ fn unexpected_tunes_still_play() {
     let host = Fake::default().with(TUNE_URL, sid(1)).with(STIL, TITLES);
     host.serve(SONGLENGTHS, list_with(&sid(2)));
     let catalog = prepared(&host);
-    assert_eq!(now(catalog.load(&id(COMMANDO))).unwrap().bytes, sid(1));
+    assert_eq!(catalog.load(COMMANDO).unwrap().bytes, sid(1));
     // And are better than nothing without a network.
     host.go_offline();
-    assert_eq!(now(catalog.load(&id(COMMANDO))).unwrap().bytes, sid(1));
+    assert_eq!(catalog.load(COMMANDO).unwrap().bytes, sid(1));
 }
 
 #[test]
@@ -640,18 +684,21 @@ fn missing_tunes_say_why() {
 #[test]
 fn lengths_go_by_content() {
     let host = online();
-    let catalog = Catalog::new(&host, URL);
+    let hvsc = Hvsc::new(&host);
     let sum = |text: &str| text.parse::<Checksum>().unwrap();
     let commando = sum("00112233445566778899AABBCCDDEEFF");
-    assert_eq!(catalog.lengths(&commando), None);
-    now(catalog.prepare(false)).unwrap();
+    assert_eq!(hvsc.catalog.lengths(&commando), None);
+    now(hvsc.prepare(false)).unwrap();
     let millis =
         |lengths: Vec<Duration>| lengths.iter().map(Duration::as_millis).collect::<Vec<_>>();
     assert_eq!(
-        catalog.lengths(&commando).map(millis),
+        hvsc.catalog.lengths(&commando).map(millis),
         Some(vec![10_000, 62_500])
     );
     let hawkeye = sum("112233445566778899aabbccddeeff00");
-    assert_eq!(catalog.lengths(&hawkeye).map(millis), Some(vec![5_000]));
-    assert_eq!(catalog.lengths(&Checksum::of(b"")), None);
+    assert_eq!(
+        hvsc.catalog.lengths(&hawkeye).map(millis),
+        Some(vec![5_000])
+    );
+    assert_eq!(hvsc.catalog.lengths(&Checksum::of(b"")), None);
 }

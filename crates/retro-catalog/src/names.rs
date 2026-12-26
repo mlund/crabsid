@@ -3,39 +3,59 @@
 
 //! What tunes and files go by.
 
-use crate::hvsc;
+use crate::SourceId;
 use md5::{Digest, Md5};
 use std::error::Error;
 use std::fmt;
 use std::str::FromStr;
 
-const CHECKSUM_BYTES: usize = 16;
+pub const CHECKSUM_BYTES: usize = 16;
 
 /// Tells files apart by their content. Not safe against forgery: it is MD5, as
 /// that is what archives publish.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Checksum([u8; CHECKSUM_BYTES]);
 
-/// Leads to the same tune for as long as its archive has it. As text, for a playlist
-/// or a link, it is also the path in [`browse`](crate::Catalog::browse).
+/// Leads to a tune, as an opaque name that is also good as text.
+///
+/// Where the content of a tune is known, it alone makes the ID, so that identical
+/// files are one tune wherever they are, also after a restart or on another machine.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct TuneId(String);
+pub struct TuneId(pub(crate) Target);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Target {
+    Content(Checksum),
+    /// Whatever is at a path in a source. The path may come from anywhere, so it
+    /// has to be checked before use.
+    Place(SourceId, String),
+}
+
+const CONTENT: &str = "md5";
+const PLACE: &str = "at";
 
 impl TuneId {
-    /// That of what is at `path` in HVSC, if it can be a tune.
-    pub(crate) fn in_hvsc(path: &str) -> Option<Self> {
-        hvsc::is_tune(path).then(|| Self(format!("{}/{path}", hvsc::SOURCE)))
+    /// That of a file with this `checksum`. Tunes of several files will need one
+    /// made from all of them, so nothing else makes IDs from content.
+    pub(crate) const fn of(checksum: Checksum) -> Self {
+        Self(Target::Content(checksum))
     }
 
-    /// Where it is in HVSC.
-    pub(crate) fn hvsc_path(&self) -> &str {
-        &self.0[hvsc::SOURCE.len() + 1..]
+    pub(crate) fn at(source: &SourceId, path: &str) -> Self {
+        Self(Target::Place(source.clone(), path.to_string()))
     }
 }
 
 impl fmt::Display for TuneId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        match &self.0 {
+            Target::Content(checksum) => write!(f, "{CONTENT}:{checksum}"),
+            // With the length of the root, as nothing else tells where it ends.
+            Target::Place(source, path) => {
+                let root = source.root();
+                write!(f, "{PLACE}:{}:{root}/{path}", root.len())
+            }
+        }
     }
 }
 
@@ -43,11 +63,24 @@ impl FromStr for TuneId {
     type Err = ParseError;
 
     fn from_str(text: &str) -> Result<Self, ParseError> {
-        match text.split_once('/') {
-            Some((hvsc::SOURCE, path)) => Self::in_hvsc(path).ok_or(ParseError),
-            _ => Err(ParseError),
+        let id = match text.split_once(':') {
+            Some((CONTENT, checksum)) => Self::of(checksum.parse()?),
+            Some((PLACE, place)) => parse_place(place).ok_or(ParseError)?,
+            _ => return Err(ParseError),
+        };
+        // Or else one ID could have several texts.
+        if id.to_string() == text {
+            Ok(id)
+        } else {
+            Err(ParseError)
         }
     }
+}
+
+fn parse_place(text: &str) -> Option<TuneId> {
+    let (length, address) = text.split_once(':')?;
+    let (root, path) = address.split_at_checked(length.parse().ok()?)?;
+    Some(TuneId::at(&SourceId::new(root), path.strip_prefix('/')?))
 }
 
 /// Text that is no name of the kind asked for.
@@ -58,6 +91,14 @@ impl Checksum {
     /// That of a file with these `bytes`.
     pub fn of(bytes: &[u8]) -> Self {
         Self(Md5::digest(bytes).into())
+    }
+
+    pub(crate) const fn from_bytes(bytes: [u8; CHECKSUM_BYTES]) -> Self {
+        Self(bytes)
+    }
+
+    pub(crate) const fn bytes(&self) -> &[u8; CHECKSUM_BYTES] {
+        &self.0
     }
 }
 

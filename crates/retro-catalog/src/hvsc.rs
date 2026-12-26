@@ -3,32 +3,27 @@
 
 //! The lists that HVSC publishes about itself.
 
-use crate::{Checksum, TuneId};
+use crate::shared::Shared;
+use crate::sid::{self, decode_latin1};
+use crate::source::Snapshot;
+use crate::table::{Note, Row, Table, searchable, title, words};
+use crate::{Checksum, Host, SourceId, wrong};
 use std::collections::HashMap;
 use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 
-/// What users know the collection by, and its top folder here.
-pub const SOURCE: &str = "HVSC";
-pub const FORMAT: &str = "SID";
 /// Every tune, with its checksum and lengths.
-pub const SONGLENGTHS: &str = "DOCUMENTS/Songlengths.md5";
-pub const EXTENSION: &str = ".sid";
+const SONGLENGTHS: &str = "DOCUMENTS/Songlengths.md5";
 /// Not in any path of HVSC.
-const SPECIAL: [char; 4] = ['%', '\\', '?', '#'];
+const SPECIAL: [char; 3] = ['%', '?', '#'];
 /// The only top folder that is sorted by composer.
 const MUSICIANS: &str = "MUSICIANS/";
 /// Before a path in Songlengths, where it is a comment.
 const PATH_MARK: &str = "; /";
 
-const SID_MAGIC: [&[u8]; 2] = [b"PSID", b"RSID"];
-const SID_DATA_OFFSET: usize = 0x06;
-const SID_LOAD_ADDRESS: usize = 0x08;
-/// The size of the first version's header; later ones are longer.
-const SID_HEADER: usize = 0x76;
-
 /// What some tunes are called or cover.
-pub const STIL: &str = "DOCUMENTS/STIL.txt";
+const STIL: &str = "DOCUMENTS/STIL.txt";
 /// STIL aligns its labels, which tells them from the same words in a comment.
 const LABEL_WIDTH: usize = 8;
 const NAME: &str = "   NAME:";
@@ -36,118 +31,159 @@ const TITLE: &str = "  TITLE:";
 const ARTIST: &str = " ARTIST:";
 const AUTHOR: &str = " AUTHOR:";
 
-/// All tunes, sorted by path.
-pub struct Songs {
-    songs: Vec<Song>,
-    by_checksum: HashMap<Checksum, usize>,
-}
+/// HVSC, as far as its lists are here.
+#[derive(Default)]
+pub struct Hvsc(Shared<Lists>);
 
-pub struct Song {
-    pub id: TuneId,
-    pub checksum: Checksum,
-    /// Of each subsong.
-    pub lengths: Vec<Duration>,
-    /// The path, to search in.
-    pub lowercase: String,
-}
-
-impl Songs {
-    /// Reads `Songlengths.md5`.
-    ///
-    /// # Errors
-    /// If it has no tunes, such as the page of a server that is busy.
-    pub fn parse(bytes: &[u8]) -> io::Result<Self> {
-        let text = decode_latin1(bytes);
-        let mut path = None;
-        let mut songs = vec![];
-        for line in text.lines() {
-            if let Some(next) = line.strip_prefix(PATH_MARK) {
-                path = Some(next.trim_end());
-            } else if let Some((checksum, lengths)) = checksum_and_lengths(line) {
-                // Each path is for the line below it, and no other.
-                let id = path.take().and_then(TuneId::in_hvsc);
-                songs.extend(id.map(|id| Song::new(id, checksum, lengths)));
-            }
-        }
-        if songs.is_empty() {
-            return Err(wrong(SONGLENGTHS));
-        }
-        Ok(Self::new(songs))
-    }
-
-    fn new(mut songs: Vec<Song>) -> Self {
-        songs.sort_by(|a, b| a.path().cmp(b.path()));
-        songs.dedup_by(|a, b| a.id == b.id);
-        let checksums = songs.iter().map(|song| song.checksum);
-        let by_checksum = checksums.enumerate().map(|(at, sum)| (sum, at)).collect();
-        Self { songs, by_checksum }
-    }
-
-    pub fn iter(&self) -> impl Iterator<Item = &Song> {
-        self.songs.iter()
-    }
-
-    pub fn get(&self, path: &str) -> Option<&Song> {
-        let found = self.songs.binary_search_by(|it| it.path().cmp(path));
-        found.ok().map(|at| &self.songs[at])
-    }
-
-    pub fn with_checksum(&self, checksum: &Checksum) -> Option<&Song> {
-        self.by_checksum.get(checksum).map(|&at| &self.songs[at])
-    }
-
-    /// Those in and below `folder`, which is `""` for the top, with their paths from
-    /// there.
-    pub fn below(&self, folder: &str) -> impl Iterator<Item = (&str, &Song)> {
-        let folder = match folder {
-            "" => String::new(),
-            _ => format!("{folder}/"),
-        };
-        let start = self.songs.partition_point(|it| it.path() < folder.as_str());
-        self.songs[start..]
-            .iter()
-            .map_while(move |it| Some((it.path().strip_prefix(&folder)?, it)))
-    }
-}
-
-impl Song {
-    fn new(id: TuneId, checksum: Checksum, lengths: Vec<Duration>) -> Self {
-        Self {
-            lowercase: id.hvsc_path().to_lowercase(),
-            id,
-            checksum,
-            lengths,
-        }
-    }
-
-    /// Below the top of HVSC, without a `/` in front.
-    pub fn path(&self) -> &str {
-        self.id.hvsc_path()
-    }
-
-    pub fn title(&self) -> String {
-        let name = self.path().rsplit('/').next().unwrap_or_default();
-        words(&name[..name.len() - EXTENSION.len()])
-    }
-
-    /// The composer or group whose folder this is in, as HVSC writes them: turning
-    /// `Hubbard Rob` around would do the same to `Mitch and Dane`.
-    pub fn author(&self) -> Option<String> {
-        let (_letter, rest) = self.path().strip_prefix(MUSICIANS)?.split_once('/')?;
-        let (author, _) = rest.split_once('/')?;
-        Some(words(author))
-    }
+/// Only `table` says which tunes there are; `notes` are in it, too.
+#[derive(Clone, Default)]
+struct Lists {
+    table: Option<Arc<Table>>,
+    /// For the next table.
+    notes: Option<Arc<Notes>>,
 }
 
 /// What STIL says about tunes, by path.
-pub struct Notes(HashMap<String, Note>);
+struct Notes(HashMap<String, Arc<Note>>);
 
+/// One of the lists.
+struct List<T> {
+    path: &'static str,
+    parse: fn(&[u8]) -> io::Result<T>,
+    is_here: fn(&Lists) -> bool,
+    put: fn(&mut Lists, T),
+}
+
+const SONGS: List<Vec<Row>> = List {
+    path: SONGLENGTHS,
+    parse: parse_songs,
+    is_here: |lists| lists.table.is_some(),
+    put: Lists::put_songs,
+};
+
+const NOTES: List<Notes> = List {
+    path: STIL,
+    parse: Notes::parse,
+    is_here: |lists| lists.notes.is_some(),
+    put: Lists::put_notes,
+};
+
+impl Hvsc {
+    pub fn snapshot(&self) -> Snapshot {
+        let lists = self.0.get();
+        Snapshot {
+            is_complete: lists.table.is_some() && lists.notes.is_some(),
+            table: lists.table,
+        }
+    }
+
+    /// Loads the lists that are not here yet, or with `refresh` all.
+    pub async fn prepare(&self, host: &impl Host, id: &SourceId, refresh: bool) -> io::Result<()> {
+        let songs = self.load(host, id, refresh, &SONGS).await;
+        // The songs are already of use while the notes load.
+        songs.and(self.load(host, id, refresh, &NOTES).await)
+    }
+
+    /// Puts a list in its place, where only a refresh replaces one that is there.
+    async fn load<T>(
+        &self,
+        host: &impl Host,
+        id: &SourceId,
+        refresh: bool,
+        list: &List<T>,
+    ) -> io::Result<()> {
+        let address = id.address(list.path);
+        let is_here = || (list.is_here)(&self.0.get());
+        let put = |new| self.0.update(|lists| (list.put)(lists, new));
+        let use_kept = async || {
+            put((list.parse)(&host.kept(&address).await?).ok()?);
+            Some(())
+        };
+        if !refresh && (is_here() || use_kept().await.is_some()) {
+            return Ok(());
+        }
+        let result = download(host, &address, list.parse).await.map(put);
+        if refresh && result.is_err() && !is_here() {
+            use_kept().await;
+        }
+        result
+    }
+}
+
+/// Nothing that `parse` refuses is kept: servers may answer with something else,
+/// such as a login page.
+async fn download<T>(
+    host: &impl Host,
+    address: &str,
+    parse: fn(&[u8]) -> io::Result<T>,
+) -> io::Result<T> {
+    let bytes = host.download(address).await?;
+    let list = parse(&bytes)?;
+    // Only a loss of speed, as the list can be had again.
+    let _ = host.keep(address, &bytes).await;
+    Ok(list)
+}
+
+impl Lists {
+    fn put_songs(&mut self, mut songs: Vec<Row>) {
+        for song in &mut songs {
+            let notes = self.notes.as_ref();
+            song.note = notes.and_then(|notes| notes.0.get(&song.path).cloned());
+        }
+        self.table = Some(Arc::new(Table::new(songs)));
+    }
+
+    fn put_notes(&mut self, notes: Notes) {
+        self.notes = Some(Arc::new(notes));
+        if let Some(table) = self.table.take() {
+            self.put_songs(table.rows().to_vec());
+        }
+    }
+}
+
+/// Reads `Songlengths.md5`.
+///
+/// # Errors
+/// If it has no tunes, such as the page of a server that is busy.
+fn parse_songs(bytes: &[u8]) -> io::Result<Vec<Row>> {
+    let text = decode_latin1(bytes);
+    let mut path = None;
+    let mut songs = vec![];
+    for line in text.lines() {
+        if let Some(next) = line.strip_prefix(PATH_MARK) {
+            path = Some(next.trim_end());
+        } else if let Some((checksum, lengths)) = checksum_and_lengths(line) {
+            // Each path is for the line below it, and no other.
+            let path = path.take().filter(|path| is_tune(path));
+            songs.extend(path.map(|path| song(path, checksum, lengths)));
+        }
+    }
+    if songs.is_empty() {
+        return Err(wrong(SONGLENGTHS));
+    }
+    Ok(songs)
+}
+
+fn song(path: &str, checksum: Checksum, lengths: Vec<Duration>) -> Row {
+    let mut row = Row::new(path, Some(title(path)), author(path), checksum);
+    row.lengths = lengths;
+    row
+}
+
+/// The composer or group whose folder `path` is in, as HVSC writes them: turning
+/// `Hubbard Rob` around would do the same to `Mitch and Dane`.
+fn author(path: &str) -> Option<String> {
+    let (_letter, rest) = path.strip_prefix(MUSICIANS)?.split_once('/')?;
+    let (author, _) = rest.split_once('/')?;
+    Some(words(author))
+}
+
+/// What is known about a tune while reading on.
 #[derive(Default)]
-pub struct Note {
-    /// The first name of a subsong, or else what the tune covers.
-    pub about: Option<String>,
-    /// Everything but comments, to search in.
-    pub lowercase: String,
+struct Draft {
+    /// About the first name of a subsong, or else what the tune covers. Words are
+    /// from everything but comments.
+    note: Note,
     /// Whether the last line was the title in `about`, so that its artist is next.
     wants_artist: bool,
 }
@@ -157,30 +193,28 @@ impl Notes {
     ///
     /// # Errors
     /// If it is about no tune, such as the page of a server that is busy.
-    pub fn parse(bytes: &[u8]) -> io::Result<Self> {
+    fn parse(bytes: &[u8]) -> io::Result<Self> {
         let text = decode_latin1(bytes);
-        let mut notes = HashMap::new();
+        let mut notes = HashMap::<_, Draft>::new();
         let mut current = None;
         for line in text.lines() {
             if let Some(path) = line.strip_prefix('/') {
                 let path = Some(path.trim_end()).filter(|path| is_tune(path));
                 current = path.map(|path| notes.entry(path.to_string()).or_default());
-            } else if let Some(note) = &mut current {
-                Note::add(note, line);
+            } else if let Some(draft) = &mut current {
+                draft.add(line);
             }
         }
         if notes.is_empty() {
             return Err(wrong(STIL));
         }
-        Ok(Self(notes))
-    }
-
-    pub fn get(&self, path: &str) -> Option<&Note> {
-        self.0.get(path)
+        let notes = notes.into_iter();
+        let notes = notes.map(|(path, draft)| (path, Arc::new(draft.note)));
+        Ok(Self(notes.collect()))
     }
 }
 
-impl Note {
+impl Draft {
     fn add(&mut self, line: &str) {
         let Some((label, text)) = line.split_at_checked(LABEL_WIDTH) else {
             return;
@@ -189,14 +223,14 @@ impl Note {
             return;
         }
         let text = text.trim();
-        self.lowercase.push_str(&text.to_lowercase());
-        self.lowercase.push('\n');
+        self.note.lowercase.push_str(&searchable(text));
+        self.note.lowercase.push('\n');
         self.describe(label, text);
     }
 
     fn describe(&mut self, label: &str, text: &str) {
         let wants_artist = std::mem::take(&mut self.wants_artist);
-        match (label, &mut self.about) {
+        match (label, &mut self.note.about) {
             (NAME, about @ None) => *about = Some(text.to_string()),
             (TITLE, about @ None) => {
                 *about = Some(without_time(text).to_string());
@@ -223,26 +257,9 @@ fn without_time(title: &str) -> &str {
 }
 
 /// Whether `path` leads to a tune, and nothing in it has a meaning of its own in an
-/// address or on a disk, such as leading elsewhere.
+/// address.
 pub fn is_tune(path: &str) -> bool {
-    let is_plain = |part: &str| !matches!(part, "" | "." | "..");
-    let is_special = |it: char| it.is_control() || SPECIAL.contains(&it);
-    path.to_ascii_lowercase().ends_with(EXTENSION)
-        && path.split('/').all(is_plain)
-        && !path.contains(is_special)
-}
-
-/// Whether a player could make something of `file`, unlike of one cut short.
-pub fn is_sid(file: &[u8]) -> bool {
-    let has_magic = SID_MAGIC.iter().any(|magic| file.starts_with(magic));
-    let word = |at: usize| Some(u16::from_be_bytes(*file.get(at..)?.first_chunk()?));
-    let (Some(data_at), Some(load_at)) = (word(SID_DATA_OFFSET), word(SID_LOAD_ADDRESS)) else {
-        return false;
-    };
-    let data_at = usize::from(data_at);
-    // Without an address in the header, one precedes the code.
-    let code_at = data_at + if load_at == 0 { size_of::<u16>() } else { 0 };
-    has_magic && data_at >= SID_HEADER && code_at < file.len()
+    sid::is_path(path) && !path.contains(SPECIAL)
 }
 
 /// What is in a line such as `<md5>=1:17 0:10.500`.
@@ -260,18 +277,4 @@ fn length(text: &str) -> Option<Duration> {
     let [minutes, seconds, millis] = [minutes, seconds, millis].map(|it| it.parse::<u32>().ok());
     let seconds = u64::from(minutes?) * 60 + u64::from(seconds?);
     Some(Duration::from_secs(seconds) + Duration::from_millis(millis?.into()))
-}
-
-/// Latin-1 has the first letters of Unicode, in the same places.
-fn decode_latin1(bytes: &[u8]) -> String {
-    bytes.iter().copied().map(char::from).collect()
-}
-
-fn words(name: &str) -> String {
-    name.replace('_', " ")
-}
-
-pub fn wrong(what: &str) -> io::Error {
-    let why = format!("{what} is not what it should be");
-    io::Error::new(io::ErrorKind::InvalidData, why)
 }

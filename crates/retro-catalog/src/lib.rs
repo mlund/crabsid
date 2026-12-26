@@ -3,14 +3,15 @@
 
 //! Finds and loads music for old computers, wherever it is kept.
 //!
-//! A [`Catalog`] hides where tunes come from: search or browse it, and load what you
-//! find by its [`TuneId`]. So far it has the C64 tunes of HVSC.
+//! A [`Catalog`] hides where tunes come from: add each [`Source`], prepare it, then
+//! search or browse, and load what you find by its [`TuneId`]. Sources are
+//! HVSC, with its C64 tunes, and folders of the user's own.
 //!
 //! It has no threads, files or networks of its own. Those are up to your [`Host`],
 //! so that the same catalog works in a browser, which may not block.
 //!
 //! ```
-//! use retro_catalog::{Catalog, Host, Query};
+//! use retro_catalog::{Catalog, Host, Listing, Query, Source};
 //! use std::io;
 //!
 //! # async fn fetch(_: &str) -> io::Result<Vec<u8>> { Err(io::ErrorKind::NotFound.into()) }
@@ -24,12 +25,19 @@
 //!     async fn kept(&self, _: &str) -> Option<Vec<u8>> {
 //!         None
 //!     }
-//!     async fn keep(&self, _: &str, _: &[u8]) {}
+//!     async fn keep(&self, _: &str, _: &[u8]) -> io::Result<()> {
+//!         Ok(())
+//!     }
+//!     // Without files of its own.
+//!     async fn list(&self, _: &str) -> io::Result<Listing> {
+//!         Err(io::ErrorKind::Unsupported.into())
+//!     }
 //! }
 //!
 //! # async fn example() -> io::Result<()> {
-//! let catalog = Catalog::new(Web, "https://example.org/HVSC/C64Music");
-//! catalog.prepare(false).await?;
+//! let mut catalog = Catalog::new(Web);
+//! let hvsc = catalog.add(Source::hvsc("https://example.org/HVSC/C64Music"));
+//! catalog.prepare(&hvsc, false).await?;
 //! if let Some(found) = catalog.search(&Query::new("hubbard commando"), 10) {
 //!     for tune in found.tunes {
 //!         println!("{}: {} bytes", tune.title, catalog.load(&tune.id).await?.bytes.len());
@@ -43,42 +51,78 @@
 
 mod hvsc;
 mod index;
+mod loading;
+mod local;
 mod names;
+mod records;
+mod shared;
+mod sid;
+mod source;
+mod table;
 mod turns;
 
 pub use names::{Checksum, ParseError, TuneId};
+pub use source::{Source, SourceId};
 
-use hvsc::{Notes, Songs};
 use index::Index;
 use std::io;
-use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
-use turns::Turns;
 
 /// What the catalog needs from the world around it.
 #[expect(async_fn_in_trait, reason = "browsers cannot promise `Send`")]
 pub trait Host {
-    /// The contents of `address`, which starts with a URL given to the catalog.
+    /// The contents of `address`, which starts with the root of a source: a URL, or a
+    /// file from a [`list`](Self::list). Should give up on a server or drive that does
+    /// not answer, as others may have the same.
     ///
     /// # Errors
     /// If there is nothing there, or no way to get it.
     async fn download(&self, address: &str) -> io::Result<Vec<u8>>;
-    /// What was last kept for `address`, if it is still here.
+    /// What was last kept for `address`, if it is still here. Addresses only name what
+    /// is kept: nothing goes into the user's own folders.
     async fn kept(&self, address: &str) -> Option<Vec<u8>>;
-    /// Keeps `bytes` for `address`, replacing any others. A failure only costs speed.
-    async fn keep(&self, address: &str, bytes: &[u8]);
+    /// Keeps `bytes` for `address`, replacing any others: all of them or none. A host
+    /// that never keeps anything may say that it did. Of several calls for an address,
+    /// the last one must win, even if the caller gave up on an earlier one.
+    ///
+    /// # Errors
+    /// If they are not kept, in which case the earlier ones should still be.
+    async fn keep(&self, address: &str, bytes: &[u8]) -> io::Result<()>;
+    /// The files below `root`, that of a [`Source::files`]: a folder on disk, or what a
+    /// user picked in a browser.
+    ///
+    /// # Errors
+    /// If `root` itself cannot be looked at, such as when its drive is missing.
+    async fn list(&self, root: &str) -> io::Result<Listing>;
+}
+
+/// The files of a [`Host`], in any order. Paths start below the root, and have `/`
+/// between their parts on any system.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listing {
+    /// All of them, music or not.
+    pub files: Vec<File>,
+    /// Files and folders that are there but could not be looked at, so that nobody
+    /// takes what is in them for gone.
+    pub unreadable: Vec<String>,
+}
+
+/// A file in a [`Listing`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct File {
+    /// Below the root.
+    pub path: String,
+    /// In bytes.
+    pub size: u64,
+    /// Another one when the file has changed, such as the time of that.
+    pub stamp: String,
 }
 
 /// Music from every source.
 pub struct Catalog<H> {
     host: H,
-    /// Without a `/` at the end.
-    hvsc_url: String,
-    /// Locked only to look at or to swap, and never while waiting.
-    index: RwLock<Index>,
-    /// For loading lists: an old one that arrives late must not replace a new one,
-    /// neither here nor where the host keeps it.
-    turns: Turns,
+    /// In the order in which their copies of a tune are listed.
+    sources: Vec<Source>,
 }
 
 /// What to search for.
@@ -87,12 +131,17 @@ pub struct Catalog<H> {
 pub struct Query {
     /// Words that must all be there.
     pub text: String,
+    /// Only what is in this one, although the words may be from elsewhere.
+    pub source: Option<SourceId>,
 }
 
 impl Query {
     /// Anything with these words.
     pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into() }
+        Self {
+            text: text.into(),
+            source: None,
+        }
     }
 }
 
@@ -103,11 +152,13 @@ pub struct Found {
     pub total: usize,
     /// The first of them.
     pub tunes: Vec<Tune>,
-    /// If not, a later search may find more, as some lists are not here yet.
-    pub is_complete: bool,
+    /// Those of which something is not here yet or could not be read, so that a later
+    /// search may find more.
+    /// This can be any, as words may come from every place of a tune.
+    pub incomplete: Vec<SourceId>,
 }
 
-/// A tune, as far as the lists tell.
+/// A tune, as far as the sources tell. Identical files are one tune.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Tune {
@@ -121,10 +172,22 @@ pub struct Tune {
     pub about: Option<String>,
     /// The kind of file.
     pub format: &'static str,
-    /// The collection it is from, to show or to thank.
-    pub source: &'static str,
-    /// Of its file, if the source publishes that.
+    /// Of its file, if known.
     pub checksum: Option<Checksum>,
+    /// Everywhere it is, in the order in which the sources were added.
+    pub locations: Vec<Location>,
+}
+
+/// One of the places where a tune is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Location {
+    /// What it is in.
+    pub source: SourceId,
+    /// Where it is there, as in [`browse`](Catalog::browse).
+    pub path: String,
+    /// Its address, for a playlist; [`find`](Catalog::find) leads back.
+    pub origin: String,
 }
 
 /// A tune, ready to play.
@@ -152,172 +215,97 @@ pub enum Entry {
         name: String,
     },
     /// Something to play.
-    Tune(Tune),
-}
-
-impl Entry {
-    fn folder(parent: &str, name: &str) -> Self {
-        let path = match parent {
-            "" => name.to_string(),
-            _ => format!("{parent}/{name}"),
-        };
-        let name = name.to_string();
-        Self::Folder { path, name }
-    }
+    Tune {
+        /// Where it is in the source.
+        path: String,
+        /// The last part of the path.
+        name: String,
+        /// The same for each copy of a file.
+        tune: Tune,
+    },
 }
 
 impl<H: Host> Catalog<H> {
-    /// An empty one, until [`prepare`](Self::prepare). `hvsc_url` is that of the
-    /// folder with `DOCUMENTS` in it.
-    pub fn new(host: H, hvsc_url: &str) -> Self {
-        Self {
-            host,
-            hvsc_url: hvsc_url.trim_end_matches('/').to_string(),
-            index: RwLock::default(),
-            turns: Turns::default(),
-        }
+    /// An empty one, without any source.
+    pub const fn new(host: H) -> Self {
+        let sources = vec![];
+        Self { host, sources }
     }
 
-    /// Loads the lists that are not here yet, from what was kept if possible;
-    /// `refresh` downloads all of them again. Until that is done, or if it is given
-    /// up, everything else goes by the old ones.
+    /// Adds a source, which has nothing until [`prepare`](Self::prepare). One with the
+    /// same root as an earlier one is that one.
+    pub fn add(&mut self, source: Source) -> SourceId {
+        let id = source.id().clone();
+        if self.source(&id).is_none() {
+            self.sources.push(source);
+        }
+        id
+    }
+
+    /// Gets what is not here yet, from what was kept if possible; `refresh` looks for
+    /// anything new. For files, the first call always does, but has what was kept
+    /// ready before that. Until that is done, or if it is given up, everything else goes by
+    /// what there was.
     ///
-    /// Calls take turns, so keep polling or drop one that has begun.
+    /// Calls for one source take turns, so keep polling or drop one that has begun.
     ///
     /// # Errors
-    /// Why a list could not be had. Others may be new, and old ones stay.
-    pub async fn prepare(&self, refresh: bool) -> io::Result<()> {
-        let _turn = self.turns.take().await;
-        let songs = self.load_list(hvsc::SONGLENGTHS, refresh, Songs::parse, |it| &mut it.songs);
-        // Already of use while the other list loads.
-        let songs = songs.await;
-        let notes = self.load_list(hvsc::STIL, refresh, Notes::parse, |it| &mut it.notes);
-        songs.and(notes.await)
+    /// Why something could not be had. The rest may be new, and what there was stays.
+    pub async fn prepare(&self, source: &SourceId, refresh: bool) -> io::Result<()> {
+        let source = self.source(source).ok_or(io::ErrorKind::NotFound)?;
+        source.prepare(&self.host, refresh).await
     }
 
-    /// Puts the list at `path` in its `place` in the index, where only a refresh
-    /// replaces one that is there.
-    async fn load_list<T>(
-        &self,
-        path: &str,
-        refresh: bool,
-        parse: fn(&[u8]) -> io::Result<T>,
-        place: fn(&mut Index) -> &mut Option<Arc<T>>,
-    ) -> io::Result<()> {
-        let address = self.address(path);
-        let is_here = || place(&mut self.index()).is_some();
-        let put = |list| self.update(|index| *place(index) = Some(Arc::new(list)));
-        let use_kept = async || {
-            let list = parse(&self.host.kept(&address).await?).ok()?;
-            put(list);
-            Some(())
-        };
-        if !refresh && (is_here() || use_kept().await.is_some()) {
-            return Ok(());
-        }
-        let result = self.download_list(&address, parse).await.map(put);
-        if refresh && result.is_err() && !is_here() {
-            use_kept().await;
-        }
-        result
-    }
-
-    /// Nothing that `parse` refuses is kept: servers may answer with something else,
-    /// such as a login page.
-    async fn download_list<T>(
-        &self,
-        address: &str,
-        parse: fn(&[u8]) -> io::Result<T>,
-    ) -> io::Result<T> {
-        let bytes = self.host.download(address).await?;
-        let list = parse(&bytes)?;
-        self.host.keep(address, &bytes).await;
-        Ok(list)
-    }
-
-    /// Tunes with every word of the query in their path, names, or what they cover,
-    /// sorted by path; at most `limit`. `None` until there is a list to search.
+    /// Tunes with every word of the query in the path or names of any of their copies,
+    /// or in what they cover; at most `limit`. Sorted by source, then by path. `None`
+    /// until there is something to search.
     pub fn search(&self, query: &Query, limit: usize) -> Option<Found> {
-        self.index().search(&query.text, limit)
+        self.index().search(query, limit)
     }
 
-    /// What is in `folder`, sorted for people; `""` is the top. Empty if there is no
-    /// such folder, and `None` until there is a list to look in.
-    pub fn browse(&self, folder: &str) -> Option<Vec<Entry>> {
-        self.index().browse(folder)
+    /// What is in `folder` of a source, sorted for people; `""` is the top. Empty if
+    /// there is no such folder, and `None` until there is something to look in.
+    pub fn browse(&self, source: &SourceId, folder: &str) -> Option<Vec<Entry>> {
+        self.index().browse(source, folder)
     }
 
-    /// What the lists tell about a tune, if they have it.
+    /// What is known about a tune, if anything.
     pub fn tune(&self, id: &TuneId) -> Option<Tune> {
         self.index().find(id)
     }
 
-    /// The tune that came from `origin`, if that is an address in a collection.
+    /// Whatever is at `origin`, if that can be a tune in one of the sources, which
+    /// need not be prepared. The ID stays with the address, even if the file changes;
+    /// [`tune`](Self::tune) has that of the content.
     pub fn find(&self, origin: &str) -> Option<TuneId> {
-        let path = origin.strip_prefix(&self.hvsc_url)?.strip_prefix('/')?;
-        TuneId::in_hvsc(path)
+        let index = self.index();
+        let places = self.sources.iter().filter_map(|source| {
+            let id = source.find(origin)?;
+            // With a folder inside another, the closer one is the better guess.
+            let rank = (index.checksum(&id).is_some(), source.id().root().len());
+            Some((rank, id))
+        });
+        places.max_by_key(|(rank, _)| *rank).map(|(_, id)| id)
     }
 
     /// How long each subsong of the file with this checksum lasts, wherever the file
     /// is from.
     pub fn lengths(&self, checksum: &Checksum) -> Option<Vec<Duration>> {
-        self.index().lengths(checksum)
+        self.index().lengths(*checksum)
     }
 
-    /// Loads a tune, from what was kept if that is still right. Needs no lists, but
-    /// only they can tell when a tune has changed.
-    ///
-    /// # Errors
-    /// If the tune is nowhere to be had, or its address has something else.
-    pub async fn load(&self, id: &TuneId) -> io::Result<Loaded> {
-        let path = id.hvsc_path();
-        let origin = self.address(path);
-        let bytes = self.tune_file(&origin, self.index().checksum(id)).await?;
-        Ok(Loaded {
-            name: path.rsplit('/').next().unwrap_or(path).to_string(),
-            checksum: Checksum::of(&bytes),
-            origin,
-            bytes,
-        })
+    fn source(&self, id: &SourceId) -> Option<&Source> {
+        self.sources.iter().find(|source| source.id() == id)
     }
 
-    /// The file at `address`, best with the `expected` checksum. Without one that has
-    /// it, an old file is better than a new one, which may have been cut short.
-    async fn tune_file(&self, address: &str, expected: Option<Checksum>) -> io::Result<Vec<u8>> {
-        let is_right = |bytes: &[u8]| expected.is_none_or(|it| Checksum::of(bytes) == it);
-        let kept = self.host.kept(address).await;
-        let kept = kept.filter(|bytes| hvsc::is_sid(bytes));
-        if let Some(kept) = kept.as_ref().filter(|bytes| is_right(bytes)) {
-            return Ok(kept.clone());
-        }
-        match self.host.download(address).await {
-            // If not as listed, the server may be newer than the list.
-            Ok(new) if hvsc::is_sid(&new) && (is_right(&new) || kept.is_none()) => {
-                self.host.keep(address, &new).await;
-                Ok(new)
-            }
-            Ok(_) => kept.ok_or_else(|| hvsc::wrong(address)),
-            Err(why) => kept.ok_or(why),
-        }
-    }
-
-    /// The index as it is now, for as long as the caller likes.
+    /// Everything that is here now.
     fn index(&self) -> Index {
-        let index = self.index.read().unwrap_or_else(PoisonError::into_inner);
-        index.clone()
+        Index::new(&self.sources)
     }
+}
 
-    fn update(&self, change: impl FnOnce(&mut Index)) {
-        let mut new = self.index.write().unwrap_or_else(PoisonError::into_inner);
-        let old = new.clone();
-        change(&mut new);
-        // Freeing the old one takes a while, and nobody should wait for it.
-        drop(new);
-        drop(old);
-    }
-
-    /// Where the file at `path` in HVSC is.
-    fn address(&self, path: &str) -> String {
-        format!("{}/{path}", self.hvsc_url)
-    }
+/// For something else at an address, such as a login page.
+fn wrong(address: &str) -> io::Error {
+    let why = format!("{address} is not what it should be");
+    io::Error::new(io::ErrorKind::InvalidData, why)
 }

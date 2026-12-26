@@ -6,7 +6,7 @@
 
 use crate::collection::{Cache, Collection, Entry, Kind, local_path, read, read_folder};
 use crate::engine::{Module, TuneInfo};
-use retro_catalog::{Catalog, Host, Query, TuneId};
+use retro_catalog::{Catalog, Host, Listing, Query, Source, SourceId, TuneId};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Mutex, PoisonError, TryLockError};
@@ -17,8 +17,8 @@ use std::{fs, io, thread};
 /// Default HVSC mirror.
 pub const DEFAULT_URL: &str = "https://hvsc.brona.dk/HVSC/C64Music";
 
-/// The catalog's folder for HVSC, which is the top here.
-const TOP: &str = "HVSC";
+/// What users know the collection by.
+const NAME: &str = "HVSC";
 /// The folders with music; the rest of HVSC is documents and tools.
 const TOP_FOLDERS: [&str; 3] = ["MUSICIANS", "GAMES", "DEMOS"];
 const EXTENSION: &str = ".sid";
@@ -27,6 +27,10 @@ const GLANCE: Duration = Duration::from_millis(20);
 
 pub struct Hvsc {
     catalog: Catalog<Native>,
+    /// HVSC in the catalog.
+    source: SourceId,
+    /// Without a `/` at the end.
+    base_url: String,
     /// Where a local copy is.
     on_disk: Option<PathBuf>,
     /// Held while loading, so that nobody downloads the same lists as well.
@@ -45,8 +49,13 @@ impl Host for Native {
         self.0.kept(address)
     }
 
-    async fn keep(&self, address: &str, bytes: &[u8]) {
-        self.0.put(address, bytes);
+    async fn keep(&self, address: &str, bytes: &[u8]) -> io::Result<()> {
+        self.0.keep(address, bytes)
+    }
+
+    async fn list(&self, _: &str) -> io::Result<Listing> {
+        // Only for folders of the user's own, which are not in the catalog yet.
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 
@@ -68,8 +77,11 @@ impl Hvsc {
             Some(_) => Cache::new(None),
             None => cache.section(base_url),
         };
+        let mut catalog = Catalog::new(Native(cache));
         Self {
-            catalog: Catalog::new(Native(cache), base_url),
+            source: catalog.add(Source::hvsc(base_url)),
+            catalog,
+            base_url: base_url.to_string(),
             on_disk,
             loading: Mutex::default(),
         }
@@ -78,10 +90,9 @@ impl Hvsc {
     /// What is in `folder` once there is a list of tunes, as a user may open one
     /// before anyone has prepared us.
     fn browse(&self, folder: &str) -> io::Result<Vec<retro_catalog::Entry>> {
-        let folder = format!("{TOP}/{folder}");
         loop {
             // Without waiting for the turn, as whoever has it loads titles last.
-            if let Some(entries) = self.catalog.browse(&folder) {
+            if let Some(entries) = self.catalog.browse(&self.source, folder) {
                 return Ok(entries);
             }
             let _turn = match self.loading.try_lock() {
@@ -92,16 +103,29 @@ impl Hvsc {
                     continue;
                 }
             };
-            let result = now(self.catalog.prepare(false));
-            let entries = self.catalog.browse(&folder);
+            let result = now(self.catalog.prepare(&self.source, false));
+            let entries = self.catalog.browse(&self.source, folder);
             return entries.ok_or_else(|| result.err().unwrap_or(io::ErrorKind::NotFound.into()));
         }
+    }
+
+    /// What a local copy really has, which may be less or more than its list says.
+    fn list_on_disk(&self, top: &Path, folder: &str) -> io::Result<Vec<Entry>> {
+        let mut entries = read_folder(top, folder, |_| true)?;
+        // Only what the catalog could load.
+        entries.retain(|entry| entry.kind == Kind::Folder || self.id(&entry.path).is_some());
+        Ok(entries)
+    }
+
+    /// The catalog's ID of the tune at `path`.
+    fn id(&self, path: &str) -> Option<TuneId> {
+        self.catalog.find(&format!("{}/{path}", self.base_url))
     }
 }
 
 impl Collection for Hvsc {
     fn name(&self) -> &'static str {
-        TOP
+        NAME
     }
 
     fn list(&self, folder: &str) -> io::Result<Vec<Entry>> {
@@ -110,7 +134,7 @@ impl Collection for Hvsc {
             return Ok(folders.into());
         }
         if let Some(top) = &self.on_disk {
-            return list_on_disk(top, folder);
+            return self.list_on_disk(top, folder);
         }
         let entries = self.browse(folder)?;
         if entries.is_empty() {
@@ -120,33 +144,38 @@ impl Collection for Hvsc {
     }
 
     fn fetch(&self, path: &str) -> io::Result<Module> {
-        let id = id(path).ok_or(io::ErrorKind::NotFound)?;
+        let id = self.id(path).ok_or(io::ErrorKind::NotFound)?;
         let tune = now(self.catalog.load(&id))?;
         Ok(Module::new(tune.origin, tune.bytes))
     }
 
     fn locate(&self, source: &str) -> Option<String> {
-        self.catalog.find(source).map(|id| path(&id.to_string()))
+        self.catalog.find(source)?;
+        let path = source.strip_prefix(&self.base_url)?;
+        Some(path.trim_start_matches('/').to_string())
     }
 
     fn prepare(&self, refresh: bool) -> io::Result<()> {
         let _turn = self.loading.lock().unwrap_or_else(PoisonError::into_inner);
-        now(self.catalog.prepare(refresh))
+        now(self.catalog.prepare(&self.source, refresh))
     }
 
     fn search(&self, query: &str) -> Option<Vec<Entry>> {
         let found = self.catalog.search(&Query::new(query), usize::MAX)?;
         // Or else a tune may seem not to exist.
-        found
-            .is_complete
-            .then(|| found.tunes.iter().map(|tune| at(&tune.id)).collect())
+        found.incomplete.is_empty().then(|| {
+            let locations = found.tunes.iter().flat_map(|tune| &tune.locations);
+            locations
+                .map(|it| Entry::at(&it.path, Kind::Tune))
+                .collect()
+        })
     }
 
     fn label(&self, entry: &Entry) -> String {
         if entry.kind == Kind::Folder {
             return entry.name.clone();
         }
-        let tune = id(&entry.path).and_then(|id| self.catalog.tune(&id));
+        let tune = self.id(&entry.path).and_then(|id| self.catalog.tune(&id));
         match tune.and_then(|tune| tune.about) {
             Some(about) => format!("{} - {about}", entry.name.trim_end_matches(EXTENSION)),
             None => entry.name.clone(),
@@ -163,34 +192,11 @@ impl Collection for Hvsc {
     }
 }
 
-/// What a local copy really has, which may be less or more than its list says.
-fn list_on_disk(top: &Path, folder: &str) -> io::Result<Vec<Entry>> {
-    let mut entries = read_folder(top, folder, |_| true)?;
-    // Only what the catalog could load.
-    entries.retain(|entry| entry.kind == Kind::Folder || id(&entry.path).is_some());
-    Ok(entries)
-}
-
 fn entry(entry: retro_catalog::Entry) -> Entry {
     match entry {
-        retro_catalog::Entry::Folder { path: at, .. } => Entry::at(&path(&at), Kind::Folder),
-        retro_catalog::Entry::Tune(tune) => at(&tune.id),
+        retro_catalog::Entry::Folder { path, .. } => Entry::at(&path, Kind::Folder),
+        retro_catalog::Entry::Tune { path, .. } => Entry::at(&path, Kind::Tune),
     }
-}
-
-fn at(id: &TuneId) -> Entry {
-    Entry::at(&path(&id.to_string()), Kind::Tune)
-}
-
-/// The catalog's ID of the tune at `path` here.
-fn id(path: &str) -> Option<TuneId> {
-    format!("{TOP}/{path}").parse().ok()
-}
-
-/// Where something in the catalog is here.
-fn path(in_catalog: &str) -> String {
-    let below_top = in_catalog.strip_prefix(TOP).unwrap_or(in_catalog);
-    below_top.trim_start_matches('/').to_string()
 }
 
 /// Earlier versions kept the databases straight in crabsid's cache folder, with
