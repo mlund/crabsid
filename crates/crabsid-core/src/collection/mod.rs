@@ -73,11 +73,12 @@ pub trait Finder: Send + Sync {
     /// How many it searches: the first ones of the browser.
     fn members(&self) -> usize;
 
-    /// What matches `query`.
-    fn search(&self, query: &str) -> Found<Hit>;
+    /// What matches `query`, at most `limit` from each member.
+    fn search(&self, query: &str, limit: usize) -> Found<Hit>;
 
-    /// Loads exactly this tune, from any place that still has it. May be slow.
-    fn fetch(&self, tune: &TuneId) -> io::Result<Module>;
+    /// Loads exactly this tune, from any place that still has it, or else whatever is at
+    /// `path` of a member now. May be slow.
+    fn fetch(&self, tune: &TuneId, collection: usize, path: &str) -> io::Result<Module>;
 }
 
 /// A tune that a [`Finder`] found.
@@ -95,6 +96,8 @@ pub struct Hit {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Found<T = Entry> {
     pub hits: Vec<T>,
+    /// How many there are, with those left out.
+    pub total: usize,
     /// Where there may be more.
     pub gaps: Vec<Gap>,
 }
@@ -111,7 +114,11 @@ pub struct Gap {
 /// All there is.
 impl<T> From<Vec<T>> for Found<T> {
     fn from(hits: Vec<T>) -> Self {
-        Self { hits, gaps: vec![] }
+        Self {
+            total: hits.len(),
+            hits,
+            gaps: vec![],
+        }
     }
 }
 

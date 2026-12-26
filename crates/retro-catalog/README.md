@@ -5,6 +5,7 @@ Finds and loads music for old computers, wherever it is kept. So far that means 
 - **One search** covers all sources, by path, title, author, release, and HVSC's notes.
 - **Identical files are one tune**, whatever they are called. A local copy saves the download.
 - **Works offline** with what was kept from earlier runs.
+- **Takes other archives:** describe the `Layout` of one that publishes a list of its files. Tunes may need several files, such as samples.
 - **Runs anywhere**, including in a browser: files, network, and storage are left to the program that uses it.
 
 ```rust

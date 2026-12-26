@@ -29,7 +29,7 @@ pub fn archive(base_url: &str, cache: Cache) -> Archive {
     Archive {
         name: NAME.to_string(),
         root: base_url.to_string(),
-        source: Source::hvsc,
+        source: Box::new(Source::hvsc),
         cache,
         list: Some(Box::new(move |folder| list(on_disk.as_deref(), folder))),
     }

@@ -3,14 +3,15 @@
 
 //! The tunes of a source, in the one form that everything is looked up in.
 
-use crate::Checksum;
+use crate::{Checksum, Names, Platform, sid};
 use std::sync::Arc;
 use std::time::Duration;
 
 /// Sorted by path, with each path once.
 pub struct Table {
     rows: Vec<Row>,
-    /// Every row, sorted by checksum. Smaller and quicker to make than a hash map.
+    /// Every row that has one, sorted by checksum. Smaller and quicker to make than a
+    /// hash map.
     by_checksum: Vec<(Checksum, usize)>,
 }
 
@@ -24,7 +25,10 @@ pub struct Row {
     pub title: Option<String>,
     pub author: Option<String>,
     pub note: Option<Arc<Note>>,
-    pub checksum: Checksum,
+    /// Only if the source tells, as nobody downloads everything to find out.
+    pub checksum: Option<Checksum>,
+    pub format: &'static str,
+    pub platform: Platform,
     /// Of each subsong, if known.
     pub lengths: Vec<Duration>,
 }
@@ -43,7 +47,9 @@ impl Table {
         rows.sort_by(|a, b| a.path.cmp(&b.path));
         rows.dedup_by(|a, b| a.path == b.path);
         let checksums = rows.iter().enumerate();
-        let mut by_checksum: Vec<_> = checksums.map(|(at, row)| (row.checksum, at)).collect();
+        let mut by_checksum: Vec<_> = checksums
+            .filter_map(|(at, row)| Some((row.checksum?, at)))
+            .collect();
         by_checksum.sort_unstable();
         Self { rows, by_checksum }
     }
@@ -52,11 +58,11 @@ impl Table {
         &self.rows
     }
 
-    pub fn get(&self, path: &str) -> Option<&Row> {
-        let found = self
-            .rows
-            .binary_search_by(|row| row.path.as_str().cmp(path));
-        found.ok().map(|at| &self.rows[at])
+    /// Where in `rows` the one at `path` is.
+    pub fn position(&self, path: &str) -> Option<usize> {
+        let rows = &self.rows;
+        rows.binary_search_by(|row| row.path.as_str().cmp(path))
+            .ok()
     }
 
     /// Where in `rows` files with this checksum are, sorted by path.
@@ -68,36 +74,51 @@ impl Table {
             .map(|(_, at)| *at)
     }
 
-    /// Those in and below `folder`, which is `""` for the top, with their paths from
-    /// there.
-    pub fn below(&self, folder: &str) -> impl Iterator<Item = (&str, &Row)> {
+    /// Those in and below `folder`, which is `""` for the top: their paths from there,
+    /// and where they are in `rows`.
+    pub fn below(&self, folder: &str) -> impl Iterator<Item = (&str, usize)> {
         let folder = match folder {
             "" => String::new(),
             _ => format!("{folder}/"),
         };
         let start = self.rows.partition_point(|row| row.path < folder);
-        self.rows[start..]
-            .iter()
-            .map_while(move |row| Some((row.path.strip_prefix(&folder)?, row)))
+        let rows = self.rows.iter().enumerate().skip(start);
+        rows.map_while(move |(at, row)| Some((row.path.strip_prefix(&folder)?, at)))
     }
 }
 
 impl Row {
-    /// One without a note or lengths, but which can be found by all it has.
-    pub fn new(
+    /// A C64 tune without a note or lengths, but which can be found by all it has.
+    pub fn sid(
         path: &str,
         title: Option<String>,
         author: Option<String>,
         checksum: Checksum,
     ) -> Self {
-        let names = [title.as_deref(), author.as_deref()].map(Option::unwrap_or_default);
         Self {
-            lowercase: searchable(&[path, names[0], names[1]].join("\n")),
+            lowercase: words_of(path, [title.as_deref(), author.as_deref()]),
             path: path.to_string(),
             title,
             author,
             note: None,
-            checksum,
+            checksum: Some(checksum),
+            format: sid::FORMAT,
+            platform: Platform::C64,
+            lengths: vec![],
+        }
+    }
+
+    /// One of which only the path is known, and what that tells.
+    pub fn listed(path: &str, names: Names) -> Self {
+        Self {
+            lowercase: words_of(path, [Some(&names.title), names.author.as_deref()]),
+            path: path.to_string(),
+            title: Some(names.title),
+            author: names.author,
+            note: None,
+            checksum: None,
+            format: names.format,
+            platform: names.platform,
             lengths: vec![],
         }
     }
@@ -108,6 +129,15 @@ impl Row {
         self.lowercase.contains(word)
             || (self.note.as_ref()).is_some_and(|note| note.lowercase.contains(word))
     }
+}
+
+/// The words to find a tune by. Names that are in the path anyway are left out, as large
+/// archives have nothing else.
+fn words_of(path: &str, names: [Option<&str>; 2]) -> String {
+    let names = names.into_iter().flatten();
+    let names = names.filter(|name| !path.contains(name));
+    let words: Vec<_> = [path].into_iter().chain(names).collect();
+    searchable(&words.join("\n"))
 }
 
 /// `text` as it is searched in and for, whatever the case.

@@ -3,12 +3,14 @@
 
 //! Where music comes from.
 
+use crate::address::decode;
+use crate::archive::{Archive, Layout};
 use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
 use crate::sid;
 use crate::table::Table;
 use crate::turns::Turns;
-use crate::{Host, TuneId};
+use crate::{Host, Loaded};
 use std::io;
 use std::sync::Arc;
 
@@ -28,6 +30,7 @@ pub struct Source {
 enum Kind {
     Hvsc(Hvsc),
     Files(Files),
+    Archive(Archive),
 }
 
 /// What a source has now.
@@ -72,6 +75,12 @@ impl Source {
         Self::new(root, Kind::Files(Files::default()))
     }
 
+    /// An archive that publishes a list of its files; `root` is what all its addresses
+    /// start with.
+    pub fn archive(root: &str, layout: impl Layout + 'static) -> Self {
+        Self::new(root, Kind::Archive(Archive::new(layout)))
+    }
+
     fn new(root: &str, kind: Kind) -> Self {
         Self {
             id: SourceId::new(root.trim_end_matches('/')),
@@ -89,6 +98,7 @@ impl Source {
         match &self.kind {
             Kind::Hvsc(hvsc) => hvsc.prepare(host, &self.id, refresh).await,
             Kind::Files(files) => files.prepare(host, &self.id, refresh).await,
+            Kind::Archive(archive) => archive.prepare(host, &self.id, refresh).await,
         }
     }
 
@@ -96,13 +106,35 @@ impl Source {
         match &self.kind {
             Kind::Hvsc(hvsc) => hvsc.snapshot(),
             Kind::Files(files) => files.snapshot(),
+            Kind::Archive(archive) => archive.snapshot(),
         }
     }
 
-    /// Whatever is at `origin`, if that can be a tune in here.
-    pub(crate) fn find(&self, origin: &str) -> Option<TuneId> {
-        let path = origin.strip_prefix(self.id.root())?.strip_prefix('/')?;
-        self.is_tune(path).then(|| TuneId::at(&self.id, path))
+    /// The path of what is at `origin`, if that can be a tune in here.
+    pub(crate) fn locate(&self, origin: &str) -> Option<String> {
+        let path = below(origin, self.id.root())?;
+        let path = match &self.kind {
+            Kind::Archive(archive) => decode(below(path, archive.folder())?)?,
+            Kind::Hvsc(_) | Kind::Files(_) => path.to_string(),
+        };
+        self.is_tune(&path).then_some(path)
+    }
+
+    /// The address of the tune at `path`, for a playlist; [`locate`](Self::locate) leads
+    /// back.
+    pub(crate) fn origin(&self, path: &str) -> String {
+        match &self.kind {
+            Kind::Archive(archive) => archive.origin(&self.id, path),
+            Kind::Hvsc(_) | Kind::Files(_) => self.id.address(path),
+        }
+    }
+
+    /// The tune at `path`, if this source has its own way to load it.
+    pub(crate) async fn load(&self, host: &impl Host, path: &str) -> Option<io::Result<Loaded>> {
+        match &self.kind {
+            Kind::Archive(archive) => Some(archive.load(host, &self.id, &self.turns, path).await),
+            Kind::Hvsc(_) | Kind::Files(_) => None,
+        }
     }
 
     /// Whether `path` can be that of a tune, and leads nowhere else.
@@ -110,6 +142,7 @@ impl Source {
         match &self.kind {
             Kind::Hvsc(_) => hvsc::is_tune(path),
             Kind::Files(_) => sid::is_path(path),
+            Kind::Archive(archive) => archive.is_tune(path),
         }
     }
 
@@ -117,4 +150,9 @@ impl Source {
     pub(crate) const fn is_local(&self) -> bool {
         matches!(self.kind, Kind::Files(_))
     }
+}
+
+/// What is left of `address` in `folder`.
+fn below<'a>(address: &'a str, folder: &str) -> Option<&'a str> {
+    address.strip_prefix(folder)?.strip_prefix('/')
 }
