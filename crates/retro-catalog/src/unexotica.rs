@@ -6,7 +6,7 @@
 
 use crate::address::encode_for_request;
 use crate::index::level;
-use crate::lha::{self, unlha};
+use crate::lha::{self, Unpacked, unlha};
 use crate::source::Snapshot;
 use crate::table::{Row, Table, is_plain, name, words};
 use crate::{
@@ -61,7 +61,7 @@ impl Unexotica {
         id: &SourceId,
         folder: &str,
     ) -> Option<io::Result<Vec<Entry>>> {
-        let (archive, _) = split(folder).filter(|_| is_plain(folder))?;
+        let (archive, _) = split(folder).filter(|_| is_safe(folder))?;
         let files = unpack(host, id, archive).await;
         Some(files.and_then(|files| self.list(id, folder, archive, &files)))
     }
@@ -125,44 +125,63 @@ impl Unexotica {
 
 /// Whether `path` can be that of a file in an archive, and leads nowhere else.
 pub fn is_tune(path: &str) -> bool {
-    is_plain(path) && split(path).is_some_and(|(_, inside)| !inside.is_empty())
+    is_safe(path) && split(path).is_some_and(|(_, inside)| !inside.is_empty())
+}
+
+/// Whether `path` stays below the root, also with a mirror on Windows. Folders in
+/// archives never end with a backslash here.
+fn is_safe(path: &str) -> bool {
+    is_plain(path) && !path.contains('\\')
 }
 
 /// What is in an `archive`, which is only kept once all of it was unpacked: servers may
-/// answer with something else, such as a login page.
+/// answer with something else, such as a login page. One without an end may lack files,
+/// so it only has to do for now.
 async fn unpack(host: &impl Host, id: &SourceId, archive: &str) -> io::Result<Vec<lha::File>> {
     let address = id.address(archive);
     let kept = host.kept(&address).await;
-    if let Some(files) = kept.and_then(|bytes| files(&bytes).ok()) {
-        return Ok(files);
+    if let Some(kept) = kept.and_then(|bytes| files(&bytes).ok()) {
+        return Ok(kept.files);
     }
     let path = match id.is_on_web() {
         true => encode_for_request(archive),
         false => archive.to_string(),
     };
     let bytes = host.download(&id.address(&path)).await?;
-    let files = files(&bytes)?;
-    // Only a loss of speed. As it came, since it has checksums of its own.
-    let _ = host.keep(&address, &bytes).await;
-    Ok(files)
+    let unpacked = files(&bytes)?;
+    if unpacked.has_end {
+        // Only a loss of speed. As it came, since it has checksums of its own.
+        let _ = host.keep(&address, &bytes).await;
+    }
+    Ok(unpacked.files)
 }
 
 /// Of files with the same name, only the first can be told by its path.
-fn files(archive: &[u8]) -> io::Result<Vec<lha::File>> {
-    let mut files = unlha(archive, LARGEST_ARCHIVE)?;
+fn files(archive: &[u8]) -> io::Result<Unpacked> {
+    let mut unpacked = unlha(archive, LARGEST_ARCHIVE)?;
     let mut seen = HashSet::new();
+    let files = &mut unpacked.files;
     files.retain(|(path, _)| !path.is_empty() && seen.insert(path.clone()));
-    Ok(files)
+    Ok(unpacked)
 }
 
 /// What is in `folder`, or in the first one below it with more than a folder: nearly
 /// every archive has all its files in one.
 fn skip_lone_folders(id: &SourceId, folder: &str, tunes: &[String]) -> Vec<Entry> {
-    let mut entries = below(id, folder, tunes);
-    while let [Entry::Folder { path, .. }] = entries.as_slice() {
-        entries = below(id, path, tunes);
-    }
-    entries
+    let top = format!("{folder}/");
+    let folders = tunes.iter().filter(|path| path.starts_with(&top));
+    let folders = folders.map(|path| &path[..path.len() - name(path).len()]);
+    // At once, as an archive may have any number of folders in each other.
+    let shared = folders.reduce(shared_folder).unwrap_or(&top);
+    below(id, shared.trim_end_matches('/'), tunes)
+}
+
+/// The closest folder that both are in; all of them end with a `/`.
+fn shared_folder<'a>(one: &'a str, other: &str) -> &'a str {
+    let letters = one.bytes().zip(other.bytes());
+    let same = letters.take_while(|(a, b)| a == b).count();
+    let end = one.as_bytes()[..same].iter().rposition(|it| *it == b'/');
+    &one[..end.map_or(0, |at| at + 1)]
 }
 
 fn below(id: &SourceId, folder: &str, tunes: &[String]) -> Vec<Entry> {

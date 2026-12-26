@@ -3,6 +3,7 @@
 
 //! Files in LHA archives, the usual ones on an Amiga.
 
+use delharc::decode::Decoder;
 use delharc::{LhaDecodeReader, LhaHeader};
 use std::io::{self, Cursor, Read};
 
@@ -12,8 +13,22 @@ const FOLDER: u8 = 2;
 /// Between folders in headers of their own.
 const FOLDER_END: u8 = 0xFF;
 
+/// Ends an archive, in place of another header.
+const END: u8 = 0;
+/// Far more than files shrink by.
+const BEST_COMPRESSION: usize = 16;
+
 /// Path and contents.
 pub type File = (String, Vec<u8>);
+
+/// What is in an archive.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Unpacked {
+    pub files: Vec<File>,
+    /// Whether it says where it ends. If not, it may have been cut between two files,
+    /// although some programs also write such ones.
+    pub has_end: bool,
+}
 
 /// All files in `archive`, in the order they are in there, if they have no more bytes
 /// than `most` together: a damaged archive may claim to hold anything. Volumes, such as
@@ -21,7 +36,7 @@ pub type File = (String, Vec<u8>);
 ///
 /// # Errors
 /// If any of it is damaged, too long, or packed in a way nobody knows.
-pub fn unlha(archive: &[u8], most: u64) -> io::Result<Vec<File>> {
+pub fn unlha(archive: &[u8], most: u64) -> io::Result<Unpacked> {
     let mut reader = LhaDecodeReader::new(Cursor::new(archive)).map_err(damaged)?;
     let (mut files, mut room) = (vec![], most);
     loop {
@@ -33,17 +48,29 @@ pub fn unlha(archive: &[u8], most: u64) -> io::Result<Vec<File>> {
             room = room
                 .checked_sub(length)
                 .ok_or_else(|| damaged("too long"))?;
-            files.push((path, contents(&mut reader)?));
+            // Whatever length the header claims, only as much as may be in there.
+            let likely = usize::try_from(length).unwrap_or(usize::MAX);
+            let likely = likely.min(archive.len().saturating_mul(BEST_COMPRESSION));
+            files.push((path, contents(&mut reader, likely)?));
         }
+        let next = next_header(&reader);
         if !reader.seek_next_file().map_err(damaged)? {
-            return Ok(files);
+            let has_end = next.and_then(|at| archive.get(at)) == Some(&END);
+            return Ok(Unpacked { files, has_end });
         }
     }
 }
 
-/// Grows with what is there, whatever length the header claims.
-fn contents(reader: &mut LhaDecodeReader<Cursor<&[u8]>>) -> io::Result<Vec<u8>> {
-    let mut bytes = vec![];
+/// Where the current file ends, if that can be.
+fn next_header(reader: &LhaDecodeReader<Cursor<&[u8]>>) -> Option<usize> {
+    let rest = reader.get_decoder()?.get_ref();
+    let end = rest.get_ref().position().checked_add(rest.limit())?;
+    end.try_into().ok()
+}
+
+/// The contents of the current file, which most often have the `likely` length.
+fn contents(reader: &mut LhaDecodeReader<Cursor<&[u8]>>, likely: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(likely);
     reader.read_to_end(&mut bytes).map_err(damaged)?;
     reader.crc_check().map_err(damaged)?;
     Ok(bytes)
@@ -96,7 +123,7 @@ mod tests {
     const PLENTY: u64 = 1 << 20;
 
     fn paths(archive: &[u8]) -> Vec<String> {
-        let files = unlha(archive, PLENTY).unwrap();
+        let files = unlha(archive, PLENTY).unwrap().files;
         files.into_iter().map(|(path, _)| path).collect()
     }
 
@@ -129,7 +156,7 @@ mod tests {
     fn files_come_out_as_they_went_in() {
         let files: [(&str, &[u8]); 3] = [("a", b"first"), ("B/c", b""), ("d", &[7; 9000])];
         let expected = files.map(|(path, bytes)| (path.to_string(), bytes.to_vec()));
-        assert_eq!(unlha(&archive(&files), PLENTY).unwrap(), expected);
+        assert_eq!(unlha(&archive(&files), PLENTY).unwrap().files, expected);
     }
 
     // Invariant: no archive takes endless memory.
@@ -144,7 +171,7 @@ mod tests {
     fn packed_files_are_unpacked() {
         let (bytes, expected) = compressed("a");
         assert_eq!(
-            unlha(&bytes, PLENTY).unwrap(),
+            unlha(&bytes, PLENTY).unwrap().files,
             [("a".to_string(), expected)]
         );
     }
@@ -168,6 +195,17 @@ mod tests {
         assert!(unlha(&bytes, PLENTY).is_err());
     }
 
+    // The end of a file may look like that of the archive.
+    #[test]
+    fn missing_ends_are_noticed() {
+        let whole = archive(&[("a", b"1"), ("b", b"\0"), ("c", b"3")]);
+        let has_end = |bytes| unlha(bytes, PLENTY).unwrap().has_end;
+        assert!(has_end(&whole));
+        assert!(!has_end(&whole[..whole.len() - 1]));
+        let two = archive(&[("a", b"1"), ("b", b"\0")]);
+        assert!(!has_end(&two[..two.len() - 1]));
+    }
+
     #[test]
     fn anything_else_is_refused() {
         for bad in [&b""[..], b"<html>Busy</html>"] {
@@ -183,7 +221,7 @@ mod tests {
             let mut bytes = sound.clone();
             bytes[at.index(sound.len())] = byte;
             for bad in [&bytes[..], &sound[..end.index(sound.len())]] {
-                let files = unlha(bad, 100).unwrap_or_default();
+                let files = unlha(bad, 100).map_or(vec![], |it| it.files);
                 prop_assert!(files.iter().map(|(_, bytes)| bytes.len()).sum::<usize>() <= 100);
             }
         }

@@ -128,6 +128,9 @@ listing_tests! {
     // Nearly every archive has one, named after itself.
     lone_folders_are_skipped: ["Golf/In/fp.a"], "" => ["Golf/In/fp.a"],
     only_music_is_shown: ["fp.a", "smpl.a", "Texts/readme"], "" => ["fp.a"],
+    lone_folders_end_where_tunes_part: ["A/B/C1/fp.a", "A/B/C2/fp.a"], "" => ["A/B/C1/", "A/B/C2/"],
+    lone_folders_end_at_a_tune: ["A/B/fp.a", "A/B/C/fp.a"], "" => ["A/B/C/", "A/B/fp.a"],
+    lone_folders_below_others_are_skipped: ["A/B/fp.a", "fp.b"], "A" => ["A/B/fp.a"],
     volumes_are_folders: ["fp.a", "DH0:fp.a"], "DH0" => ["DH0/fp.a"],
     no_nameless_folders: ["/fp.a", "Golf//fp.b"], "" => ["Golf/", "fp.a"],
     archives_inside_are_nothing_special: ["fp.a", "x.lha/fp.b"], "x.lha" => ["x.lha/fp.b"],
@@ -181,14 +184,14 @@ fn missing_things_are_not_found() {
     let unexotica = Unexotica::new(&host);
     let is_missing = |why: io::Error| why.kind() == io::ErrorKind::NotFound;
     let inside = [golf("None"), golf(".."), golf(APART), golf("")];
-    for folder in ["Game/Nobody", "Games", "Game/../x.lha"]
+    for folder in ["Game/Nobody", "Games", "Game/../x.lha", r"Game\..\..\x.lha"]
         .into_iter()
         .chain(inside.iter().map(String::as_str))
     {
         assert!(is_missing(unexotica.open(folder).unwrap_err()), "{folder}");
     }
     let inside = [golf("fp.b"), golf("../fp.a"), golf("")];
-    for path in ["Game", GOLF, "../x.lha/fp.a"]
+    for path in ["Game", GOLF, "../x.lha/fp.a", r"Game\..\..\x.lha/fp.a"]
         .into_iter()
         .chain(inside.iter().map(String::as_str))
     {
@@ -434,6 +437,16 @@ fn companions(tune: Loaded) -> HashMap<String, Vec<u8>> {
     companions.map(|it| (it.name, it.bytes)).collect()
 }
 
+// Invariant: no archive holds us up. Going through folders one by one takes minutes.
+#[test]
+fn endless_folders_open() {
+    const DEPTH: usize = 30_000;
+    let folders = b"a\xFF".repeat(DEPTH);
+    let host = serving(newer_archive(&folders, b"fp.a", TEXT));
+    let entries = Unexotica::new(&host).open(GOLF).unwrap();
+    assert!(path(&entries[0]).ends_with("/a/a/fp.a"));
+}
+
 // Invariant: a tune comes with every file below its folder, under the same names.
 #[test]
 fn tunes_come_with_all_below_their_folder() {
@@ -526,6 +539,20 @@ fn damaged_downloads_are_not_kept() {
         host.serve(&address(GOLF), &sound);
         assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
     }
+}
+
+// Each file in it is sound, but some may be missing.
+#[test]
+fn downloads_cut_between_files_are_not_kept() {
+    let sound = named(&["fp.a", "fp.b"]);
+    let first = named(&["fp.a"]);
+    let host = serving(&first[..first.len() - 1]);
+    let unexotica = Unexotica::new(&host);
+    assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+    assert!(host.all_kept().is_empty());
+    host.serve(&address(GOLF), &sound);
+    assert_eq!(unexotica.open(GOLF).unwrap().len(), 2);
+    assert_eq!(host.all_kept(), [address(GOLF)]);
 }
 
 #[test]
