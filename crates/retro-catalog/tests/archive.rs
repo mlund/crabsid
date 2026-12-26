@@ -236,12 +236,7 @@ filter_tests! {
 #[test]
 fn limit_is_for_each_source() {
     let host = world();
-    publish_elsewhere(&host);
-    let mut archive = Archive::prepared(&host);
-    let other = archive
-        .catalog
-        .add(Source::archive(ELSEWHERE, Shelves("files")));
-    now(archive.catalog.prepare(&other, false)).unwrap();
+    let (archive, other) = with_mirror(&host);
     let found = archive.catalog.search(&Query::default(), 1).unwrap();
     assert_eq!(
         (found.total, paths(&found)),
@@ -253,20 +248,21 @@ fn limit_is_for_each_source() {
 
 const ELSEWHERE: &str = "https://example.com/mirror";
 
-fn publish_elsewhere(host: &Fake) {
+/// The archive, and another with the same files.
+fn with_mirror(host: &Fake) -> (Archive<'_>, SourceId) {
     host.serve(&format!("{ELSEWHERE}/lists/all.txt"), list(FILES));
+    let mut archive = Archive::prepared(host);
+    let mirror = Source::archive(ELSEWHERE, Shelves("files"));
+    let mirror = archive.catalog.add(mirror);
+    now(archive.catalog.prepare(&mirror, false)).unwrap();
+    (archive, mirror)
 }
 
 // Invariant: nothing is taken for the same without proof.
 #[test]
 fn tunes_without_checksums_never_merge() {
     let host = world();
-    publish_elsewhere(&host);
-    let mut archive = Archive::prepared(&host);
-    let other = archive
-        .catalog
-        .add(Source::archive(ELSEWHERE, Shelves("files")));
-    now(archive.catalog.prepare(&other, false)).unwrap();
+    let (archive, _) = with_mirror(&host);
     let tunes = archive.search(&Query::new("song")).unwrap().tunes;
     let places: Vec<_> = tunes.iter().map(|tune| tune.locations.len()).collect();
     assert_eq!(places, [1, 1]);
@@ -571,7 +567,7 @@ fn unlisted_tunes_come_alone_and_are_not_kept() {
 #[test]
 fn tunes_in_trouble_ask_for_a_new_list_only_once() {
     // With a list that was here before, and with one that has just come.
-    for (is_kept, lists) in [(true, 1), (false, 1)] {
+    for is_kept in [true, false] {
         let host = world();
         if is_kept {
             Archive::prepared(&host);
@@ -582,9 +578,8 @@ fn tunes_in_trouble_ask_for_a_new_list_only_once() {
         for _ in 0..3 {
             assert!(archive.load(OTHER).is_err());
         }
-        // The tune is tried again with a new list.
-        let tries = 3 + usize::from(is_kept);
-        assert_eq!(host.downloads(), lists + tries);
+        // One for each try, as the list has nothing new.
+        assert_eq!(host.downloads(), 1 + 3);
     }
 }
 

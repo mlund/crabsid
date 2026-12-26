@@ -146,6 +146,11 @@ pub fn searchable(text: &str) -> String {
     text.to_lowercase().replace('\u{3c2}', "\u{3c3}")
 }
 
+/// Whether no part of `path` leads anywhere but further down.
+pub fn is_plain(path: &str) -> bool {
+    path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
 /// `path` without its folder.
 pub fn name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)

@@ -6,9 +6,10 @@
 
 use crate::address::{decode, encode, encode_for_request};
 use crate::kept::Kept;
+use crate::loading::download_list;
 use crate::shared::Shared;
 use crate::source::Snapshot;
-use crate::table::{Row, Table, name};
+use crate::table::{Row, Table, is_plain, name};
 use crate::turns::Turns;
 use crate::{Checksum, Companion, File, Host, Loaded, Platform, SourceId, wrong};
 use std::io;
@@ -121,7 +122,7 @@ impl Archive {
             return Ok(());
         }
         let result = self.renew(host, id).await;
-        if result.is_err() && !self.has_list() {
+        if refresh && result.is_err() && !self.has_list() {
             self.use_kept(host, id).await;
         }
         result
@@ -143,13 +144,11 @@ impl Archive {
     }
 
     async fn renew(&self, host: &impl Host, id: &SourceId) -> io::Result<()> {
-        let address = self.list_address(id);
-        let bytes = host.download(&address).await?;
-        self.state.update(|state| state.has_answered = true);
-        // Before it is kept, as servers may answer with something else.
-        let list = self.read(id, &bytes)?;
-        // Only a loss of speed, as the list can be had again.
-        let _ = host.keep(&address, &bytes).await;
+        let parse = |bytes: &[u8]| {
+            self.state.update(|state| state.has_answered = true);
+            self.read(id, bytes)
+        };
+        let list = download_list(host, &self.list_address(id), parse).await?;
         self.put(list);
         Ok(())
     }
@@ -193,7 +192,7 @@ impl Archive {
         let mut found = self.listed(host, id, list.as_deref(), path).await;
         // The list may be older than the tune, or name files that are no longer there.
         if found.as_ref().is_none_or(Result::is_err) {
-            let newer = self.newer_list(host, id, turns, list.as_ref()).await;
+            let newer = self.newer_list(host, id, turns, list.as_deref()).await;
             let again = self.listed(host, id, newer.as_deref(), path).await;
             found = again.or(found);
         }
@@ -233,9 +232,9 @@ impl Archive {
         host: &impl Host,
         id: &SourceId,
         turns: &Turns,
-        old: Option<&Arc<List>>,
+        old: Option<&List>,
     ) -> Option<Arc<List>> {
-        let is_old = |list: &Arc<List>| old.is_some_and(|old| Arc::ptr_eq(list, old));
+        let is_old = |list: &Arc<List>| old.is_some_and(|old| old.checksum == list.checksum);
         let _turn = turns.take().await;
         let state = self.state.get();
         if state.list.as_ref().is_some_and(is_old) && !state.has_answered {
@@ -382,9 +381,4 @@ fn loaded(origin: String, files: Files) -> io::Result<Loaded> {
         bytes,
         companions: companions.collect(),
     })
-}
-
-/// Whether no part of `path` has a meaning of its own to servers.
-fn is_plain(path: &str) -> bool {
-    path.split('/').all(|part| !matches!(part, "" | "." | ".."))
 }

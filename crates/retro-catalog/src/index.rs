@@ -191,7 +191,8 @@ impl<'a> Index<'a> {
 
     /// Described by the first copy that has a title; others only fill its gaps.
     fn tune(&self, place: Place) -> Tune {
-        let rows = || self.copies(place).map(|place| self.row(place));
+        let copies: Vec<_> = self.copies(place).collect();
+        let rows = || copies.iter().map(|&copy| self.row(copy));
         let main = rows().find(|row| row.title.is_some());
         let main = main.or_else(|| rows().next());
         let main = main.unwrap_or_else(|| self.row(place));
@@ -199,7 +200,6 @@ impl<'a> Index<'a> {
             let mut rows = iter::once(main).chain(rows());
             rows.find_map(text).cloned()
         };
-        let locations: Vec<_> = self.copies(place).map(|it| self.location(it)).collect();
         Tune {
             id: self.id(place),
             title: main.title.clone().unwrap_or_else(|| title(&main.path)),
@@ -208,7 +208,7 @@ impl<'a> Index<'a> {
             format: main.format,
             platform: main.platform,
             checksum: main.checksum,
-            locations,
+            locations: copies.iter().map(|&copy| self.location(copy)).collect(),
         }
     }
 

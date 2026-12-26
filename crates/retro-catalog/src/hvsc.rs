@@ -3,6 +3,7 @@
 
 //! The lists that HVSC publishes about itself.
 
+use crate::loading::download_list;
 use crate::shared::Shared;
 use crate::sid::{self, decode_latin1};
 use crate::source::Snapshot;
@@ -102,26 +103,12 @@ impl Hvsc {
         if !refresh && (is_here() || use_kept().await.is_some()) {
             return Ok(());
         }
-        let result = download(host, &address, list.parse).await.map(put);
+        let result = download_list(host, &address, list.parse).await.map(put);
         if refresh && result.is_err() && !is_here() {
             use_kept().await;
         }
         result
     }
-}
-
-/// Nothing that `parse` refuses is kept: servers may answer with something else,
-/// such as a login page.
-async fn download<T>(
-    host: &impl Host,
-    address: &str,
-    parse: fn(&[u8]) -> io::Result<T>,
-) -> io::Result<T> {
-    let bytes = host.download(address).await?;
-    let list = parse(&bytes)?;
-    // Only a loss of speed, as the list can be had again.
-    let _ = host.keep(address, &bytes).await;
-    Ok(list)
 }
 
 impl Lists {

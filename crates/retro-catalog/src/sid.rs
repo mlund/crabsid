@@ -3,6 +3,8 @@
 
 //! What the files themselves tell.
 
+use crate::table::is_plain;
+
 pub const FORMAT: &str = "SID";
 const EXTENSION: &str = ".sid";
 
@@ -53,12 +55,9 @@ fn text(file: &[u8], at: usize) -> Option<String> {
 /// Whether `path` can be that of a tune, and stays below its root on any system. Paths
 /// may come from anywhere, so every source has to ask.
 pub fn is_path(path: &str) -> bool {
-    let is_plain = |part: &str| !matches!(part, "" | "." | "..");
     // Playlists have an address in each line, and Windows takes `\` for a `/`.
     let is_special = |it: char| it.is_control() || it == '\\';
-    path.to_ascii_lowercase().ends_with(EXTENSION)
-        && path.split('/').all(is_plain)
-        && !path.contains(is_special)
+    path.to_ascii_lowercase().ends_with(EXTENSION) && is_plain(path) && !path.contains(is_special)
 }
 
 /// Whether a player could make something of `file`, unlike of one cut short.
