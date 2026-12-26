@@ -123,10 +123,10 @@ impl Track {
                 tune,
             } => {
                 let found = finder.zip(tune.as_ref());
-                let exact = found.and_then(|(finder, tune)| finder.fetch(tune).ok());
-                // Edited files, and those newer than their list, are no longer what was
-                // found, but the best there is.
-                exact.map_or_else(|| collections[*collection].fetch(path), Ok)
+                found.map_or_else(
+                    || collections[*collection].fetch(path),
+                    |(finder, tune)| finder.fetch(tune, *collection, path),
+                )
             }
             Id::Source(source) => collection::fetch(collections, source),
         }
@@ -440,7 +440,7 @@ impl Browser {
 
     fn search_all(&self, matches: &mut Matches, query: &str) {
         let members = self.finder.as_ref().map_or(0, |finder| {
-            matches.add_members(finder.members(), finder.search(query));
+            matches.add_members(finder.members(), finder.search(query, MOST_RESULTS));
             finder.members()
         });
         for collection in members..self.collections.len() {
@@ -555,24 +555,18 @@ impl Browser {
 impl Matches {
     fn add(&mut self, collection: usize, found: Found) {
         self.is_searched = true;
-        self.found += found.hits.len();
+        self.found += found.total;
         let rows = rows(collection, found.hits);
         self.rows.extend(rows.into_iter().take(MOST_RESULTS));
         self.gaps.extend(found.gaps);
     }
 
-    /// Adds what is in the first `members` collections, each with its own share.
+    /// Adds what is in the first `members` collections.
     fn add_members(&mut self, members: usize, found: Found<Hit>) {
         let left_out = found.gaps.iter().filter(|gap| gap.is_empty).count();
         self.is_searched |= left_out < members;
-        self.found += found.hits.len();
-        let mut counts = vec![0; members];
-        for hit in found.hits {
-            counts[hit.collection] += 1;
-            if counts[hit.collection] <= MOST_RESULTS {
-                self.rows.push(hit.into());
-            }
-        }
+        self.found += found.total;
+        self.rows.extend(found.hits.into_iter().map(Row::from));
         self.gaps.extend(found.gaps);
     }
 }
@@ -1112,7 +1106,7 @@ mod tests {
             self.members
         }
 
-        fn search(&self, _: &str) -> Found<Hit> {
+        fn search(&self, _: &str, limit: usize) -> Found<Hit> {
             self.searches.fetch_add(1, Ordering::SeqCst);
             let hits = self.hits.iter().map(|(collection, path)| Hit {
                 collection: *collection,
@@ -1120,14 +1114,15 @@ mod tests {
                 tune: format!("md5:{:032x}", 0).parse().unwrap(),
             });
             Found {
-                hits: hits.collect(),
+                hits: hits.take(limit).collect(),
+                total: self.hits.len(),
                 gaps: self.gaps.clone(),
             }
         }
 
-        /// As if every file had changed, which leaves only the paths.
-        fn fetch(&self, _: &TuneId) -> io::Result<Module> {
-            Err(io::ErrorKind::NotFound.into())
+        fn fetch(&self, _: &TuneId, collection: usize, path: &str) -> io::Result<Module> {
+            let source = format!("found://{collection}/{path}");
+            Ok(Module::new(source, vec![]))
         }
     }
 
@@ -1161,7 +1156,10 @@ mod tests {
         browser.search("one").unwrap();
         assert_eq!(searches.load(Ordering::SeqCst), 1);
         assert_screen!(browser, "Search: one (2 found)", ["one*", "one*"], Some(0));
-        assert_eq!(enter(&mut browser).unwrap().unwrap().source, "B://one");
+        assert_eq!(
+            enter(&mut browser).unwrap().unwrap().source,
+            "found://1/one"
+        );
         move_down(&mut browser);
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "C://one");
         browser.up();
@@ -1190,15 +1188,14 @@ mod tests {
         assert_eq!(browser.view().selected, Some(1));
     }
 
-    // Invariant: many matches in one member never hide those in another.
+    // Invariant: many matches in the members never hide those elsewhere.
     #[test]
-    fn every_member_has_its_share_of_results() {
-        let mut hits = vec![(0, "many"); MOST_RESULTS + 1];
-        hits.push((1, "few"));
+    fn title_tells_how_many_are_left_out() {
+        let hits = vec![(0, "many"); MOST_RESULTS + 1];
         let (mut browser, _) = browser_with(&hits, &[]);
         browser.search("one").unwrap();
-        assert_eq!(browser.view().title, "Search: one (first 102 of 103)");
-        assert_eq!(browser.view().rows[MOST_RESULTS].0, "few*");
+        assert_eq!(browser.view().title, "Search: one (first 101 of 102)");
+        assert_eq!(browser.view().rows[MOST_RESULTS].0, "one*");
     }
 
     macro_rules! gap_tests {

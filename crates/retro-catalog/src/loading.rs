@@ -47,6 +47,9 @@ impl<H: Host> Catalog<H> {
     async fn load_place(&self, source: &SourceId, path: &str) -> io::Result<Loaded> {
         let known = self.source(source).filter(|it| it.is_tune(path));
         let source = known.ok_or(io::ErrorKind::NotFound)?;
+        if let Some(result) = source.load(&self.host, path).await {
+            return result;
+        }
         let address = source.id().address(path);
         let expected = self.index().checksum(&TuneId::at(source.id(), path));
         let bytes = match source.is_local() {
@@ -174,5 +177,6 @@ fn loaded(origin: String, bytes: Vec<u8>) -> Loaded {
         checksum: Checksum::of(&bytes),
         origin,
         bytes,
+        companions: vec![],
     }
 }

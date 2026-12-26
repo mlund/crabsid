@@ -3,7 +3,6 @@
 
 //! The Commodore Amiga: music in the formats that UADE has players for.
 
-mod address;
 mod companions;
 mod engine;
 mod modland;

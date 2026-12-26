@@ -8,10 +8,10 @@ mod names;
 #[cfg(test)]
 mod testing;
 
-use super::address::{decode, encode};
 use super::{Download, Uade};
 use crate::collection::{Cache, Collection, Entry, Found, Kind, level};
 use crate::engine::{Format, LARGEST_FILE, Module};
+use retro_catalog::address::{decode, encode};
 use std::collections::HashSet;
 use std::io;
 use uade::lha;

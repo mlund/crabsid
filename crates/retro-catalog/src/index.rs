@@ -5,7 +5,6 @@
 //! found out here each time, so that sources may come and change in any order.
 
 use crate::names::Target;
-use crate::sid;
 use crate::table::{Row, Table, searchable, title};
 use crate::{Checksum, Entry, Found, Location, Query, Source, SourceId, Tune, TuneId};
 use std::cmp::Reverse;
@@ -14,29 +13,28 @@ use std::iter;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub struct Index {
+pub struct Index<'a> {
     /// Those that have something to look in.
-    shelves: Vec<Shelf>,
+    shelves: Vec<Shelf<'a>>,
     incomplete: Vec<SourceId>,
 }
 
-struct Shelf {
-    source: SourceId,
+struct Shelf<'a> {
+    source: &'a Source,
     table: Arc<Table>,
 }
 
 /// Where a file is: on which shelf, then in which row.
 type Place = (usize, usize);
 
-impl Index {
-    pub fn new(sources: &[Source]) -> Self {
+impl<'a> Index<'a> {
+    pub fn new(sources: &'a [Source]) -> Self {
         let (mut shelves, mut incomplete) = (vec![], vec![]);
         for source in sources {
             let snapshot = source.snapshot();
             if !snapshot.is_complete {
                 incomplete.push(source.id().clone());
             }
-            let source = source.id().clone();
             shelves.extend(snapshot.table.map(|table| Shelf { source, table }));
         }
         Self {
@@ -46,7 +44,7 @@ impl Index {
     }
 
     pub fn search(&self, query: &Query, limit: usize) -> Option<Found> {
-        let is_wanted = |shelf: &Shelf| query.source.as_ref().is_none_or(|it| shelf.source == *it);
+        let is_wanted = |shelf: &Shelf| (query.source.as_ref()).is_none_or(|it| shelf.is(it));
         if !self.shelves.iter().any(is_wanted) {
             return None;
         }
@@ -56,16 +54,17 @@ impl Index {
         words.sort_by_key(|word| Reverse(word.len()));
         // Every copy that matches leads to the same place, the first one wanted.
         let mut hits: Vec<Place> = (self.places())
-            .filter(|&place| self.matches(self.row(place), &words))
+            .filter(|&place| is_of_kind(self.row(place), query) && self.matches(place, &words))
             .filter_map(|place| {
-                let mut copies = self.copies(self.row(place).checksum);
+                let mut copies = self.copies(place);
                 copies.find(|&(shelf, _)| is_wanted(&self.shelves[shelf]))
             })
             .collect();
         hits.sort_unstable();
         hits.dedup();
-        let tunes = hits.iter().take(limit);
-        let tunes = tunes.filter_map(|&place| self.tune(self.row(place).checksum));
+        let by_shelf = hits.chunk_by(|a, b| a.0 == b.0);
+        let tunes = by_shelf.flat_map(|hits| hits.iter().take(limit));
+        let tunes = tunes.map(|&place| self.tune(place));
         Some(Found {
             total: hits.len(),
             tunes: tunes.collect(),
@@ -73,14 +72,15 @@ impl Index {
         })
     }
 
-    /// Whether every one of `words` is in `row` or in another copy of the file. The
-    /// first has to be in `row`, as copies are only looked up if there is a chance;
+    /// Whether every one of `words` is in the row or in another copy of the file. The
+    /// first has to be in the row, as copies are only looked up if there is a chance;
     /// the copy that has it finds the tune.
-    fn matches(&self, row: &Row, words: &[&str]) -> bool {
+    fn matches(&self, place: Place, words: &[&str]) -> bool {
+        let row = self.row(place);
         let Some((first, others)) = words.split_first() else {
             return true;
         };
-        let in_copy = |word| self.copies(row.checksum).any(|it| self.row(it).has(word));
+        let in_copy = |word| self.copies(place).any(|it| self.row(it).has(word));
         row.has(first) && others.iter().all(|word| row.has(word) || in_copy(word))
     }
 
@@ -88,7 +88,9 @@ impl Index {
     pub fn browse(&self, source: &SourceId, folder: &str) -> Option<Vec<Entry>> {
         let (mut folders, mut tunes) = (BTreeMap::new(), BTreeMap::new());
         let mut last = "";
-        for (rest, row) in self.table(source)?.below(folder) {
+        let shelf = self.shelf(source)?;
+        for (rest, at) in self.shelves[shelf].table.below(folder) {
+            let row = self.row((shelf, at));
             // The name itself comes second, as some differ only in case.
             if let Some((name, _)) = rest.split_once('/') {
                 // Most are in the same folder as the one before.
@@ -99,7 +101,8 @@ impl Index {
                 let key = (name.to_lowercase(), name);
                 let name = name.to_string();
                 folders.insert(key, Entry::Folder { path, name });
-            } else if let Some(tune) = self.tune(row.checksum) {
+            } else {
+                let tune = self.tune((shelf, at));
                 let (path, name) = (row.path.clone(), rest.to_string());
                 let entry = Entry::Tune { path, name, tune };
                 tunes.insert((rest.to_lowercase(), rest), entry);
@@ -109,30 +112,45 @@ impl Index {
     }
 
     pub fn find(&self, id: &TuneId) -> Option<Tune> {
-        self.tune(self.checksum(id)?)
+        Some(self.tune(self.place(id)?))
+    }
+
+    /// The first place of the tune, if there is any.
+    fn place(&self, id: &TuneId) -> Option<Place> {
+        match &id.0 {
+            Target::Content(checksum) => self.with_checksum(*checksum).next(),
+            Target::Place(source, path) => {
+                let shelf = self.shelf(source)?;
+                Some((shelf, self.shelves[shelf].table.position(path)?))
+            }
+        }
+    }
+
+    /// Whether there is such a tune, as far as is known.
+    pub fn has(&self, id: &TuneId) -> bool {
+        self.place(id).is_some()
     }
 
     pub fn checksum(&self, id: &TuneId) -> Option<Checksum> {
         match &id.0 {
             Target::Content(checksum) => Some(*checksum),
-            Target::Place(source, path) => Some(self.table(source)?.get(path)?.checksum),
+            Target::Place(..) => self.row(self.place(id)?).checksum,
         }
     }
 
     pub fn lengths(&self, checksum: Checksum) -> Option<Vec<Duration>> {
-        let mut rows = self.copies(checksum).map(|place| self.row(place));
+        let mut rows = self.with_checksum(checksum).map(|place| self.row(place));
         let row = rows.find(|row| !row.lengths.is_empty())?;
         Some(row.lengths.clone())
     }
 
     pub fn locations(&self, checksum: Checksum) -> Vec<Location> {
-        let places = self.copies(checksum);
+        let places = self.with_checksum(checksum);
         places.map(|place| self.location(place)).collect()
     }
 
-    fn table(&self, source: &SourceId) -> Option<&Table> {
-        let shelf = self.shelves.iter().find(|shelf| shelf.source == *source)?;
-        Some(&shelf.table)
+    fn shelf(&self, source: &SourceId) -> Option<usize> {
+        self.shelves.iter().position(|shelf| shelf.is(source))
     }
 
     fn row(&self, (shelf, row): Place) -> &Row {
@@ -144,8 +162,16 @@ impl Index {
         shelves.flat_map(|(at, shelf)| (0..shelf.table.rows().len()).map(move |row| (at, row)))
     }
 
-    /// Every place with the same file, in order.
-    fn copies(&self, checksum: Checksum) -> impl Iterator<Item = Place> {
+    /// Every place with the same file, in order. Without a checksum, nobody can tell
+    /// whether there are others.
+    fn copies(&self, place: Place) -> impl Iterator<Item = Place> {
+        let checksum = self.row(place).checksum;
+        let alone = checksum.is_none().then_some(place);
+        let copies = checksum.into_iter();
+        copies.flat_map(|it| self.with_checksum(it)).chain(alone)
+    }
+
+    fn with_checksum(&self, checksum: Checksum) -> impl Iterator<Item = Place> {
         let shelves = self.shelves.iter().enumerate();
         shelves.flat_map(move |(at, shelf)| {
             let rows = shelf.table.with_checksum(checksum);
@@ -154,32 +180,53 @@ impl Index {
     }
 
     fn location(&self, place: Place) -> Location {
-        let source = self.shelves[place.0].source.clone();
+        let source = self.shelves[place.0].source;
         let path = self.row(place).path.clone();
         Location {
-            origin: source.address(&path),
-            source,
+            origin: source.origin(&path),
+            source: source.id().clone(),
             path,
         }
     }
 
     /// Described by the first copy that has a title; others only fill its gaps.
-    fn tune(&self, checksum: Checksum) -> Option<Tune> {
-        let rows = || self.copies(checksum).map(|place| self.row(place));
+    fn tune(&self, place: Place) -> Tune {
+        let copies: Vec<_> = self.copies(place).collect();
+        let rows = || copies.iter().map(|&copy| self.row(copy));
         let main = rows().find(|row| row.title.is_some());
-        let main = main.or_else(|| rows().next())?;
+        let main = main.or_else(|| rows().next());
+        let main = main.unwrap_or_else(|| self.row(place));
         let from_any = |text: fn(&Row) -> Option<&String>| {
             let mut rows = iter::once(main).chain(rows());
             rows.find_map(text).cloned()
         };
-        Some(Tune {
-            id: TuneId::of(checksum),
+        Tune {
+            id: self.id(place),
             title: main.title.clone().unwrap_or_else(|| title(&main.path)),
             author: from_any(|row| row.author.as_ref()),
             about: from_any(|row| row.note.as_ref()?.about.as_ref()),
-            format: sid::FORMAT,
-            checksum: Some(checksum),
-            locations: self.locations(checksum),
-        })
+            format: main.format,
+            platform: main.platform,
+            checksum: main.checksum,
+            locations: copies.iter().map(|&copy| self.location(copy)).collect(),
+        }
     }
+
+    fn id(&self, place: Place) -> TuneId {
+        let row = self.row(place);
+        let by_place = || TuneId::at(self.shelves[place.0].source.id(), &row.path);
+        row.checksum.map_or_else(by_place, TuneId::of)
+    }
+}
+
+impl Shelf<'_> {
+    fn is(&self, source: &SourceId) -> bool {
+        self.source.id() == source
+    }
+}
+
+/// Whether `row` has the platform and format that are asked for, if any.
+fn is_of_kind(row: &Row, query: &Query) -> bool {
+    query.platform.is_none_or(|it| row.platform == it)
+        && query.format.as_ref().is_none_or(|it| row.format == it)
 }

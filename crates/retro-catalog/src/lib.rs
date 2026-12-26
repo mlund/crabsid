@@ -5,7 +5,8 @@
 //!
 //! A [`Catalog`] hides where tunes come from: add each [`Source`], prepare it, then
 //! search or browse, and load what you find by its [`TuneId`]. Sources are
-//! HVSC, with its C64 tunes, and folders of the user's own.
+//! HVSC, with its C64 tunes, folders of the user's own, and any archive that publishes
+//! a list of its files, once you describe its [`Layout`].
 //!
 //! It has no threads, files or networks of its own. Those are up to your [`Host`],
 //! so that the same catalog works in a browser, which may not block.
@@ -49,18 +50,23 @@
 
 #![deny(missing_docs)]
 
+pub mod address;
+mod archive;
 mod hvsc;
 mod index;
+mod kept;
 mod loading;
 mod local;
 mod names;
 mod records;
+mod saved;
 mod shared;
 mod sid;
 mod source;
 mod table;
 mod turns;
 
+pub use archive::{Layout, Names};
 pub use names::{Checksum, ParseError, TuneId};
 pub use source::{Source, SourceId};
 
@@ -118,6 +124,16 @@ pub struct File {
     pub stamp: String,
 }
 
+/// What music was made for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Platform {
+    /// The Commodore 64.
+    C64,
+    /// The Commodore Amiga.
+    Amiga,
+}
+
 /// Music from every source.
 pub struct Catalog<H> {
     host: H,
@@ -133,6 +149,10 @@ pub struct Query {
     pub text: String,
     /// Only what is in this one, although the words may be from elsewhere.
     pub source: Option<SourceId>,
+    /// Only music for this one.
+    pub platform: Option<Platform>,
+    /// Only files of this kind, as in [`Tune::format`].
+    pub format: Option<String>,
 }
 
 impl Query {
@@ -140,7 +160,7 @@ impl Query {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            source: None,
+            ..Self::default()
         }
     }
 }
@@ -150,7 +170,7 @@ impl Query {
 pub struct Found {
     /// How many there are.
     pub total: usize,
-    /// The first of them.
+    /// The first of them from each source.
     pub tunes: Vec<Tune>,
     /// Those of which something is not here yet or could not be read, so that a later
     /// search may find more.
@@ -172,7 +192,9 @@ pub struct Tune {
     pub about: Option<String>,
     /// The kind of file.
     pub format: &'static str,
-    /// Of its file, if known.
+    /// What it was made for.
+    pub platform: Platform,
+    /// Of its file, if the source tells. Without one, copies elsewhere are other tunes.
     pub checksum: Option<Checksum>,
     /// Everywhere it is, in the order in which the sources were added.
     pub locations: Vec<Location>,
@@ -202,6 +224,18 @@ pub struct Loaded {
     pub bytes: Vec<u8>,
     /// Of `bytes`.
     pub checksum: Checksum,
+    /// What else it takes to play it, such as its samples.
+    pub companions: Vec<Companion>,
+}
+
+/// A file that a tune needs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Companion {
+    /// What it is called in the folder of the tune.
+    pub name: String,
+    /// The file, exactly as it came.
+    pub bytes: Vec<u8>,
 }
 
 /// Something in a folder.
@@ -258,8 +292,9 @@ impl<H: Host> Catalog<H> {
     }
 
     /// Tunes with every word of the query in the path or names of any of their copies,
-    /// or in what they cover; at most `limit`. Sorted by source, then by path. `None`
-    /// until there is something to search.
+    /// or in what they cover; at most `limit` of each source, as one with many must not
+    /// hide the others. Sorted by source, then by path. `None` until there is something
+    /// to search.
     pub fn search(&self, query: &Query, limit: usize) -> Option<Found> {
         self.index().search(query, limit)
     }
@@ -279,14 +314,33 @@ impl<H: Host> Catalog<H> {
     /// need not be prepared. The ID stays with the address, even if the file changes;
     /// [`tune`](Self::tune) has that of the content.
     pub fn find(&self, origin: &str) -> Option<TuneId> {
+        let place = self.locate(origin)?;
+        Some(TuneId::at(&place.source, &place.path))
+    }
+
+    /// As [`find`](Self::find), but tells the place.
+    pub fn locate(&self, origin: &str) -> Option<Location> {
         let index = self.index();
         let places = self.sources.iter().filter_map(|source| {
-            let id = source.find(origin)?;
+            let path = source.locate(origin)?;
+            let is_known = index.has(&TuneId::at(source.id(), &path));
             // With a folder inside another, the closer one is the better guess.
-            let rank = (index.checksum(&id).is_some(), source.id().root().len());
-            Some((rank, id))
+            let rank = (is_known, source.id().root().len());
+            Some((rank, source, path))
         });
-        places.max_by_key(|(rank, _)| *rank).map(|(_, id)| id)
+        let (_, source, path) = places.max_by_key(|(rank, ..)| *rank)?;
+        Some(Location {
+            source: source.id().clone(),
+            origin: source.origin(&path),
+            path,
+        })
+    }
+
+    /// Whatever is at `path` of a source, if that can be a tune, as in
+    /// [`find`](Self::find).
+    pub fn at(&self, source: &SourceId, path: &str) -> Option<TuneId> {
+        let source = self.source(source)?;
+        source.is_tune(path).then(|| TuneId::at(source.id(), path))
     }
 
     /// How long each subsong of the file with this checksum lasts, wherever the file
@@ -300,7 +354,7 @@ impl<H: Host> Catalog<H> {
     }
 
     /// Everything that is here now.
-    fn index(&self) -> Index {
+    fn index(&self) -> Index<'_> {
         Index::new(&self.sources)
     }
 }

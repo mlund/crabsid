@@ -14,7 +14,9 @@ use retro_catalog::{Catalog, Host, Listing, Query, Source, SourceId, Tune, TuneI
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
+use std::task::Wake;
 use std::task::{Context, Poll, Waker};
+use std::thread::Thread;
 use std::time::Duration;
 use std::{io, thread};
 
@@ -32,7 +34,7 @@ pub struct Archive {
     /// What the addresses of its tunes start with, without a `/` at the end.
     pub root: String,
     /// What the catalog makes of the root.
-    pub source: fn(&str) -> Source,
+    pub source: Box<dyn Fn(&str) -> Source>,
     /// For what comes from there.
     pub cache: Cache,
     pub list: Option<Box<List>>,
@@ -44,7 +46,7 @@ impl Archive {
         Self {
             name,
             root,
-            source: Source::files,
+            source: Box::new(Source::files),
             cache,
             list: None,
         }
@@ -151,9 +153,35 @@ impl Library {
         })
     }
 
+    /// The ID of whatever is at `path` of a member.
+    fn id(&self, member: usize, path: &str) -> Option<TuneId> {
+        self.catalog.at(&self.members[member].source, path)
+    }
+
     fn load(&self, tune: &TuneId) -> io::Result<Module> {
-        let tune = now(self.catalog.load(tune))?;
-        Ok(Module::new(tune.origin, tune.bytes))
+        let tune = wait(self.catalog.load(tune))?;
+        // On disk, a player finds companions itself.
+        let is_file = path_on_disk(&tune.origin).is_some_and(|path| path.ends_with(&tune.name));
+        if tune.companions.is_empty() && is_file {
+            return Ok(Module::new(tune.origin, tune.bytes));
+        }
+        let companions = tune.companions.into_iter().map(|it| (it.name, it.bytes));
+        let main = (tune.name.clone(), tune.bytes);
+        let files = [main].into_iter().chain(companions).collect();
+        Module::packed(tune.origin, &tune.name, files).ok_or(io::ErrorKind::NotFound.into())
+    }
+
+    fn load_at(&self, member: usize, path: &str) -> io::Result<Module> {
+        let id = self.id(member, path).ok_or(io::ErrorKind::NotFound)?;
+        self.load(&id).or_else(|why| match why.kind() {
+            // On disk may be tunes of other computers with such a name.
+            io::ErrorKind::InvalidData => {
+                let address = format!("{}/{path}", self.members[member].root);
+                let bytes = path_on_disk(&address).and_then(|file| read(file).ok());
+                Ok(Module::new(address, bytes.ok_or(why)?))
+            }
+            _ => Err(why),
+        })
     }
 }
 
@@ -162,26 +190,36 @@ impl Finder for Arc<Library> {
         self.members.len()
     }
 
-    fn search(&self, query: &str) -> Found<Hit> {
-        let Some(found) = self.catalog.search(&Query::new(query), usize::MAX) else {
+    fn search(&self, query: &str, limit: usize) -> Found<Hit> {
+        let Some(found) = self.catalog.search(&Query::new(query), limit) else {
             let nothing = |collection| Gap {
                 collection,
                 is_empty: true,
             };
             return Found {
                 hits: vec![],
+                total: 0,
                 gaps: (0..self.members.len()).map(nothing).collect(),
             };
         };
         let hits = found.tunes.into_iter().filter_map(|tune| self.hit(tune));
         Found {
             hits: hits.collect(),
+            total: found.total,
             gaps: self.gaps(&found.incomplete),
         }
     }
 
-    fn fetch(&self, tune: &TuneId) -> io::Result<Module> {
-        self.load(tune)
+    fn fetch(&self, tune: &TuneId, collection: usize, path: &str) -> io::Result<Module> {
+        self.load(tune).or_else(|why| {
+            // Edited files, and those newer than their list, are no longer what was
+            // found, but the best there is.
+            let is_other = self.id(collection, path).is_some_and(|id| id != *tune);
+            match is_other {
+                true => self.load_at(collection, path),
+                false => Err(why),
+            }
+        })
     }
 }
 
@@ -240,11 +278,26 @@ impl Host for Native {
     }
 }
 
-/// The result of a `future` that never waits, as with a [`Native`] host.
-fn now<T>(future: impl Future<Output = io::Result<T>>) -> io::Result<T> {
-    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(result) => result,
-        Poll::Pending => Err(io::ErrorKind::WouldBlock.into()),
+/// Wakes a thread that waits.
+struct Sleeper(Thread);
+
+impl Wake for Sleeper {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// The result of `future`. A [`Native`] host never makes it wait, but another thread that
+/// loads the same may.
+fn wait<T>(future: impl Future<Output = T>) -> T {
+    let mut future = pin!(future);
+    let waker = Waker::from(Arc::new(Sleeper(thread::current())));
+    let mut context = Context::from_waker(&waker);
+    loop {
+        if let Poll::Ready(result) = future.as_mut().poll(&mut context) {
+            return result;
+        }
+        thread::park();
     }
 }
 
@@ -253,7 +306,7 @@ struct Shelf {
     library: Arc<Library>,
     member: usize,
     list: Option<Box<List>>,
-    /// Held while loading, as the catalog would not block whoever comes second.
+    /// Held while loading, for others to tell, and look at what is here meanwhile.
     loading: Mutex<()>,
 }
 
@@ -292,7 +345,7 @@ impl Shelf {
                     continue;
                 }
             };
-            let result = now(self.catalog().prepare(&self.member().source, false));
+            let result = wait(self.catalog().prepare(&self.member().source, false));
             let why = || result.err().unwrap_or(io::ErrorKind::NotFound.into());
             return self.look(folder).ok_or_else(why);
         }
@@ -306,8 +359,7 @@ impl Shelf {
 
     /// The catalog's ID of the tune at `path`.
     fn id(&self, path: &str) -> Option<TuneId> {
-        self.catalog()
-            .find(&format!("{}/{path}", self.member().root))
+        self.library.id(self.member, path)
     }
 }
 
@@ -331,30 +383,17 @@ impl Collection for Shelf {
     }
 
     fn fetch(&self, path: &str) -> io::Result<Module> {
-        let id = self.id(path).ok_or(io::ErrorKind::NotFound)?;
-        match self.library.load(&id) {
-            Ok(tune) => Ok(tune),
-            // On disk may be tunes of other computers with such a name.
-            Err(why) if why.kind() == io::ErrorKind::InvalidData => {
-                let address = format!("{}/{path}", self.member().root);
-                let file = path_on_disk(&address).ok_or(why)?;
-                Ok(Module::new(&*address, read(file)?))
-            }
-            Err(why) => Err(why),
-        }
+        self.library.load_at(self.member, path)
     }
 
     fn locate(&self, source: &str) -> Option<String> {
-        self.catalog().find(source)?;
-        let path = source
-            .strip_prefix(&self.member().root)?
-            .strip_prefix('/')?;
-        Some(path.to_string())
+        let place = self.catalog().locate(source)?;
+        (place.source == self.member().source).then_some(place.path)
     }
 
     fn prepare(&self, refresh: bool) -> io::Result<()> {
         let _turn = self.loading.lock().unwrap_or_else(PoisonError::into_inner);
-        now(self.catalog().prepare(&self.member().source, refresh))
+        wait(self.catalog().prepare(&self.member().source, refresh))
     }
 
     fn search(&self, query: &str) -> Option<Found> {
@@ -365,9 +404,10 @@ impl Collection for Shelf {
         // All that are here, even if they are the same.
         let places = found.tunes.iter().flat_map(|tune| &tune.locations);
         let places = places.filter(|place| place.source == *source);
+        let hits: Vec<_> = places.map(|it| Entry::at(&it.path, Kind::Tune)).collect();
         Some(Found {
-            hits: places.map(|it| Entry::at(&it.path, Kind::Tune)).collect(),
             gaps: self.library.gaps(&found.incomplete),
+            ..hits.into()
         })
     }
 
@@ -408,8 +448,12 @@ mod tests {
     use super::*;
     use crate::browser::Browser;
     use crate::browser::testing::enter;
-    use crate::collection::testing::{TempFolder, collection_contract_tests, wait_until};
+    use crate::collection::testing::{DEADLINE, TempFolder, collection_contract_tests, wait_until};
+    use retro_catalog::{File, Layout, Names, Platform};
     use std::fs;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc::{Receiver, Sender, channel};
 
     const TITLE: usize = 0x16;
     const AUTHOR: usize = 0x36;
@@ -451,7 +495,7 @@ mod tests {
 
     /// The member and path of each tune that `finder` finds.
     fn places(finder: &dyn Finder, query: &str) -> Vec<(usize, String)> {
-        let hits = finder.search(query).hits.into_iter();
+        let hits = finder.search(query, usize::MAX).hits.into_iter();
         hits.map(|hit| (hit.collection, hit.entry.path)).collect()
     }
 
@@ -546,7 +590,7 @@ mod tests {
             ("z.sid", 0, "one/x.sid"),
             ("own", 1, "two/own.sid"),
         ] {
-            assert_eq!(finder.search(query).gaps, []);
+            assert_eq!(finder.search(query, usize::MAX).gaps, []);
             assert_eq!(places(&**finder, query), [(member, path.into())], "{query}");
         }
         assert_eq!(
@@ -595,13 +639,13 @@ mod tests {
         let (here, away) = (TempFolder::new(), PathBuf::from("/nowhere/Away"));
         here.write("a.sid", sid("Delta", "", 1));
         let library = library(&[here.path().into(), away], None);
-        assert_eq!(library.1.search("delta").gaps.len(), 2);
+        assert_eq!(library.1.search("delta", usize::MAX).gaps.len(), 2);
         library.0[0].prepare(false).unwrap();
         let gap = Gap {
             collection: 1,
             is_empty: true,
         };
-        assert_eq!(library.1.search("delta").gaps, [gap]);
+        assert_eq!(library.1.search("delta", usize::MAX).gaps, [gap]);
         assert_eq!(places(&*library.1, "delta"), [(0, "a.sid".into())]);
         // The other might know more words about what is here.
         assert_eq!(library.0[0].search("delta").unwrap().gaps, [gap]);
@@ -666,10 +710,146 @@ mod tests {
         Archive {
             name: "Archive".into(),
             root: URL.into(),
-            source: Source::hvsc,
+            source: Box::new(Source::hvsc),
             cache: cache.clone(),
             list: None,
         }
+    }
+
+    /// Lists `x.song`, which needs `x.samples`, and does not come to an end before `go`.
+    struct Slow {
+        started: Sender<()>,
+        go: Mutex<Receiver<()>>,
+    }
+
+    impl Layout for Slow {
+        fn list(&self) -> &str {
+            "list"
+        }
+
+        fn folder(&self) -> &str {
+            "files"
+        }
+
+        fn read(&self, _: &[u8]) -> io::Result<Vec<File>> {
+            let _ = self.started.send(());
+            let _ = self.go.lock().unwrap().recv();
+            let file = |path: &str| File {
+                path: path.into(),
+                size: path.len() as u64,
+                stamp: String::new(),
+            };
+            Ok(["Me/x.song", "Me/x.samples"].map(file).into())
+        }
+
+        fn tune(&self, path: &str) -> Option<Names> {
+            path.ends_with(".song").then(|| Names {
+                title: path.into(),
+                author: Some("Me".into()),
+                format: "Song",
+                platform: Platform::Amiga,
+            })
+        }
+
+        fn companions<'a>(&self, _: &str, beside: &[&'a str]) -> Vec<&'a str> {
+            beside.to_vec()
+        }
+    }
+
+    /// An archive made up here, at `root`; the first of the channels tells that its list
+    /// is being read, and dropping the other lets that end.
+    fn made_up(root: &str) -> (Library, Receiver<()>, Sender<()>) {
+        let (started, has_started) = channel();
+        let (go, may_go) = channel();
+        let layout = Mutex::new(Some(Slow {
+            started,
+            go: Mutex::new(may_go),
+        }));
+        let archive = Archive {
+            name: "Made up".into(),
+            root: root.into(),
+            source: Box::new(move |root| {
+                Source::archive(root, layout.lock().unwrap().take().unwrap())
+            }),
+            cache: Cache::new(None),
+            list: None,
+        };
+        (open(vec![archive]), has_started, go)
+    }
+
+    /// A folder with the files of the archive.
+    fn mirror() -> TempFolder {
+        let folder = TempFolder::new();
+        folder.write("list", "");
+        for path in ["Me/x.song", "Me/x.samples"] {
+            folder.write(&format!("files/{path}"), path);
+        }
+        folder
+    }
+
+    // Invariant: the core needs to know nothing about an archive, and companions reach
+    // the player.
+    #[test]
+    fn any_archive_plays() {
+        let folder = mirror();
+        let ((collections, finder), _, go) = made_up(folder.path().to_str().unwrap());
+        drop(go);
+        let mut browser = Browser::new(collections).with_finder(finder);
+        for _ in ["Made up", "Me"] {
+            assert!(enter(&mut browser).unwrap().is_none());
+        }
+        for _ in ["browsed to", "found"] {
+            let tune = enter(&mut browser).unwrap().unwrap();
+            assert_eq!(tune.bytes, b"Me/x.song");
+            let siblings = tune.siblings.unwrap();
+            assert_eq!(siblings.file_name(), "x.song");
+            assert_eq!(siblings.find("X.samples"), Some(&b"Me/x.samples"[..]));
+            browser.search("song").unwrap();
+        }
+    }
+
+    // Addresses are escaped, but formats are told by the name.
+    #[test]
+    fn players_get_the_real_name() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let root = format!("http://{}", server.local_addr().unwrap());
+        // The list, then the tune.
+        let answers = thread::spawn(move || {
+            for stream in server.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 1024]).unwrap();
+                let answer =
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntune";
+                stream.write_all(answer).unwrap();
+            }
+        });
+        let ((collections, _), _, go) = made_up(&root);
+        drop(go);
+        let tune = collections[0].fetch("Me/50%.song").unwrap();
+        answers.join().unwrap();
+        assert_eq!(tune.source, format!("{root}/files/Me/50%25.song"));
+        assert_eq!(tune.siblings.unwrap().file_name(), "50%.song");
+    }
+
+    // Invariant: a tune asked for while its list loads comes later, instead of failing.
+    #[test]
+    fn tunes_wait_for_their_list() {
+        let folder = mirror();
+        let root = folder.path().to_str().unwrap();
+        let ((collections, _), has_started, go) = made_up(root);
+        let shelf = &collections[0];
+        thread::scope(|scope| {
+            let loader = scope.spawn(|| shelf.prepare(false));
+            has_started.recv_timeout(DEADLINE).unwrap();
+            let tune = scope.spawn(|| shelf.fetch("Me/x.song"));
+            // Drawing goes on.
+            assert_eq!(shelf.search("x"), None);
+            thread::sleep(GLANCE);
+            assert!(!tune.is_finished());
+            drop(go);
+            assert!(loader.join().unwrap().is_ok());
+            assert_eq!(tune.join().unwrap().unwrap().bytes, b"Me/x.song");
+        });
     }
 
     // The first milestone of the catalog, as users meet it.
@@ -740,13 +920,13 @@ mod tests {
         add_folders(&mut archives, &[folder.path().into()], None, &[]);
         let native = Native(archives.iter().map(Root::of).collect());
         let address = format!("{root}/a.sid");
-        assert_eq!(now(native.download(&address)).unwrap(), b"x");
-        let (release, wait) = std::sync::mpsc::channel::<()>();
-        let stuck = move |_: &crate::collection::drive::Pulse| Ok(wait.recv().is_ok());
+        assert_eq!(wait(native.download(&address)).unwrap(), b"x");
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let stuck = move |_: &crate::collection::drive::Pulse| Ok(held.recv().is_ok());
         assert!(native.0[0].drive.ask(GLANCE, stuck).is_err());
-        assert!(now(native.download(&address)).is_err());
-        assert!(now(native.list(&root)).is_err());
+        assert!(wait(native.download(&address)).is_err());
+        assert!(wait(native.list(&root)).is_err());
         drop(release);
-        wait_until(|| now(native.list(&root)).is_ok());
+        wait_until(|| wait(native.list(&root)).is_ok());
     }
 }

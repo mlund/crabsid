@@ -204,7 +204,7 @@ fn record(file: File, bytes: &[u8]) -> Record {
 fn row(record: &Record) -> Option<Row> {
     let Content { checksum, header } = record.tune.as_ref()?;
     let (title, author) = (header.title.clone(), header.author.clone());
-    let mut row = Row::new(&record.path, title, author, *checksum);
+    let mut row = Row::sid(&record.path, title, author, *checksum);
     row.note = header.released.as_ref().map(|released| {
         Arc::new(Note {
             about: Some(released.clone()),

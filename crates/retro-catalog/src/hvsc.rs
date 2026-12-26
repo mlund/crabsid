@@ -165,7 +165,7 @@ fn parse_songs(bytes: &[u8]) -> io::Result<Vec<Row>> {
 }
 
 fn song(path: &str, checksum: Checksum, lengths: Vec<Duration>) -> Row {
-    let mut row = Row::new(path, Some(title(path)), author(path), checksum);
+    let mut row = Row::sid(path, Some(title(path)), author(path), checksum);
     row.lengths = lengths;
     row
 }

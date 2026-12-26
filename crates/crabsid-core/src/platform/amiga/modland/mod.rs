@@ -6,10 +6,10 @@
 mod index;
 
 use super::Download;
-use super::address::{decode, encode, encode_for_request};
 use crate::collection::{Cache, Collection, Entry, Found, Kind, read};
 use crate::engine::Module;
 use index::{File, Index, is_tune};
+use retro_catalog::address::{decode, encode, encode_for_request};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
