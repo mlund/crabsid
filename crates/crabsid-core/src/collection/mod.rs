@@ -22,6 +22,7 @@ use std::time::Duration;
 pub use cache::Cache;
 pub use catalog::{Archive, add_folders, open};
 pub use local::LocalFiles;
+pub use retro_catalog::TuneId;
 
 /// Somewhere music is kept, as a tree of folders.
 ///
@@ -72,8 +73,22 @@ pub trait Finder: Send + Sync {
     /// How many it searches: the first ones of the browser.
     fn members(&self) -> usize;
 
-    /// What matches `query`, each with the member to open it in.
-    fn search(&self, query: &str) -> Found<(usize, Entry)>;
+    /// What matches `query`.
+    fn search(&self, query: &str) -> Found<Hit>;
+
+    /// Loads exactly this tune, from any place that still has it. May be slow.
+    fn fetch(&self, tune: &TuneId) -> io::Result<Module>;
+}
+
+/// A tune that a [`Finder`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    /// The first member that has it.
+    pub collection: usize,
+    /// Where it is there.
+    pub entry: Entry,
+    /// What it is, as the file there may be replaced.
+    pub tune: TuneId,
 }
 
 /// What came of a search.

@@ -7,8 +7,11 @@ use clap::Parser;
 #[cfg(feature = "c64")]
 use crabsid_core::{C64Settings, Chip, Sampling};
 use crabsid_core::{PlatformSettings, Settings, Start};
+#[cfg(feature = "c64")]
 use std::io;
-use std::path::{Component, PathBuf};
+#[cfg(feature = "c64")]
+use std::path::Component;
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[cfg(feature = "c64")]
@@ -41,7 +44,9 @@ pub struct Args {
 
     /// Folder with SID tunes to search along with HVSC; repeat for more. Remembered
     /// for the next time, in place of any earlier ones
-    #[arg(long, value_name = "FOLDER", value_parser = full_path)]
+    #[cfg_attr(feature = "c64", arg(long, value_name = "FOLDER", value_parser = full_path))]
+    // Without a player for them, there is no such option.
+    #[cfg_attr(not(feature = "c64"), arg(skip))]
     pub music: Vec<PathBuf>,
 
     /// Maximum song playtime in seconds before advancing
@@ -79,6 +84,7 @@ struct C64Args {
 
 /// The same place wherever the program starts next, even if nothing is there now, as
 /// drives come and go.
+#[cfg(feature = "c64")]
 fn full_path(folder: &str) -> io::Result<PathBuf> {
     let path = std::path::absolute(folder)?;
     let climbs = path.components().any(|part| part == Component::ParentDir);
@@ -175,7 +181,14 @@ mod tests {
         assert_eq!(chosen.files, [PathBuf::from("a"), PathBuf::from("b")]);
     }
 
+    #[cfg(not(feature = "c64"))]
+    #[test]
+    fn folders_of_sids_are_no_option_without_a_player_for_them() {
+        assert!(parse(&["--music", "src"]).is_err());
+    }
+
     // Invariant: a folder is the same one wherever the program starts.
+    #[cfg(feature = "c64")]
     #[test]
     fn folders_get_their_full_paths() {
         let here = std::env::current_dir().unwrap();

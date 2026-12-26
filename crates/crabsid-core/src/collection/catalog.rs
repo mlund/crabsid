@@ -6,7 +6,9 @@
 
 use super::drive::Drive;
 use super::walk::walk;
-use super::{Cache, Collection, Entry, Finder, Found, Gap, Kind, PATIENCE, path_on_disk, read};
+use super::{
+    Cache, Collection, Entry, Finder, Found, Gap, Hit, Kind, PATIENCE, path_on_disk, read,
+};
 use crate::engine::{Module, TuneInfo};
 use retro_catalog::{Catalog, Host, Listing, Query, Source, SourceId, Tune, TuneId};
 use std::path::{Path, PathBuf};
@@ -137,12 +139,21 @@ impl Library {
         content.is_some()
     }
 
-    /// The first place of a tune, by which it is known.
-    fn hit(&self, tune: &Tune) -> Option<(usize, Entry)> {
+    /// A tune, shown as what is at its first place.
+    fn hit(&self, tune: Tune) -> Option<Hit> {
         let place = tune.locations.first()?;
         let mut members = self.members.iter();
-        let member = members.position(|member| member.source == place.source)?;
-        Some((member, Entry::at(&place.path, Kind::Tune)))
+        let collection = members.position(|member| member.source == place.source)?;
+        Some(Hit {
+            collection,
+            entry: Entry::at(&place.path, Kind::Tune),
+            tune: tune.id,
+        })
+    }
+
+    fn load(&self, tune: &TuneId) -> io::Result<Module> {
+        let tune = now(self.catalog.load(tune))?;
+        Ok(Module::new(tune.origin, tune.bytes))
     }
 }
 
@@ -151,7 +162,7 @@ impl Finder for Arc<Library> {
         self.members.len()
     }
 
-    fn search(&self, query: &str) -> Found<(usize, Entry)> {
+    fn search(&self, query: &str) -> Found<Hit> {
         let Some(found) = self.catalog.search(&Query::new(query), usize::MAX) else {
             let nothing = |collection| Gap {
                 collection,
@@ -162,11 +173,15 @@ impl Finder for Arc<Library> {
                 gaps: (0..self.members.len()).map(nothing).collect(),
             };
         };
-        let hits = found.tunes.iter().filter_map(|tune| self.hit(tune));
+        let hits = found.tunes.into_iter().filter_map(|tune| self.hit(tune));
         Found {
             hits: hits.collect(),
             gaps: self.gaps(&found.incomplete),
         }
+    }
+
+    fn fetch(&self, tune: &TuneId) -> io::Result<Module> {
+        self.load(tune)
     }
 }
 
@@ -317,8 +332,8 @@ impl Collection for Shelf {
 
     fn fetch(&self, path: &str) -> io::Result<Module> {
         let id = self.id(path).ok_or(io::ErrorKind::NotFound)?;
-        match now(self.catalog().load(&id)) {
-            Ok(tune) => Ok(Module::new(tune.origin, tune.bytes)),
+        match self.library.load(&id) {
+            Ok(tune) => Ok(tune),
             // On disk may be tunes of other computers with such a name.
             Err(why) if why.kind() == io::ErrorKind::InvalidData => {
                 let address = format!("{}/{path}", self.member().root);
@@ -434,6 +449,12 @@ mod tests {
         }
     }
 
+    /// The member and path of each tune that `finder` finds.
+    fn places(finder: &dyn Finder, query: &str) -> Vec<(usize, String)> {
+        let hits = finder.search(query).hits.into_iter();
+        hits.map(|hit| (hit.collection, hit.entry.path)).collect()
+    }
+
     /// Paths of the tunes that `collection` finds.
     fn found(collection: &dyn Collection, query: &str) -> Vec<String> {
         let hits = collection.search(query).unwrap().hits;
@@ -519,24 +540,53 @@ mod tests {
         prepare(&library);
         let (collections, finder) = &library;
         assert_eq!(finder.members(), 2);
-        let entry = |path| Entry::at(path, Kind::Tune);
         // Also by where the other copy is.
         for (query, member, path) in [
             ("shared", 0, "one/x.sid"),
             ("z.sid", 0, "one/x.sid"),
             ("own", 1, "two/own.sid"),
         ] {
-            assert_eq!(
-                finder.search(query),
-                vec![(member, entry(path))].into(),
-                "{query}"
-            );
+            assert_eq!(finder.search(query).gaps, []);
+            assert_eq!(places(&**finder, query), [(member, path.into())], "{query}");
         }
         assert_eq!(
             found(&*collections[0], "shared"),
             ["one/x.sid", "one/y.sid"]
         );
         assert_eq!(found(&*collections[1], "shared"), ["two/z.sid"]);
+    }
+
+    /// What plays when the only match for `query` is chosen, if the files are
+    /// `changed` once it is on screen.
+    fn play_found(folders: &[&TempFolder], query: &str, change: impl Fn()) -> Vec<u8> {
+        let folders: Vec<_> = folders.iter().map(|it| it.path().into()).collect();
+        let library = library(&folders, None);
+        prepare(&library);
+        let mut browser = Browser::new(library.0).with_finder(library.1);
+        browser.search(query).unwrap();
+        assert_eq!(browser.view().rows.len(), 1);
+        change();
+        enter(&mut browser).unwrap().unwrap().bytes
+    }
+
+    // Invariant: what plays is what was found, as long as any copy of it is left.
+    #[test]
+    fn found_tune_plays_from_another_copy_if_the_first_was_replaced() {
+        let (one, two) = (TempFolder::new(), TempFolder::new());
+        let wanted = sid("Wanted", "", 1);
+        one.write("a.sid", &wanted);
+        two.write("b.sid", &wanted);
+        let replace = || one.write("a.sid", sid("Other", "", 2));
+        assert_eq!(play_found(&[&one, &two], "wanted", replace), wanted);
+    }
+
+    #[test]
+    fn found_tune_still_plays_after_its_only_copy_was_edited() {
+        let folder = TempFolder::new();
+        folder.write("a.sid", sid("Draft", "", 1));
+        let edited = sid("Final", "", 2);
+        let edit = || folder.write("a.sid", &edited);
+        assert_eq!(play_found(&[&folder], "draft", edit), edited);
     }
 
     // Invariant: a search tells what it could not look into.
@@ -551,11 +601,8 @@ mod tests {
             collection: 1,
             is_empty: true,
         };
-        let expected = Found {
-            hits: vec![(0, Entry::at("a.sid", Kind::Tune))],
-            gaps: vec![gap],
-        };
-        assert_eq!(library.1.search("delta"), expected);
+        assert_eq!(library.1.search("delta").gaps, [gap]);
+        assert_eq!(places(&*library.1, "delta"), [(0, "a.sid".into())]);
         // The other might know more words about what is here.
         assert_eq!(library.0[0].search("delta").unwrap().gaps, [gap]);
         let (collections, finder) = library;
@@ -641,11 +688,10 @@ mod tests {
         // It has no titles, as they were never kept.
         assert!(collections[0].prepare(false).is_err());
         collections[1].prepare(false).unwrap();
-        let hits = finder.search("tester").hits;
         let expected = [(0, "MUSICIANS/T/Tester/Shared.sid"), (1, "mine/own.sid")];
         assert_eq!(
-            hits,
-            expected.map(|(at, path)| (at, Entry::at(path, Kind::Tune)))
+            places(&*finder, "tester"),
+            expected.map(|(at, path)| (at, path.to_string()))
         );
         let tune = collections[0].fetch(expected[0].1).unwrap();
         assert_eq!(tune.bytes, shared);

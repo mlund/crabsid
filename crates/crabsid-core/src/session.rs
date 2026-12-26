@@ -52,7 +52,8 @@ pub struct Settings {
     pub caches: Option<PathBuf>,
     /// The folder to browse for the user's own files, if any.
     pub home: Option<PathBuf>,
-    /// Folders to search for SID tunes, by their full paths.
+    /// Folders to search for SID tunes, by their full paths. Left out by builds that
+    /// cannot play those.
     pub music: Vec<PathBuf>,
 }
 
@@ -202,10 +203,13 @@ impl Session {
 
         let formats = Arc::new(kit.formats);
         let mut archives = kit.archives;
-        let others = kit.collections.iter().map(|it| it.name());
-        let taken: Vec<_> = others.chain([LocalFiles::NAME]).collect();
-        let cache = settings.caches.map(|caches| caches.join(MUSIC_CACHE));
-        collection::add_folders(&mut archives, &settings.music, cache.as_deref(), &taken);
+        // Some may be remembered from a build that could play them.
+        if kit.plays_folders {
+            let others = kit.collections.iter().map(|it| it.name());
+            let taken: Vec<_> = others.chain([LocalFiles::NAME]).collect();
+            let cache = settings.caches.map(|caches| caches.join(MUSIC_CACHE));
+            collection::add_folders(&mut archives, &settings.music, cache.as_deref(), &taken);
+        }
         let (mut collections, finder) = collection::open(archives);
         collections.extend(kit.collections);
         if let Some(home) = settings.home {

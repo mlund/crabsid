@@ -120,6 +120,7 @@ impl Settings {
         let cache = Cache::new(caches.map(|folder| folder.join("hvsc")));
         kit.archives.push(hvsc::archive(&self.hvsc_url, cache));
         kit.formats.add(self.sid());
+        kit.plays_folders = true;
         // Always the default mirror, as playlists outlive the option.
         let url = |tune| format!("{}/MUSICIANS/{tune}", hvsc::DEFAULT_URL);
         kit.starter_tunes.extend(STARTER_TUNES.map(url));

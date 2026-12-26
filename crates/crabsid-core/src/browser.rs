@@ -3,7 +3,7 @@
 
 //! Finding music across all collections, by folder or by search, and loading it.
 
-use crate::collection::{self, Collection, Entry, Finder, Found, Gap, Kind};
+use crate::collection::{self, Collection, Entry, Finder, Found, Gap, Hit, Kind, TuneId};
 use crate::engine::{Module, TuneInfo};
 use crate::playlist::extract_filename;
 use crate::task::Task;
@@ -26,7 +26,7 @@ pub struct Browser {
     /// Shared with what is loading.
     collections: Arc<[Box<dyn Collection>]>,
     /// For those of them that are searched as one.
-    finder: Option<Box<dyn Finder>>,
+    finder: Option<Arc<dyn Finder>>,
     /// In the same order.
     indexes: Vec<Index>,
     /// The way here from the top, which going up retraces. Never empty.
@@ -80,7 +80,12 @@ struct Loading<T> {
 /// Tells a place from any other.
 #[derive(Clone, PartialEq, Eq)]
 enum Id {
-    Entry { collection: usize, path: String },
+    Entry {
+        collection: usize,
+        path: String,
+        /// What was found there, if the user searched everywhere.
+        tune: Option<TuneId>,
+    },
     Source(String),
 }
 
@@ -106,9 +111,23 @@ impl Track {
         &self.name
     }
 
-    fn fetch(&self, collections: &[Box<dyn Collection>]) -> io::Result<Module> {
+    fn fetch(
+        &self,
+        collections: &[Box<dyn Collection>],
+        finder: Option<&dyn Finder>,
+    ) -> io::Result<Module> {
         match &self.id {
-            Id::Entry { collection, path } => collections[*collection].fetch(path),
+            Id::Entry {
+                collection,
+                path,
+                tune,
+            } => {
+                let found = finder.zip(tune.as_ref());
+                let exact = found.and_then(|(finder, tune)| finder.fetch(tune).ok());
+                // Edited files, and those newer than their list, are no longer what was
+                // found, but the best there is.
+                exact.map_or_else(|| collections[*collection].fetch(path), Ok)
+            }
             Id::Source(source) => collection::fetch(collections, source),
         }
     }
@@ -173,6 +192,8 @@ struct Matches {
 struct Row {
     collection: usize,
     entry: Entry,
+    /// Which tune it is, if a [`Finder`] found it.
+    tune: Option<TuneId>,
 }
 
 /// What to draw.
@@ -199,6 +220,7 @@ impl Browser {
             .map(|(collection, it)| Row {
                 collection,
                 entry: Entry::top(it.name()),
+                tune: None,
             })
             .collect();
         Self {
@@ -213,7 +235,7 @@ impl Browser {
 
     /// Searches the first collections as one from the top level.
     pub fn with_finder(self, finder: Box<dyn Finder>) -> Self {
-        let finder = Some(finder);
+        let finder = Some(finder.into());
         Self { finder, ..self }
     }
 
@@ -300,7 +322,8 @@ impl Browser {
         }
         let collections = Arc::clone(&self.collections);
         let what = track.clone();
-        let task = Task::start(move || track.fetch(&collections));
+        let finder = self.finder.clone();
+        let task = Task::start(move || track.fetch(&collections, finder.as_deref()));
         self.tune = Some(Loading { what, task });
     }
 
@@ -308,7 +331,7 @@ impl Browser {
     /// is somewhere else.
     pub fn follow(&mut self, from: &Track, to: &Track) {
         let here = self.here_mut();
-        let row_of = |track: &Track| here.rows.iter().position(|row| row.id() == track.id);
+        let row_of = |track: &Track| here.rows.iter().position(|row| row.has(track));
         if row_of(from) == Some(here.selected)
             && let Some(row) = row_of(to)
         {
@@ -539,15 +562,15 @@ impl Matches {
     }
 
     /// Adds what is in the first `members` collections, each with its own share.
-    fn add_members(&mut self, members: usize, found: Found<(usize, Entry)>) {
+    fn add_members(&mut self, members: usize, found: Found<Hit>) {
         let left_out = found.gaps.iter().filter(|gap| gap.is_empty).count();
         self.is_searched |= left_out < members;
         self.found += found.hits.len();
         let mut counts = vec![0; members];
-        for (collection, entry) in found.hits {
-            counts[collection] += 1;
-            if counts[collection] <= MOST_RESULTS {
-                self.rows.push(Row { collection, entry });
+        for hit in found.hits {
+            counts[hit.collection] += 1;
+            if counts[hit.collection] <= MOST_RESULTS {
+                self.rows.push(hit.into());
             }
         }
         self.gaps.extend(found.gaps);
@@ -569,6 +592,23 @@ impl Row {
         Id::Entry {
             collection: self.collection,
             path: self.entry.path.clone(),
+            tune: self.tune.clone(),
+        }
+    }
+
+    /// Whether `track` is here, however the user came upon it.
+    fn has(&self, track: &Track) -> bool {
+        matches!(&track.id, Id::Entry { collection, path, .. }
+            if *collection == self.collection && *path == self.entry.path)
+    }
+}
+
+impl From<Hit> for Row {
+    fn from(hit: Hit) -> Self {
+        Self {
+            collection: hit.collection,
+            entry: hit.entry,
+            tune: Some(hit.tune),
         }
     }
 }
@@ -580,7 +620,11 @@ fn open_folder(collections: &[Box<dyn Collection>], row: Row) -> io::Result<List
 }
 
 fn rows(collection: usize, entries: Vec<Entry>) -> Vec<Row> {
-    let row = |entry| Row { collection, entry };
+    let row = |entry| Row {
+        collection,
+        entry,
+        tune: None,
+    };
     entries.into_iter().map(row).collect()
 }
 
@@ -1068,15 +1112,22 @@ mod tests {
             self.members
         }
 
-        fn search(&self, _: &str) -> Found<(usize, Entry)> {
+        fn search(&self, _: &str) -> Found<Hit> {
             self.searches.fetch_add(1, Ordering::SeqCst);
-            let hits = self.hits.iter();
+            let hits = self.hits.iter().map(|(collection, path)| Hit {
+                collection: *collection,
+                entry: Entry::at(path, Kind::Tune),
+                tune: format!("md5:{:032x}", 0).parse().unwrap(),
+            });
             Found {
-                hits: hits
-                    .map(|(at, path)| (*at, Entry::at(path, Kind::Tune)))
-                    .collect(),
+                hits: hits.collect(),
                 gaps: self.gaps.clone(),
             }
+        }
+
+        /// As if every file had changed, which leaves only the paths.
+        fn fetch(&self, _: &TuneId) -> io::Result<Module> {
+            Err(io::ErrorKind::NotFound.into())
         }
     }
 
@@ -1118,6 +1169,25 @@ mod tests {
         browser.search("one").unwrap();
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "A://one");
         assert_eq!(searches.load(Ordering::SeqCst), 1);
+    }
+
+    // Invariant: a tune is the same row whether it was found or browsed to.
+    #[test]
+    fn cursor_follows_found_tunes_in_their_folder() {
+        let shelves = vec![Shelf::with_index("A", &["one", "two"])];
+        let finder = FakeFinder {
+            members: 1,
+            hits: vec![(0, "one"), (0, "two")],
+            gaps: vec![],
+            searches: Arc::default(),
+        };
+        let mut browser = Browser::new(shelves).with_finder(Box::new(finder));
+        browser.search("").unwrap();
+        let (found, _) = browser.enter().unwrap();
+        browser.close_search();
+        open(&mut browser, "A");
+        browser.follow(&found[0], &found[1]);
+        assert_eq!(browser.view().selected, Some(1));
     }
 
     // Invariant: many matches in one member never hide those in another.
