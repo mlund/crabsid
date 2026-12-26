@@ -7,7 +7,7 @@ mod index;
 
 use super::Download;
 use super::address::{decode, encode, encode_for_request};
-use crate::collection::{Cache, Collection, Entry, Kind, read};
+use crate::collection::{Cache, Collection, Entry, Found, Kind, read};
 use crate::engine::Module;
 use index::{File, Index, is_tune};
 use std::io;
@@ -235,8 +235,8 @@ impl Collection for Modland {
         Ok(())
     }
 
-    fn search(&self, query: &str) -> Option<Vec<Entry>> {
-        Some(self.index()?.search(query))
+    fn search(&self, query: &str) -> Option<Found> {
+        Some(self.index()?.search(query).into())
     }
 
     /// With the composer, without whom titles found by a search say little.
@@ -550,9 +550,9 @@ mod tests {
         let collection = keeping(&folder, download);
         collection.prepare(false).unwrap();
         collection.prepare(false).unwrap();
-        assert!(collection.search("ahx").unwrap().is_empty());
+        assert!(collection.search("ahx").unwrap().hits.is_empty());
         collection.prepare(true).unwrap();
-        assert_eq!(collection.search("ahx").unwrap().len(), 1);
+        assert_eq!(collection.search("ahx").unwrap().hits.len(), 1);
         // The next start has them too.
         assert_eq!(keeping(&folder, offline()).list("").unwrap().len(), 2);
     }
@@ -583,7 +583,7 @@ mod tests {
             let collection = keeping(&folder, changing(server(&[SONG]), after));
             collection.prepare(false).unwrap();
             assert!(collection.prepare(true).is_err());
-            assert_eq!(collection.search("turrican").unwrap().len(), 1);
+            assert_eq!(collection.search("turrican").unwrap().hits.len(), 1);
             assert_eq!(keeping(&folder, offline()).list("").unwrap().len(), 1);
         }
     }
@@ -719,7 +719,7 @@ mod tests {
 
     /// Some tunes of each format, from all over it.
     fn samples(collection: &Modland) -> Vec<Vec<Entry>> {
-        let tunes = collection.search("").unwrap();
+        let tunes = collection.search("").unwrap().hits;
         let format = |entry: &Entry| entry.path.split('/').next().unwrap().to_string();
         let formats = tunes.chunk_by(|a, b| format(a) == format(b));
         let some = |tunes: &[Entry]| {

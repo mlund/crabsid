@@ -85,6 +85,7 @@ pub fn session(playlist: Playlist, collections: Vec<Box<dyn Collection>>, start:
     Session::assemble(Parts {
         player: Player::new(Box::new(open)),
         collections,
+        finder: None,
         playlist,
         default_length: FALLBACK,
         start,
@@ -100,6 +101,7 @@ pub fn only(kind: u8) -> Session {
     Session::assemble(Parts {
         player,
         collections: vec![],
+        finder: None,
         playlist: Playlist::default(),
         default_length: FALLBACK,
         start: Start::Playing(0),

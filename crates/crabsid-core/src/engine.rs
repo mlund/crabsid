@@ -5,9 +5,8 @@
 //! only [`Engine`], so a new music format never reaches the UI or audio code.
 
 use std::error::Error;
-use std::path::Path;
+use std::fmt;
 use std::sync::Arc;
-use std::{fmt, fs, io};
 
 /// One stereo sample, left then right, each within ±1.0.
 pub type Frame = [f32; 2];
@@ -192,12 +191,6 @@ impl Module {
                 files: files.into(),
             }),
         })
-    }
-
-    /// Reads a file from disk.
-    pub fn read(path: impl AsRef<Path>) -> io::Result<Self> {
-        let path = path.as_ref();
-        Ok(Self::new(path.to_string_lossy(), fs::read(path)?))
     }
 }
 

@@ -569,6 +569,26 @@ fn settings(folder: &TempFolder) -> Settings {
 }
 
 #[test]
+fn named_folders_are_collections_of_their_own() {
+    let folder = TempFolder::new();
+    let settings = Settings {
+        music: vec![
+            "/a/Music".into(),
+            "/b/Music".into(),
+            "/c/Local files".into(),
+        ],
+        home: Some(folder.path().into()),
+        ..settings(&folder)
+    };
+    let session = Session::open(settings, Start::Idle).unwrap();
+    let rows = session.view().rows.into_iter().map(|(name, _)| name);
+    let mut names: Vec<_> = rows.collect();
+    // Those of the platforms depend on the build.
+    names.retain(|name| !["HVSC", "UnExoticA", "Modland"].contains(&&**name));
+    assert_eq!(names, ["Music", "Music 2", "Local files 2", "Local files"]);
+}
+
+#[test]
 fn unreadable_files_are_errors_at_the_start() {
     let folder = TempFolder::new();
     folder.write("list.m3u", "");

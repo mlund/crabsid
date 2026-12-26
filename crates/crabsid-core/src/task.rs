@@ -19,9 +19,7 @@ impl<T: Send + 'static> Task<T> {
         // With room for the result, so that the thread never waits for us.
         let (done, result) = sync_channel(1);
         let failed = done.clone();
-        let thread = thread::Builder::new().name(THREAD.into());
-        let thread = thread.spawn(move || done.send(work()));
-        if let Err(why) = thread {
+        if let Err(why) = spawn(move || drop(done.send(work()))) {
             let _ = failed.send(Err(why));
         }
         Self(result)
@@ -35,6 +33,12 @@ impl<T: Send + 'static> Task<T> {
             Err(TryRecvError::Disconnected) => Ok(Err(io::Error::other("crashed while loading"))),
         }
     }
+}
+
+/// Starts a thread whose crashes are left to whoever waits for it.
+pub fn spawn(work: impl FnOnce() + Send + 'static) -> io::Result<()> {
+    let thread = thread::Builder::new().name(THREAD.into());
+    thread.spawn(work).map(drop)
 }
 
 /// Leaves crashes in tasks to whoever polls them. Reporting them here as well would

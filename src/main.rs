@@ -20,12 +20,18 @@ use std::time::Duration;
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = Args::parse();
+    let mut args = Args::parse();
+    let mut user_config = Config::load();
+    let is_new = user_config.recall(&mut args.music);
     let (start, no_tui) = (args.start(), args.no_tui);
     // Probe the audio device first so engines render at the device rate.
     let audio = AudioOutput::probe()?;
     let settings = args.settings(audio.sample_rate);
     let mut session = Session::open(settings, start).map_err(plain)?;
+    if is_new {
+        // Not only at the end, which closing the terminal would skip.
+        user_config.save();
+    }
 
     // The callback runs on cpal's internal audio thread.
     let _stream = audio.start(session.audio_source())?;
@@ -33,11 +39,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if no_tui {
         run_simple(&mut session)?;
     } else {
-        let mut user_config = Config::load();
-        user_config.color_scheme = tui::run_tui(tui::TuiConfig {
+        let color_scheme = tui::run_tui(tui::TuiConfig {
             session,
             color_scheme: user_config.color_scheme,
         })?;
+        // Another CrabSID may have remembered other folders meanwhile.
+        user_config = Config::load();
+        user_config.color_scheme = color_scheme;
         user_config.save();
     }
 

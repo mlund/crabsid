@@ -9,7 +9,7 @@ mod amiga;
 #[cfg(feature = "c64")]
 mod c64;
 
-use crate::collection::Collection;
+use crate::collection::{Archive, Collection};
 use crate::engine::Formats;
 use std::path::Path;
 
@@ -28,6 +28,8 @@ pub struct Settings {
 #[derive(Default)]
 pub struct Kit {
     pub formats: Formats,
+    /// Collections for the catalog, which searches them as one.
+    pub archives: Vec<Archive>,
     pub collections: Vec<Box<dyn Collection>>,
     /// Playlist lines for a new playlist.
     pub starter_tunes: Vec<String>,

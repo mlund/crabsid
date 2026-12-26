@@ -8,7 +8,6 @@ mod sid;
 
 use super::Kit;
 use crate::collection::Cache;
-use hvsc::Hvsc;
 use sid::{ChipModel, SamplingMethod, Sid};
 use std::path::Path;
 use std::str::FromStr;
@@ -119,8 +118,7 @@ impl Settings {
             hvsc::remove_outdated_cache(folder);
         }
         let cache = Cache::new(caches.map(|folder| folder.join("hvsc")));
-        kit.collections
-            .push(Box::new(Hvsc::new(&self.hvsc_url, cache)));
+        kit.archives.push(hvsc::archive(&self.hvsc_url, cache));
         kit.formats.add(self.sid());
         // Always the default mirror, as playlists outlive the option.
         let url = |tune| format!("{}/MUSICIANS/{tune}", hvsc::DEFAULT_URL);
@@ -139,6 +137,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::collection::open;
     use crate::collection::testing::TempFolder;
     use crate::engine::EngineError;
     use crate::engine::testing::{SAMPLE_RATE, module_from};
@@ -203,7 +202,7 @@ mod tests {
             $(
                 #[test]
                 fn $name() {
-                    let collections = kit($mirror, None).collections;
+                    let (collections, _) = open(kit($mirror, None).archives);
                     assert_eq!(collections[0].name(), "HVSC");
                     let source = format!("{}/GAMES/a.sid", $url);
                     assert_eq!(collections[0].locate(&source).as_deref(), Some("GAMES/a.sid"));
@@ -229,7 +228,9 @@ mod tests {
             .section(URL)
             .put(&tune, TUNE);
         let kit = kit(Some(URL), Some(folder.path()));
-        let kept = kit.collections[0].fetch("GAMES/a.sid").expect("is kept");
+        let kept = open(kit.archives).0[0]
+            .fetch("GAMES/a.sid")
+            .expect("is kept");
         assert_eq!(kept.bytes, TUNE);
         assert!(!folder.path().join("STIL.txt").exists());
     }

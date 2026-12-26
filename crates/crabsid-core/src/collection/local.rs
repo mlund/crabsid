@@ -3,7 +3,7 @@
 
 //! The user's own files.
 
-use super::{Collection, Entry, below, read_folder};
+use super::{Collection, Entry, below, read_file, read_folder};
 use crate::engine::{Formats, LARGEST_FILE, Module};
 use std::fs::File;
 use std::io::{self, Read};
@@ -17,29 +17,32 @@ pub struct LocalFiles {
 }
 
 impl LocalFiles {
+    /// What users know it by.
+    pub const NAME: &str = "Local files";
+
     /// What is below `top`, showing files that one of `formats` recognises.
     pub const fn new(top: PathBuf, formats: Arc<Formats>) -> Self {
         Self { top, formats }
     }
+}
 
-    fn is_music(&self, path: &Path) -> bool {
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        head(path, self.formats.head_bytes())
-            .is_ok_and(|head| self.formats.recognises(&name, &head))
-    }
+fn is_music(formats: &Formats, path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    head(path, formats.head_bytes()).is_ok_and(|head| formats.recognises(&name, &head))
 }
 
 impl Collection for LocalFiles {
     fn name(&self) -> &'static str {
-        "Local files"
+        Self::NAME
     }
 
     fn list(&self, folder: &str) -> io::Result<Vec<Entry>> {
-        read_folder(&self.top, folder, |path| self.is_music(path))
+        let formats = Arc::clone(&self.formats);
+        read_folder(&self.top, folder, move |path| is_music(&formats, path))
     }
 
     fn fetch(&self, path: &str) -> io::Result<Module> {
-        Module::read(below(&self.top, path)?)
+        read_file(&below(&self.top, path)?)
     }
 
     fn locate(&self, source: &str) -> Option<String> {

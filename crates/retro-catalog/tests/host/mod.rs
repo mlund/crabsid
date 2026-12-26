@@ -36,6 +36,8 @@ pub struct Fake {
     pub answers_late: Cell<bool>,
     /// The root of a drive that never answers.
     pub stuck: RefCell<Option<String>>,
+    /// Whether a missing drive leaves an empty folder in its place.
+    pub leaves_folders: Cell<bool>,
     lists: Cell<usize>,
 }
 
@@ -168,7 +170,10 @@ impl Host for &Fake {
             std::future::pending::<()>().await;
         }
         // As it was when asked.
-        let listing = self.listing(root);
+        let mut listing = self.listing(root);
+        if self.leaves_folders.get() {
+            listing = Ok(listing.unwrap_or_default());
+        }
         self.wait().await;
         listing
     }

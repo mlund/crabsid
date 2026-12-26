@@ -7,7 +7,8 @@ use clap::Parser;
 #[cfg(feature = "c64")]
 use crabsid_core::{C64Settings, Chip, Sampling};
 use crabsid_core::{PlatformSettings, Settings, Start};
-use std::path::PathBuf;
+use std::io;
+use std::path::{Component, PathBuf};
 use std::time::Duration;
 
 #[cfg(feature = "c64")]
@@ -37,6 +38,11 @@ pub struct Args {
     /// Disable TUI and use simple text output
     #[arg(long)]
     pub no_tui: bool,
+
+    /// Folder with SID tunes to search along with HVSC; repeat for more. Remembered
+    /// for the next time, in place of any earlier ones
+    #[arg(long, value_name = "FOLDER", value_parser = full_path)]
+    pub music: Vec<PathBuf>,
 
     /// Maximum song playtime in seconds before advancing
     #[arg(long, default_value = "180")]
@@ -71,6 +77,18 @@ struct C64Args {
     ekv: bool,
 }
 
+/// The same place wherever the program starts next, even if nothing is there now, as
+/// drives come and go.
+fn full_path(folder: &str) -> io::Result<PathBuf> {
+    let path = std::path::absolute(folder)?;
+    let climbs = path.components().any(|part| part == Component::ParentDir);
+    if climbs {
+        return path.canonicalize();
+    }
+    // Without a `/` at the end.
+    Ok(path.components().collect())
+}
+
 impl Args {
     /// Files the user asked for, or nobody to tell, make a problem an error. The
     /// TUI starts a playlist itself, without waiting for downloads.
@@ -91,6 +109,7 @@ impl Args {
         };
         let mut settings = Settings::new(platforms, sample_rate);
         settings.files = self.files;
+        settings.music = self.music;
         settings.default_length = Duration::from_secs(self.playtime);
         if let Some(playlist) = self.playlist {
             settings.playlist = playlist;
@@ -154,6 +173,28 @@ mod tests {
         assert_eq!(chosen.default_length, Duration::from_secs(7));
         assert_eq!(chosen.playlist, PathBuf::from("my.m3u"));
         assert_eq!(chosen.files, [PathBuf::from("a"), PathBuf::from("b")]);
+    }
+
+    // Invariant: a folder is the same one wherever the program starts.
+    #[test]
+    fn folders_get_their_full_paths() {
+        let here = std::env::current_dir().unwrap();
+        let args = [
+            "--music",
+            "src/",
+            "--music",
+            "./none",
+            "--music",
+            "src/../src",
+        ];
+        let settings = parse(&args).unwrap().settings(RATE);
+        let climbing = here.canonicalize().unwrap().join("src");
+        assert_eq!(settings.music[..2], [here.join("src"), here.join("none")]);
+        // Windows has no need to look at the disk for this.
+        let last = settings.music[2].canonicalize().unwrap();
+        assert_eq!(last, climbing);
+        assert!(!settings.music[2].iter().any(|part| part == ".."));
+        assert!(parse(&["--music", ""]).is_err());
     }
 
     // Invariant: every option means what it did before there were platforms.

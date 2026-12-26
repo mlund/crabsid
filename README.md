@@ -16,6 +16,7 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 ./crabsid music.sid        # Play a local SID file
 ./crabsid mod.title        # Play a local Amiga module
 ./crabsid -l mylist.m3u     # Open a different playlist
+./crabsid --music ~/SIDs    # Search your own SID files along with HVSC
 ```
 
 <img width="800" alt="CrabSID terminal player with voice meters, scopes, and a collection browser" src="https://github.com/user-attachments/assets/e496456b-5052-46b0-9340-f498795074ff" />
@@ -27,6 +28,7 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 - **HVSC browser and search** for the High Voltage SID Collection. Find any tune by words from its path, title, or artist.
 - **UnExoticA browser and search** for Amiga game and demo music. Find archives by composer or name in [UnExoticA](https://www.exotica.org.uk/wiki/UnExoticA).
 - **Modland browser and search** for nearly 100,000 Amiga tunes, sorted by format and composer. Combine words from both to find a tune in [Modland](https://modland.com), as in `huelsbeck turrican`. Only formats that CrabSID plays are shown.
+- **Your own SID folders.** Search them together with HVSC, by path or by the title, author, and release in each file. A tune that is in both shows up once and plays without a download.
 - **Local files and M3U playlists.** Browse music in your home folder and save playlists with file paths and URLs.
 - **Background downloads and offline playback.** Keep listening while something loads. HVSC folders, downloaded HVSC and Modland tunes, and opened UnExoticA archives are cached.
 - **Subsong navigation and auto-advance.** Jump directly to a subsong or move through them in order. HVSC song lengths determine when to advance if available.
@@ -43,7 +45,9 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
 
-Press `r` to refresh the HVSC and Modland indexes. Downloaded tunes stay, and are renewed when they have changed. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, whose `DOCUMENTS` folder is needed for searching, titles, and song lengths.
+Press `r` to refresh the HVSC and Modland indexes, and to look for changes in your own SID folders. Downloaded tunes stay, and are renewed when they have changed. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, whose `DOCUMENTS` folder is needed for searching, titles, and song lengths.
+
+Name your own folders with `--music FOLDER`, once for each. Each becomes a collection, where only files called `.sid` show; others still play from *Local files*. CrabSID remembers the folders, and what is in them, until you name others. The first start reads every SID file, and later ones only what has changed. Linked files and folders inside are left out, so name the place they lead to instead. If something cannot be read, search results say so below the list.
 
 Some RSID tunes require hardware features CrabSID does not emulate.
 
@@ -77,7 +81,7 @@ flowchart TB
     TUI <-->|"requests and results"| Browser
     Browser --> Tasks["Background tasks · folder, tune, and index loads"]
     Browser -->|"search, labels, and song lengths"| Collections
-    Tasks --> Collections["Collections · local files, HVSC, UnExoticA, Modland"]
+    Tasks --> Collections["Collections · local files, SID folders, HVSC, UnExoticA, Modland"]
     Collections <-->|"remote entries and indexes"| Cache["Disk cache"]
     Player --> Formats["Format registry"]
     Formats --> SID["C64 · mos6502 and residfp"]

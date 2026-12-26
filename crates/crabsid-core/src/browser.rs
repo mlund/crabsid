@@ -3,12 +3,11 @@
 
 //! Finding music across all collections, by folder or by search, and loading it.
 
-use crate::collection::{self, Collection, Entry, Kind};
+use crate::collection::{self, Collection, Entry, Finder, Found, Gap, Kind};
 use crate::engine::{Module, TuneInfo};
 use crate::playlist::extract_filename;
 use crate::task::Task;
 use std::io;
-use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,6 +25,8 @@ const MOST_RESULTS: usize = 100;
 pub struct Browser {
     /// Shared with what is loading.
     collections: Arc<[Box<dyn Collection>]>,
+    /// For those of them that are searched as one.
+    finder: Option<Box<dyn Finder>>,
     /// In the same order.
     indexes: Vec<Index>,
     /// The way here from the top, which going up retraces. Never empty.
@@ -146,8 +147,26 @@ struct Listing {
 
 enum Place {
     Top,
-    Folder { collection: usize, path: String },
-    Results { query: String, found: usize },
+    Folder {
+        collection: usize,
+        path: String,
+    },
+    Results {
+        query: String,
+        found: usize,
+        /// What was searched only in part, if anything.
+        note: Option<String>,
+    },
+}
+
+/// What is gathered from several collections.
+#[derive(Default)]
+struct Matches {
+    rows: Vec<Row>,
+    found: usize,
+    /// Whether there was anything to search in.
+    is_searched: bool,
+    gaps: Vec<Gap>,
 }
 
 #[derive(Clone)]
@@ -166,6 +185,9 @@ pub struct View {
     pub rows: Vec<(String, Kind)>,
     /// The selected row, if there are any.
     pub selected: Option<usize>,
+    /// What may be missing from search results. It may be so every time, so do not
+    /// make a fuss about it.
+    pub note: Option<String>,
 }
 
 impl Browser {
@@ -183,9 +205,16 @@ impl Browser {
             indexes: collections.iter().map(|_| Index::default()).collect(),
             trail: vec![Listing::new(Place::Top, rows)],
             collections: collections.into(),
+            finder: None,
             folder: None,
             tune: None,
         }
+    }
+
+    /// Searches the first collections as one from the top level.
+    pub fn with_finder(self, finder: Box<dyn Finder>) -> Self {
+        let finder = Some(finder);
+        Self { finder, ..self }
     }
 
     /// Starts loading every index, or renewing it with `refresh`. Until that is
@@ -354,31 +383,78 @@ impl Browser {
 
     /// Shows what matches `query`: in the current collection, or in all of them
     /// from the top level. Says which had to be left out, if one has a problem.
+    /// What was searched in part is only noted in the [`view`](Self::view).
     ///
     /// # Errors
     /// Why there is nothing to search here.
     pub fn search(&mut self, query: &str) -> Result<Option<String>, String> {
-        let (mut rows, mut found, mut searched) = (vec![], 0, false);
-        let mut problem = None;
-        for i in self.search_scope() {
-            if let Some(entries) = self.collections[i].search(query) {
-                searched = true;
-                found += entries.len();
-                rows.extend(self::rows(i, entries).into_iter().take(MOST_RESULTS));
-            } else if let Some(why) = self.indexes[i].why_missing() {
-                problem = problem.or(Some((i, why.to_string())));
-            }
+        let scope = self.search_scope();
+        let mut matches = Matches::default();
+        match scope {
+            Some(collection) => self.search_one(&mut matches, collection, query),
+            None => self.search_all(&mut matches, query),
         }
-        if !searched {
-            let why = problem.map(|(_, why)| why);
-            return Err(why.unwrap_or_else(|| "nothing here can be searched".into()));
+        // Of any other collection, only words about what is in this one are missing.
+        let is_left_out =
+            |gap: &Gap| gap.is_empty && scope.is_none_or(|scope| scope == gap.collection);
+        let (left_out, partial): (Vec<_>, Vec<_>) = matches.gaps.into_iter().partition(is_left_out);
+        if !matches.is_searched {
+            let why = left_out.iter().find_map(|gap| self.why_missing(*gap));
+            return Err(why.unwrap_or("nothing here can be searched").to_string());
         }
+        let left_out = self.name_all(&left_out, ": ", "");
+        let place = Place::Results {
+            query: query.to_string(),
+            found: matches.found,
+            note: (self.name_all(&partial, " (", ")"))
+                .map(|names| format!("Partly searched: {names}")),
+        };
         self.folder = None;
         self.close_search();
-        let query = query.to_string();
-        let place = Place::Results { query, found };
-        self.trail.push(Listing::new(place, rows));
-        Ok(problem.map(|(i, why)| format!("{}: {why}", self.collections[i].name())))
+        self.trail.push(Listing::new(place, matches.rows));
+        Ok(left_out)
+    }
+
+    fn search_all(&self, matches: &mut Matches, query: &str) {
+        let members = self.finder.as_ref().map_or(0, |finder| {
+            matches.add_members(finder.members(), finder.search(query));
+            finder.members()
+        });
+        for collection in members..self.collections.len() {
+            self.search_one(matches, collection, query);
+        }
+    }
+
+    fn search_one(&self, matches: &mut Matches, collection: usize, query: &str) {
+        if let Some(found) = self.collections[collection].search(query) {
+            matches.add(collection, found);
+        } else if self.indexes[collection].why_missing().is_some() {
+            // Any other has nothing to search in, and never will.
+            matches.gaps.push(Gap {
+                collection,
+                is_empty: true,
+            });
+        }
+    }
+
+    /// As [`explain`](Self::explain), for all `gaps`, if there are any.
+    fn name_all(&self, gaps: &[Gap], before: &str, after: &str) -> Option<String> {
+        let names = gaps.iter().map(|gap| self.explain(*gap, before, after));
+        let names: Vec<_> = names.collect();
+        (!names.is_empty()).then(|| names.join(", "))
+    }
+
+    /// The name, and the reason between `before` and `after` if there is one.
+    fn explain(&self, gap: Gap, before: &str, after: &str) -> String {
+        let name = self.collections[gap.collection].name();
+        self.why_missing(gap).map_or_else(
+            || name.to_string(),
+            |why| format!("{name}{before}{why}{after}"),
+        )
+    }
+
+    fn why_missing(&self, gap: Gap) -> Option<&str> {
+        self.indexes[gap.collection].why_missing()
     }
 
     /// Returns to the folder the search began in.
@@ -403,6 +479,10 @@ impl Browser {
             is_top: matches!(here.place, Place::Top),
             rows: here.rows.iter().map(label).collect(),
             selected: (!here.rows.is_empty()).then_some(here.selected),
+            note: match &here.place {
+                Place::Results { note, .. } => note.clone(),
+                _ => None,
+            },
         }
     }
 
@@ -422,26 +502,21 @@ impl Browser {
                     format!("{name}: {path}")
                 }
             }
-            Place::Results { query, found } if *found > here.rows.len() => {
+            Place::Results { query, found, .. } if *found > here.rows.len() => {
                 format!("Search: {query} (first {} of {found})", here.rows.len())
             }
-            Place::Results { query, found } => format!("Search: {query} ({found} found)"),
+            Place::Results { query, found, .. } => format!("Search: {query} ({found} found)"),
         }
     }
 
-    /// The collections to search. Results are not a place of their own: a new
-    /// search covers what the last one did.
-    fn search_scope(&self) -> Range<usize> {
-        let folder = self
-            .trail
-            .iter()
-            .rev()
-            .find_map(|listing| match listing.place {
-                Place::Results { .. } => None,
-                Place::Top => Some(0..self.collections.len()),
-                Place::Folder { collection, .. } => Some(collection..collection + 1),
-            });
-        folder.unwrap_or_default()
+    /// The collection to search, or `None` for all. Results are not a place of their
+    /// own: a new search covers what the last one did.
+    fn search_scope(&self) -> Option<usize> {
+        let mut trail = self.trail.iter().rev();
+        trail.find_map(|listing| match listing.place {
+            Place::Folder { collection, .. } => Some(collection),
+            Place::Top | Place::Results { .. } => None,
+        })
     }
 
     fn here(&self) -> &Listing {
@@ -451,6 +526,31 @@ impl Browser {
     fn here_mut(&mut self) -> &mut Listing {
         let last = self.trail.len() - 1;
         &mut self.trail[last]
+    }
+}
+
+impl Matches {
+    fn add(&mut self, collection: usize, found: Found) {
+        self.is_searched = true;
+        self.found += found.hits.len();
+        let rows = rows(collection, found.hits);
+        self.rows.extend(rows.into_iter().take(MOST_RESULTS));
+        self.gaps.extend(found.gaps);
+    }
+
+    /// Adds what is in the first `members` collections, each with its own share.
+    fn add_members(&mut self, members: usize, found: Found<(usize, Entry)>) {
+        let left_out = found.gaps.iter().filter(|gap| gap.is_empty).count();
+        self.is_searched |= left_out < members;
+        self.found += found.hits.len();
+        let mut counts = vec![0; members];
+        for (collection, entry) in found.hits {
+            counts[collection] += 1;
+            if counts[collection] <= MOST_RESULTS {
+                self.rows.push(Row { collection, entry });
+            }
+        }
+        self.gaps.extend(found.gaps);
     }
 }
 
@@ -521,6 +621,7 @@ mod tests {
     use super::testing::{arrival, enter, start_selected};
     use super::*;
     use crate::collection::testing::{Gate, Shelf, wait_until};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn browser() -> Browser {
         Browser::new(vec![
@@ -614,11 +715,7 @@ mod tests {
     /// Prepares collections that do not fail, and waits for them.
     fn prepare(browser: &mut Browser) {
         browser.prepare(false);
-        poll_until(browser, |browser| {
-            let result = format!("{:?}", browser.search(""));
-            browser.close_search();
-            !result.contains("still loading")
-        });
+        poll_until(browser, |browser| !browser.is_busy());
     }
 
     // Invariant: a failed listing keeps the folder, its rows and the selection.
@@ -956,6 +1053,140 @@ mod tests {
         let view = browser.view();
         assert_eq!(view.title, "Search: tune (first 101 of 102)");
         assert_eq!(view.rows.last().unwrap().0, "tune*");
+    }
+
+    /// Finds what it was made with, whatever the query, and counts the searches.
+    struct FakeFinder {
+        members: usize,
+        hits: Vec<(usize, &'static str)>,
+        gaps: Vec<Gap>,
+        searches: Arc<AtomicUsize>,
+    }
+
+    impl Finder for FakeFinder {
+        fn members(&self) -> usize {
+            self.members
+        }
+
+        fn search(&self, _: &str) -> Found<(usize, Entry)> {
+            self.searches.fetch_add(1, Ordering::SeqCst);
+            let hits = self.hits.iter();
+            Found {
+                hits: hits
+                    .map(|(at, path)| (*at, Entry::at(path, Kind::Tune)))
+                    .collect(),
+                gaps: self.gaps.clone(),
+            }
+        }
+    }
+
+    const fn gap(collection: usize, is_empty: bool) -> Gap {
+        Gap {
+            collection,
+            is_empty,
+        }
+    }
+
+    /// Collections A and B, searched as one, and C.
+    fn browser_with(hits: &[(usize, &'static str)], gaps: &[Gap]) -> (Browser, Arc<AtomicUsize>) {
+        let searches = Arc::default();
+        let shelves = ["A", "B", "C"].map(|name| Shelf::with_index(name, &["one"]));
+        let finder = FakeFinder {
+            members: 2,
+            hits: hits.to_vec(),
+            gaps: gaps.to_vec(),
+            searches: Arc::clone(&searches),
+        };
+        let mut browser = Browser::new(shelves.into()).with_finder(Box::new(finder));
+        prepare(&mut browser);
+        searches.store(0, Ordering::SeqCst);
+        (browser, searches)
+    }
+
+    // Invariant: searching from the top asks once for all that are searched as one.
+    #[test]
+    fn members_are_searched_once_and_together() {
+        let (mut browser, searches) = browser_with(&[(1, "one")], &[]);
+        browser.search("one").unwrap();
+        assert_eq!(searches.load(Ordering::SeqCst), 1);
+        assert_screen!(browser, "Search: one (2 found)", ["one*", "one*"], Some(0));
+        assert_eq!(enter(&mut browser).unwrap().unwrap().source, "B://one");
+        move_down(&mut browser);
+        assert_eq!(enter(&mut browser).unwrap().unwrap().source, "C://one");
+        browser.up();
+        open(&mut browser, "A");
+        browser.search("one").unwrap();
+        assert_eq!(enter(&mut browser).unwrap().unwrap().source, "A://one");
+        assert_eq!(searches.load(Ordering::SeqCst), 1);
+    }
+
+    // Invariant: many matches in one member never hide those in another.
+    #[test]
+    fn every_member_has_its_share_of_results() {
+        let mut hits = vec![(0, "many"); MOST_RESULTS + 1];
+        hits.push((1, "few"));
+        let (mut browser, _) = browser_with(&hits, &[]);
+        browser.search("one").unwrap();
+        assert_eq!(browser.view().title, "Search: one (first 102 of 103)");
+        assert_eq!(browser.view().rows[MOST_RESULTS].0, "few*");
+    }
+
+    macro_rules! gap_tests {
+        ($($name:ident: $gaps:expr => $left_out:expr, $note:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let (mut browser, _) = browser_with(&[(0, "one")], &$gaps);
+                let left_out: Option<&str> = $left_out;
+                let note: Option<&str> = $note;
+                assert_eq!(browser.search("one"), Ok(left_out.map(Into::into)));
+                // The results are there in any case.
+                assert_eq!(browser.view().rows.len(), 2);
+                assert_eq!(browser.view().note.as_deref(), note);
+                browser.close_search();
+                assert_eq!(browser.view().note, None);
+            }
+        )*};
+    }
+
+    gap_tests! {
+        nothing_missing: [] => None, None;
+        searched_in_part: [gap(0, false)] => None, Some("Partly searched: A");
+        both_in_part:
+            [gap(0, false), gap(1, false)] => None, Some("Partly searched: A, B");
+        left_out: [gap(1, true)] => Some("B"), None;
+        one_of_each:
+            [gap(0, false), gap(1, true)] => Some("B"), Some("Partly searched: A");
+    }
+
+    // Invariant: a search names every collection that it left out.
+    #[test]
+    fn all_that_were_left_out_are_named() {
+        let (mut browser, _) = browser_with(&[], &[gap(0, true), gap(1, true)]);
+        let left_out = browser.search("one").unwrap().unwrap();
+        let note = browser.view().note.unwrap_or_default();
+        for name in ["A", "B"] {
+            let is_named = left_out.contains(name) || note.contains(name);
+            assert!(
+                is_named,
+                "{name} is neither in {left_out:?} nor in {note:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nothing_to_search_is_an_error_even_with_a_finder() {
+        let gate = Gate::default();
+        let finder = FakeFinder {
+            members: 1,
+            hits: vec![],
+            gaps: vec![gap(0, true)],
+            searches: Arc::default(),
+        };
+        let shelves = vec![Shelf::gated("stuck", &["one"], &gate)];
+        let mut browser = Browser::new(shelves).with_finder(Box::new(finder));
+        browser.prepare(false);
+        assert_eq!(browser.search("one"), Err("still loading".into()));
+        gate.open();
     }
 
     #[test]
