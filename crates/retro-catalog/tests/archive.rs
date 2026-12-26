@@ -460,6 +460,21 @@ fn unanswered_requests_for_a_list_do_not_count() {
     assert_eq!(archive.load(SONG).unwrap().bytes, b"much better");
 }
 
+// They may be large, and no better the next time.
+#[test]
+fn broken_lists_are_asked_for_once() {
+    let host = world();
+    host.serve(LIST, "<html>Busy</html>");
+    let archive = Archive::new(&host);
+    for _ in 0..3 {
+        assert_eq!(archive.load(OTHER).unwrap().bytes, b"other");
+    }
+    // The list, then the tune each time, as it is not kept.
+    assert_eq!(host.downloads(), 1 + 3);
+    publish(&host, FILES);
+    archive.prepare(false).unwrap();
+}
+
 // Each request may take as long as the user's patience.
 #[test]
 fn silent_servers_are_asked_once() {

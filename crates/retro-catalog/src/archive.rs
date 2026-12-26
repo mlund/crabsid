@@ -238,8 +238,10 @@ impl Archive {
     async fn any_list(&self, host: &impl Host, id: &SourceId, turns: &Turns) -> Option<Arc<List>> {
         if !self.has_list() {
             let _turn = turns.take().await;
-            // Whoever had the turn before may have loaded it.
-            let _ = self.prepare(host, id, false).await;
+            // Whoever had the turn before may have loaded it, or got something else.
+            if !self.state.get().has_answered {
+                let _ = self.prepare(host, id, false).await;
+            }
         }
         self.state.get().list
     }
