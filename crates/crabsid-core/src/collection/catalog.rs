@@ -294,7 +294,7 @@ impl Wake for Sleeper {
 
 /// The result of `future`. A [`Native`] host never makes it wait, but another thread that
 /// loads the same may.
-fn wait<T>(future: impl Future<Output = T>) -> T {
+pub fn wait<T>(future: impl Future<Output = T>) -> T {
     let mut future = pin!(future);
     let waker = Waker::from(Arc::new(Sleeper(thread::current())));
     let mut context = Context::from_waker(&waker);

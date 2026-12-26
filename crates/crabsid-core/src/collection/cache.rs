@@ -54,6 +54,17 @@ impl Cache {
         fs::read(self.path(url)?).ok()
     }
 
+    /// Whether there is anything for `url`.
+    pub fn has(&self, url: &str) -> bool {
+        self.path(url).is_some_and(|path| path.is_file())
+    }
+
+    /// Forgets the contents of `url`.
+    pub fn remove(&self, url: &str) {
+        // Only a loss of space.
+        let _ = self.path(url).map(fs::remove_file);
+    }
+
     /// Keeps `bytes` as the contents of `url`.
     pub fn put(&self, url: &str, bytes: &[u8]) {
         // Only a loss of speed: the next start downloads again.

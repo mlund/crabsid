@@ -20,14 +20,36 @@ use std::sync::Arc;
 const MOST_COMPANIONS: usize = 16;
 
 /// Marks a list that was kept.
-const LIST_FORMAT: &[u8] = b"retro-catalog list 1\n";
+const LIST_FORMAT: &[u8] = b"retro-catalog list 2\n";
+/// The same, from before refreshes were counted.
+const UNCOUNTED: &[u8] = b"retro-catalog list 1\n";
+
+fn is_silence(why: &io::Error) -> bool {
+    why.kind() == io::ErrorKind::TimedOut
+}
 
 /// Whether another list may lead to the tune that was `found` so: this one may be older
 /// than the tune, or name files that are no longer there. A server that is silent would
 /// only make the user wait twice.
 fn may_be_outdated(found: Option<&io::Result<Files>>) -> bool {
-    let is_silence = |why: &io::Error| why.kind() == io::ErrorKind::TimedOut;
     found.is_none_or(|files| files.as_ref().is_err_and(|why| !is_silence(why)))
+}
+
+/// A list that was kept, and how many refreshes there were.
+fn opened(kept: &[u8]) -> Option<(&[u8], u64)> {
+    if let Some(list) = saved::open(UNCOUNTED, kept) {
+        return Some((list.rest(), 0));
+    }
+    let mut list = saved::open(LIST_FORMAT, kept)?;
+    let refreshes = list.number()?;
+    Some((list.rest(), refreshes))
+}
+
+/// Tells one state of an archive from others. A list may stay the same when files are
+/// corrected, so each refresh counts as a new one.
+fn edition(list: &[u8], refreshes: u64) -> Checksum {
+    let list = Checksum::of(list);
+    Checksum::of(&[&list.bytes()[..], &refreshes.to_le_bytes()].concat())
 }
 
 /// How an archive that publishes a list of its files is laid out. Paths are below its
@@ -78,11 +100,15 @@ struct State {
     /// Whether the server has answered this session with a list, or what it has instead,
     /// so that asking again is of little use.
     has_answered: bool,
+    /// Whether a download has timed out since the last one that arrived.
+    is_silent: bool,
 }
 
 struct List {
     /// Tells it from any other.
-    checksum: Checksum,
+    edition: Checksum,
+    /// How often the user has asked for a new one.
+    refreshes: u64,
     /// Sorted by path, with each path once.
     files: Vec<File>,
     /// Of those that are tunes.
@@ -129,14 +155,12 @@ impl Archive {
     /// Loads the list if it is not here yet, or with `refresh` a new one. Only for
     /// whoever has the turn.
     pub async fn prepare(&self, host: &impl Host, id: &SourceId, refresh: bool) -> io::Result<()> {
-        if !refresh && (self.has_list() || self.use_kept(host, id).await) {
-            return Ok(());
+        // Also before a refresh, which counts from the one before.
+        let is_here = self.has_list() || self.use_kept(host, id).await;
+        match is_here && !refresh {
+            true => Ok(()),
+            false => self.renew(host, id, refresh).await,
         }
-        let result = self.renew(host, id).await;
-        if refresh && result.is_err() && !self.has_list() {
-            self.use_kept(host, id).await;
-        }
-        result
     }
 
     fn has_list(&self) -> bool {
@@ -147,8 +171,8 @@ impl Archive {
     async fn use_kept(&self, host: &impl Host, id: &SourceId) -> bool {
         let kept = host.kept(&self.list_address(id)).await;
         let list = kept.and_then(|bytes| {
-            let list = saved::open(LIST_FORMAT, &bytes)?;
-            self.read(id, list.rest()).ok()
+            let (list, refreshes) = opened(&bytes)?;
+            self.read(id, list, refreshes).ok()
         });
         let is_here = list.is_some();
         if let Some(list) = list {
@@ -157,17 +181,28 @@ impl Archive {
         is_here
     }
 
-    async fn renew(&self, host: &impl Host, id: &SourceId) -> io::Result<()> {
+    async fn renew(&self, host: &impl Host, id: &SourceId, refresh: bool) -> io::Result<()> {
         let address = self.list_address(id);
         let bytes = host.download(&address).await?;
-        self.state.update(|state| state.has_answered = true);
+        self.state.update(|state| {
+            state.has_answered = true;
+            state.is_silent = false;
+        });
         // Before it is kept, as servers may answer with something else.
-        let list = self.read(id, &bytes)?;
+        let mut refreshes = self.state.get().list.map_or(0, |list| list.refreshes);
+        if refresh {
+            // Another program may have had a refresh since we looked.
+            let kept = host.kept(&address).await;
+            let others = kept.and_then(|kept| Some(opened(&kept)?.1));
+            refreshes = refreshes.max(others.unwrap_or(0)) + 1;
+        }
+        let list = self.read(id, &bytes, refreshes)?;
         // Used before it is kept, as we don't ask again if the caller gives up now.
         self.put(list);
         // Only a loss of speed, as the list can be had again. Sealed, as tunes would
         // lose their companions with a part of it.
-        let _ = host.keep(&address, &saved::seal(LIST_FORMAT, &bytes)).await;
+        let body = [&refreshes.to_le_bytes(), &bytes[..]].concat();
+        let _ = host.keep(&address, &saved::seal(LIST_FORMAT, &body)).await;
         Ok(())
     }
 
@@ -180,7 +215,7 @@ impl Archive {
         id.address(self.layout.list())
     }
 
-    fn read(&self, id: &SourceId, bytes: &[u8]) -> io::Result<List> {
+    fn read(&self, id: &SourceId, bytes: &[u8], refreshes: u64) -> io::Result<List> {
         let files = self.layout.read(bytes)?;
         let mut files: Vec<_> = files.into_iter().filter(|it| is_plain(&it.path)).collect();
         files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
@@ -191,7 +226,8 @@ impl Archive {
             return Err(wrong(&self.list_address(id)));
         }
         Ok(List {
-            checksum: Checksum::of(bytes),
+            edition: edition(bytes, refreshes),
+            refreshes,
             files,
             table: Arc::new(table),
         })
@@ -254,11 +290,11 @@ impl Archive {
         turns: &Turns,
         old: Option<&List>,
     ) -> Option<Arc<List>> {
-        let is_old = |list: &Arc<List>| old.is_some_and(|old| old.checksum == list.checksum);
+        let is_old = |list: &Arc<List>| old.is_some_and(|old| old.edition == list.edition);
         let _turn = turns.take().await;
         let state = self.state.get();
         if state.list.as_ref().is_some_and(is_old) && !state.has_answered {
-            let _ = self.renew(host, id).await;
+            let _ = self.renew(host, id, false).await;
         }
         self.state.get().list.filter(|list| !is_old(list))
     }
@@ -287,15 +323,19 @@ impl Archive {
     ) -> io::Result<Files> {
         let path = &parts[0].path;
         let mut kept = self.kept(host, id, path).await;
-        let is_new = |kept: &mut Kept| kept.list == list.checksum && fits(&kept.files, parts);
+        let is_new = |kept: &mut Kept| kept.edition == list.edition && fits(&kept.files, parts);
         if let Some(kept) = kept.take_if(is_new) {
+            return Ok(kept.files);
+        }
+        // One wait is enough to find that out.
+        if let Some(kept) = kept.take_if(|_| self.state.get().is_silent) {
             return Ok(kept.files);
         }
         let files = self.download_all(host, id, parts).await;
         match files.and_then(|files| self.if_current(list, files)) {
             Ok(files) => {
                 let new = Kept {
-                    list: list.checksum,
+                    edition: list.edition,
                     files,
                 };
                 // Only a loss of speed. All in one, as an old tune may not fit new samples.
@@ -310,7 +350,7 @@ impl Archive {
     /// others from after.
     fn if_current(&self, list: &List, files: Files) -> io::Result<Files> {
         let current = self.state.get().list;
-        let is_current = current.is_some_and(|it| it.checksum == list.checksum);
+        let is_current = current.is_some_and(|it| it.edition == list.edition);
         let changed = || io::Error::other("the archive changed while loading");
         is_current.then_some(files).ok_or_else(changed)
     }
@@ -340,7 +380,13 @@ impl Archive {
             true => encode_for_request(&path),
             false => path,
         };
-        host.download(&id.address(&path)).await
+        let result = host.download(&id.address(&path)).await;
+        match &result {
+            Ok(_) => self.state.update(|state| state.is_silent = false),
+            Err(why) if is_silence(why) => self.state.update(|state| state.is_silent = true),
+            Err(_) => (),
+        }
+        result
     }
 
     fn below_root(&self, path: &str) -> String {
