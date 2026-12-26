@@ -161,7 +161,8 @@ impl Library {
     fn load(&self, tune: &TuneId) -> io::Result<Module> {
         let tune = wait(self.catalog.load(tune))?;
         // On disk, a player finds companions itself.
-        if tune.companions.is_empty() && path_on_disk(&tune.origin).is_some() {
+        let is_file = path_on_disk(&tune.origin).is_some_and(|path| path.ends_with(&tune.name));
+        if tune.companions.is_empty() && is_file {
             return Ok(Module::new(tune.origin, tune.bytes));
         }
         let companions = tune.companions.into_iter().map(|it| (it.name, it.bytes));

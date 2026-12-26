@@ -39,7 +39,12 @@ pub fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 /// Whatever is left to read. `None` where that is not as written.
 pub struct Reader<'a>(&'a [u8]);
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    /// All that is left.
+    pub const fn rest(&self) -> &'a [u8] {
+        self.0
+    }
+
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

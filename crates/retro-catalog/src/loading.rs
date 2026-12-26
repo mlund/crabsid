@@ -180,17 +180,3 @@ fn loaded(origin: String, bytes: Vec<u8>) -> Loaded {
         companions: vec![],
     }
 }
-
-/// The list at `address`. Nothing that `parse` refuses is kept: servers may answer with
-/// something else, such as a login page.
-pub async fn download_list<T>(
-    host: &impl Host,
-    address: &str,
-    parse: impl FnOnce(&[u8]) -> io::Result<T>,
-) -> io::Result<T> {
-    let bytes = host.download(address).await?;
-    let list = parse(&bytes)?;
-    // Only a loss of speed, as the list can be had again.
-    let _ = host.keep(address, &bytes).await;
-    Ok(list)
-}

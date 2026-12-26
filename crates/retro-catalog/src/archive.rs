@@ -6,7 +6,7 @@
 
 use crate::address::{decode, encode, encode_for_request};
 use crate::kept::Kept;
-use crate::loading::download_list;
+use crate::saved;
 use crate::shared::Shared;
 use crate::source::Snapshot;
 use crate::table::{Row, Table, is_plain, name};
@@ -18,6 +18,9 @@ use std::sync::Arc;
 /// A few more than any tune has now. A folder full of texts must not turn one tune into
 /// hundreds of downloads.
 const MOST_COMPANIONS: usize = 16;
+
+/// Marks a list that was kept.
+const LIST_FORMAT: &[u8] = b"retro-catalog list 1\n";
 
 /// How an archive that publishes a list of its files is laid out. Paths are below its
 /// [`folder`](Self::folder), with `/` between their parts.
@@ -135,7 +138,10 @@ impl Archive {
     /// Whether there was a list to use.
     async fn use_kept(&self, host: &impl Host, id: &SourceId) -> bool {
         let kept = host.kept(&self.list_address(id)).await;
-        let list = kept.and_then(|bytes| self.read(id, &bytes).ok());
+        let list = kept.and_then(|bytes| {
+            let list = saved::open(LIST_FORMAT, &bytes)?;
+            self.read(id, list.rest()).ok()
+        });
         let is_here = list.is_some();
         if let Some(list) = list {
             self.put(list);
@@ -144,11 +150,14 @@ impl Archive {
     }
 
     async fn renew(&self, host: &impl Host, id: &SourceId) -> io::Result<()> {
-        let parse = |bytes: &[u8]| {
-            self.state.update(|state| state.has_answered = true);
-            self.read(id, bytes)
-        };
-        let list = download_list(host, &self.list_address(id), parse).await?;
+        let address = self.list_address(id);
+        let bytes = host.download(&address).await?;
+        self.state.update(|state| state.has_answered = true);
+        // Before it is kept, as servers may answer with something else.
+        let list = self.read(id, &bytes)?;
+        // Only a loss of speed, as the list can be had again. Sealed, as tunes would
+        // lose their companions with a part of it.
+        let _ = host.keep(&address, &saved::seal(LIST_FORMAT, &bytes)).await;
         self.put(list);
         Ok(())
     }
@@ -193,8 +202,9 @@ impl Archive {
         // The list may be older than the tune, or name files that are no longer there.
         if found.as_ref().is_none_or(Result::is_err) {
             let newer = self.newer_list(host, id, turns, list.as_deref()).await;
-            let again = self.listed(host, id, newer.as_deref(), path).await;
-            found = again.or(found);
+            if newer.is_some() {
+                found = self.listed(host, id, newer.as_deref(), path).await;
+            }
         }
         let files = match found {
             Some(files) => files?,
@@ -271,7 +281,8 @@ impl Archive {
         if let Some(kept) = kept.take_if(is_new) {
             return Ok(kept.files);
         }
-        match self.download_all(host, id, parts).await {
+        let files = self.download_all(host, id, parts).await;
+        match files.and_then(|files| self.if_current(list, files)) {
             Ok(files) => {
                 let new = Kept {
                     list: list.checksum,
@@ -283,6 +294,15 @@ impl Archive {
             }
             Err(why) => kept.map(|kept| kept.files).ok_or(why),
         }
+    }
+
+    /// The `files`, unless there is another list by now: some may be from before it, and
+    /// others from after.
+    fn if_current(&self, list: &List, files: Files) -> io::Result<Files> {
+        let current = self.state.get().list;
+        let is_current = current.is_some_and(|it| it.checksum == list.checksum);
+        let changed = || io::Error::other("the archive changed while loading");
+        is_current.then_some(files).ok_or_else(changed)
     }
 
     async fn download_all(

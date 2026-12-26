@@ -11,6 +11,8 @@ use retro_catalog::{
     Catalog, Entry, File, Found, Layout, Loaded, Names, Platform, Query, Source, SourceId, TuneId,
 };
 use std::io;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
 
 const ROOT: &str = "https://example.org";
 const LIST: &str = "https://example.org/lists/all.txt";
@@ -488,6 +490,57 @@ fn files_may_be_right_below_the_root() {
     catalog.add(Source::archive(ROOT, Shelves("")));
     let id = catalog.find(&address).unwrap();
     assert_eq!(now(catalog.load(&id)).unwrap().origin, address);
+}
+
+#[test]
+fn replaced_tunes_that_left_the_list_play() {
+    let host = world();
+    Archive::prepared(&host);
+    host.serve(&address(SONG), "much better");
+    host.serve(LIST, list(&[(OTHER, b"other")]));
+    let tune = Archive::new(&host).load(SONG).unwrap();
+    assert_eq!(tune.bytes, b"much better");
+}
+
+#[test]
+fn damaged_lists_lose_no_companions() {
+    let host = Fake::default();
+    publish(&host, &FILES[..2]);
+    Archive::prepared(&host);
+    host.damage(|bytes| bytes.truncate(bytes.len() - SAMPLES.len() - 3));
+    let tune = Archive::new(&host).load(SONG).unwrap();
+    assert_eq!(contents(&tune), OLD_SONG);
+}
+
+/// Loads the song, with a refresh once that has waited `waits` times.
+fn refreshed_meanwhile(host: &Fake, waits: usize) -> Loaded {
+    let archive = Archive::prepared(host);
+    let id = archive.id(SONG);
+    let mut load = pin!(archive.catalog.load(&id));
+    let mut context = Context::from_waker(Waker::noop());
+    for wait in 0.. {
+        host.is_slow.set(true);
+        if let Poll::Ready(tune) = load.as_mut().poll(&mut context) {
+            return tune.unwrap();
+        }
+        if wait == waits {
+            publish(host, NEWER);
+            host.is_slow.set(false);
+            archive.prepare(true).unwrap();
+        }
+    }
+    unreachable!()
+}
+
+// Invariant: nor does a refresh in the middle of a download mix anything.
+#[test]
+fn refresh_during_a_load_mixes_nothing() {
+    for waits in 0..12 {
+        let host = world();
+        let tune = refreshed_meanwhile(&host, waits);
+        let files = contents(&tune);
+        assert!(files == OLD_SONG || files == NEW_SONG, "{waits}: {files:?}");
+    }
 }
 
 // The same, whenever the user gives up on a renewal.
