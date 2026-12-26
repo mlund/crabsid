@@ -437,7 +437,7 @@ fn companions(tune: Loaded) -> HashMap<String, Vec<u8>> {
     companions.map(|it| (it.name, it.bytes)).collect()
 }
 
-// Invariant: no archive holds us up. Going through folders one by one takes minutes.
+// Invariant: no archive holds us up. Going through folders one by one takes far too long.
 #[test]
 fn endless_folders_open() {
     const DEPTH: usize = 30_000;
