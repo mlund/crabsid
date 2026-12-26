@@ -5,22 +5,20 @@
 
 mod companions;
 mod engine;
-mod modland;
-mod namesakes;
 mod resample;
 mod scopes;
 mod subsongs;
 mod unexotica;
 
 use super::Kit;
-use crate::collection::Cache;
+use crate::collection::{Archive, Cache};
 use crate::engine::{Engine, EngineError, Format, LARGEST_FILE, Module};
 use companions::{Companions, file_name};
 use engine::UadeEngine;
-use modland::Modland;
-use std::io;
+use retro_catalog::Source;
 use std::path::Path;
 use std::sync::Arc;
+use std::{fs, io};
 use uade::players::Players;
 use uade::{NotDetected, PlayerCatalog};
 use unexotica::Unexotica;
@@ -33,19 +31,42 @@ pub fn install(caches: Option<&Path>, kit: &mut Kit) {
     let cache = Cache::new(caches.map(|folder| folder.join("unexotica")));
     let archive = Unexotica::new(cache, Box::new(unexotica::from_server));
     kit.collections.push(Box::new(archive));
-    let cache = Cache::new(caches.map(|folder| folder.join("modland")));
-    let archive = Modland::new(cache, Box::new(from_modland));
-    kit.collections.push(Box::new(archive));
+    kit.archives.push(modland(MODLAND, caches));
     kit.formats.add(Uade::new());
 }
 
-#[cfg(not(test))]
-use modland::from_server as from_modland;
-
+const SERVER: &str = "https://modland.com";
 /// Sessions load every index as they start, and no test should need the network.
-#[cfg(test)]
-fn from_modland(_: &str) -> io::Result<Vec<u8>> {
-    Err(io::Error::other("tests are offline"))
+const MODLAND: &str = if cfg!(test) {
+    "file:///nowhere/modland"
+} else {
+    SERVER
+};
+
+fn modland(url: &str, caches: Option<&Path>) -> Archive {
+    let folder = caches.map(|folder| folder.join("modland"));
+    if let Some(folder) = &folder {
+        remove_outdated_cache(folder);
+    }
+    Archive {
+        name: "Modland".into(),
+        root: url.into(),
+        source: Box::new(Source::modland),
+        cache: Cache::new(folder),
+        list: None,
+        // Titles found by a search say little without.
+        shows_authors: true,
+    }
+}
+
+/// Earlier versions kept every file of a tune by itself, which nothing leads to now.
+fn remove_outdated_cache(modland: &Path) {
+    let has_old_list = Cache::new(Some(modland.into()))
+        .kept("allmods.zip")
+        .is_some();
+    if has_old_list {
+        let _ = fs::remove_dir_all(modland);
+    }
 }
 
 /// Enough of a file to tell most formats by.
@@ -126,11 +147,7 @@ mod testing {
     }
 
     /// Saves the tune at `path` in a playlist, and loads what that names.
-    pub fn survives_a_playlist(
-        collection: impl Collection + 'static,
-        path: &str,
-        subsong: Option<u16>,
-    ) {
+    pub fn survives_a_playlist(collection: Box<dyn Collection>, path: &str, subsong: Option<u16>) {
         let tune = collection.fetch(path).unwrap();
         let folder = TempFolder::new();
         let file = folder.path().join("list.m3u");
@@ -140,7 +157,7 @@ mod testing {
         let saved = Playlist::load(&file).unwrap().entries.remove(0);
 
         assert_eq!(saved.subsong, subsong);
-        let again = fetch(&[Box::new(collection)], &saved.source).unwrap();
+        let again = fetch(&[collection], &saved.source).unwrap();
         assert_eq!((again.source, again.bytes), (tune.source, tune.bytes));
     }
 
@@ -183,10 +200,18 @@ mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{NORMAL, tracker_module};
+    use super::testing::{NORMAL, survives_a_playlist, tracker_module};
     use super::*;
+    use crate::browser::Browser;
+    use crate::browser::testing::enter;
+    use crate::collection::testing::TempFolder;
+    use crate::collection::{Collection, Entry, open};
     use crate::engine::testing::{SAMPLE_RATE, module_from};
     use crate::platform::Settings;
+    use std::io::{Cursor, Write};
+    use std::sync::Mutex;
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
 
     const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
 
@@ -223,6 +248,139 @@ mod tests {
         no_bare_prefix: "fp", TEXT => false,
         no_empty_files: "fp.title", b"" => false,
         no_wave_files: "fp.wav", WAVE => false,
+    }
+
+    /// A list as Modland packs it, of one file.
+    fn listing(path: &str, size: usize) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(vec![]));
+        let options = SimpleFileOptions::default();
+        zip.start_file("allmods.txt", options).unwrap();
+        writeln!(zip, "{size}\t{path}").unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    /// Modland at `url`, as after a start.
+    fn collection(url: &str, caches: Option<&TempFolder>) -> Box<dyn Collection> {
+        let caches = caches.map(TempFolder::path);
+        open(vec![modland(url, caches)]).0.remove(0)
+    }
+
+    /// A copy of Modland on disk with one tune, and its URL.
+    fn mirror() -> (TempFolder, String) {
+        let folder = TempFolder::new();
+        folder.write(
+            "allmods.zip",
+            listing("Protracker/Me/a@3.mod", tune().len()),
+        );
+        folder.write("pub/modules/Protracker/Me/a@3.mod", tune());
+        let url = format!("file://{}", folder.path().display());
+        (folder, url)
+    }
+
+    #[test]
+    fn leads_from_the_top_to_a_playing_tune() {
+        let (_folder, url) = mirror();
+        let mut browser = Browser::new(vec![collection(&url, None)]);
+        for _ in ["Modland", "Protracker", "Me"] {
+            assert!(enter(&mut browser).unwrap().is_none());
+        }
+        assert_eq!(browser.view().rows[0].0, "a@3.mod - Me");
+        let module = enter(&mut browser).unwrap().unwrap();
+        let engine = Uade::new().open(&module, None, SAMPLE_RATE).ok().unwrap();
+        assert_eq!(engine.info().title, "Fixture");
+    }
+
+    // Playlists put the subsong after an `@`.
+    #[test]
+    fn titles_like_a_subsong_survive_a_playlist() {
+        let (_folder, url) = mirror();
+        for subsong in [None, Some(2)] {
+            survives_a_playlist(collection(&url, None), "Protracker/Me/a@3.mod", subsong);
+        }
+    }
+
+    #[test]
+    fn only_an_outdated_cache_is_removed() {
+        let ((_folder, url), caches) = (mirror(), TempFolder::new());
+        let old = Cache::new(Some(caches.path().join("modland")));
+        old.put("allmods.zip", b"list");
+        old.put("pub/modules/a", b"tune");
+        collection(&url, Some(&caches))
+            .fetch("Protracker/Me/a@3.mod")
+            .unwrap();
+        assert_eq!(old.kept("pub/modules/a"), None);
+        let count = || fs::read_dir(caches.path().join("modland")).unwrap().count();
+        // The new list and the tune.
+        assert_eq!(count(), 2);
+        collection(&url, Some(&caches));
+        assert_eq!(count(), 2);
+    }
+
+    const TRIES: usize = 3;
+    /// Few, to be kind to the server.
+    const DOWNLOADS_AT_ONCE: usize = 4;
+
+    /// Some tunes of each format, from all over it.
+    fn samples(collection: &dyn Collection) -> Vec<Vec<Entry>> {
+        let tunes = collection.search("").unwrap().hits;
+        let format = |entry: &Entry| entry.path.split('/').next().unwrap().to_string();
+        let formats = tunes.chunk_by(|a, b| format(a) == format(b));
+        let some = |tunes: &[Entry]| {
+            let step = tunes.len().div_ceil(TRIES);
+            tunes.iter().step_by(step).cloned().collect()
+        };
+        formats.map(some).collect()
+    }
+
+    /// Why a tune does not play, if so.
+    fn problem(collection: &dyn Collection, uade: &Uade, tune: &Entry) -> Option<String> {
+        let module = match collection.fetch(&tune.path) {
+            Ok(module) => module,
+            Err(why) => return Some(why.to_string()),
+        };
+        let opened = uade.open(&module, None, SAMPLE_RATE);
+        opened.err().map(|why| why.to_string())
+    }
+
+    /// Whether a tune does not play; says why.
+    fn fails(collection: &dyn Collection, uade: &Uade, tune: &Entry) -> bool {
+        let why = problem(collection, uade, tune);
+        let why = why.inspect(|why| println!("{}: {why}", tune.path));
+        why.is_some()
+    }
+
+    /// Takes `formats` until none are left. Those without a tune that plays end up in
+    /// `failed`.
+    fn try_formats(
+        collection: &dyn Collection,
+        formats: &Mutex<Vec<Vec<Entry>>>,
+        failed: &Mutex<Vec<String>>,
+    ) {
+        let uade = Uade::new();
+        let next = || formats.lock().unwrap().pop();
+        while let Some(tunes) = next() {
+            if tunes.iter().all(|tune| fails(collection, &uade, tune)) {
+                failed.lock().unwrap().push(tunes[0].path.clone());
+            }
+        }
+    }
+
+    /// Asks the real server, so run it by hand with `--ignored --nocapture`.
+    /// Whatever fails here should not be in the catalog's `formats.txt`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn every_real_format_plays() {
+        let collection = collection(SERVER, None);
+        collection.prepare(false).unwrap();
+        let formats = Mutex::new(samples(&*collection));
+        let failed = Mutex::new(vec![]);
+        std::thread::scope(|scope| {
+            for _ in 0..DOWNLOADS_AT_ONCE {
+                scope.spawn(|| try_formats(&*collection, &formats, &failed));
+            }
+        });
+        let failed = failed.into_inner().unwrap();
+        assert!(failed.is_empty(), "{failed:#?}");
     }
 
     #[test]

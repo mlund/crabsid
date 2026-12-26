@@ -33,3 +33,27 @@ pub fn stem(name: &str) -> String {
     let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     stem.to_ascii_lowercase()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    macro_rules! namesake_tests {
+        ($($name:ident: $module:expr, $names:expr => $expected:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    assert_eq!(namesakes($module, $names), $expected);
+                }
+            )*
+        };
+    }
+
+    namesake_tests! {
+        shared_prefix_comes_last: "mdat.x", ["mdat.y", "mdat.z", "smpl.x"] => ["smpl.x", "mdat.y", "mdat.z"],
+        shared_suffix_comes_last: "x.mod", ["y.mod", "z.mod", "x.ins"] => ["x.ins", "y.mod", "z.mod"],
+        same_start_wins_a_tie: "x.mod", ["y.mod", "x.ins"] => ["x.ins", "y.mod"],
+        whole_name_comes_first: "mdat.x", ["smpl.x", "MDAT.X.nt"] => ["MDAT.X.nt", "smpl.x"],
+        strangers_are_left_out: "mdat.x", ["smpl.y", "mdat.x", "readme"] => [""; 0],
+    }
+}

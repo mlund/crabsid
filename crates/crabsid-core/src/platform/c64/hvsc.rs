@@ -32,6 +32,7 @@ pub fn archive(base_url: &str, cache: Cache) -> Archive {
         source: Box::new(Source::hvsc),
         cache,
         list: Some(Box::new(move |folder| list(on_disk.as_deref(), folder))),
+        shows_authors: false,
     }
 }
 

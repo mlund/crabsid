@@ -1,6 +1,6 @@
 # retro-catalog
 
-Finds and loads music for old computers, wherever it is kept. So far that means C64 tunes, from the [High Voltage SID Collection](https://www.hvsc.c64.org) (HVSC) and from your users' own folders.
+Finds and loads music for old computers, wherever it is kept. So far that means C64 tunes from the [High Voltage SID Collection](https://www.hvsc.c64.org) (HVSC) and your users' own folders, and Amiga tunes from [Modland](https://modland.com).
 
 - **One search** covers all sources, by path, title, author, release, and HVSC's notes.
 - **Identical files are one tune**, whatever they are called. A local copy saves the download.

@@ -212,10 +212,19 @@ fn download(url: &str, patience: Duration) -> io::Result<Vec<u8>> {
         .timeout_per_read(Some(patience))
         .build();
     let request = limits.new_agent().get(url);
-    let response = request.call().map_err(io::Error::other)?;
+    let response = request.call().map_err(no_answer)?;
     let mut bytes = Vec::new();
-    response.into_body().into_reader().read_to_end(&mut bytes)?;
+    let mut body = response.into_body().into_reader();
+    (body.read_to_end(&mut bytes)).map_err(|why| no_answer(why.into()))?;
     Ok(bytes)
+}
+
+/// As an error of the system's, which tells whether the server was silent.
+fn no_answer(why: ureq::Error) -> io::Error {
+    match why {
+        ureq::Error::Timeout(_) => io::Error::new(io::ErrorKind::TimedOut, why),
+        _ => io::Error::other(why),
+    }
 }
 
 /// Whether `source` is a URL of any kind, and not a path.
@@ -678,7 +687,8 @@ mod tests {
     #[test]
     fn stalled_download_is_an_error() {
         let start = Instant::now();
-        assert!(download(&slow_server(Duration::ZERO, 4), SHORT).is_err());
+        let why = download(&slow_server(Duration::ZERO, 4), SHORT).unwrap_err();
+        assert_eq!(why.kind(), io::ErrorKind::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(1));
     }
 

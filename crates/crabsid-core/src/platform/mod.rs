@@ -62,8 +62,8 @@ mod tests {
     #[test]
     fn amiga_builds_have_its_archives() {
         let kit = Settings::default().install(None);
-        let names: Vec<_> = kit.collections.iter().map(|it| it.name()).collect();
-        assert!(names.ends_with(&["UnExoticA", "Modland"]), "{names:?}");
+        assert!(kit.archives.iter().any(|it| it.name == "Modland"));
+        assert!(kit.collections.iter().any(|it| it.name() == "UnExoticA"));
     }
 
     // Invariant: a build works with any set of platforms, even none.

@@ -16,7 +16,7 @@ use std::time::Duration;
 pub struct Index<'a> {
     /// Those that have something to look in.
     shelves: Vec<Shelf<'a>>,
-    incomplete: Vec<SourceId>,
+    incomplete: Vec<&'a Source>,
 }
 
 struct Shelf<'a> {
@@ -33,7 +33,7 @@ impl<'a> Index<'a> {
         for source in sources {
             let snapshot = source.snapshot();
             if !snapshot.is_complete {
-                incomplete.push(source.id().clone());
+                incomplete.push(source);
             }
             shelves.extend(snapshot.table.map(|table| Shelf { source, table }));
         }
@@ -68,8 +68,21 @@ impl<'a> Index<'a> {
         Some(Found {
             total: hits.len(),
             tunes: tunes.collect(),
-            incomplete: self.incomplete.clone(),
+            incomplete: self.missed(query.source.as_ref()),
         })
+    }
+
+    /// Incomplete sources that may add something to a search of `wanted`, or of all.
+    fn missed(&self, wanted: Option<&SourceId>) -> Vec<SourceId> {
+        // There is a shelf, or there would be no search.
+        let wanted = wanted.and_then(|id| self.shelves.iter().find(|it| it.is(id)));
+        let adds = |other: &Source, wanted: &Shelf| {
+            let shares = wanted.source.has_checksums() && other.has_checksums();
+            shares || wanted.is(other.id())
+        };
+        let missed = self.incomplete.iter();
+        let missed = missed.filter(|source| wanted.is_none_or(|it| adds(source, it)));
+        missed.map(|source| source.id().clone()).collect()
     }
 
     /// Whether every one of `words` is in the row or in another copy of the file. The

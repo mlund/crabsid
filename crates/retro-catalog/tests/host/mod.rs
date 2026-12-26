@@ -30,6 +30,8 @@ pub struct Fake {
     reads: RefCell<Vec<String>>,
     /// Whether each step first makes the caller wait, as a browser does.
     pub is_slow: Cell<bool>,
+    /// Whether the server takes requests, but answers none.
+    pub is_silent: Cell<bool>,
     /// Whether nothing more can be kept.
     pub has_full_disk: Cell<bool>,
     /// Whether what is kept is there at once, but the caller only hears of it later.
@@ -187,6 +189,9 @@ impl Host for &Fake {
         // As the server had it when asked, however long it takes to arrive.
         let bytes = self.server.borrow().get(address).cloned();
         self.wait().await;
+        if self.is_silent.get() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
         bytes.ok_or_else(|| io::Error::other("offline"))
     }
 

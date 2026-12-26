@@ -38,6 +38,8 @@ pub struct Archive {
     /// For what comes from there.
     pub cache: Cache,
     pub list: Option<Box<List>>,
+    /// Whether to show authors beside the names of files, which may say little alone.
+    pub shows_authors: bool,
 }
 
 impl Archive {
@@ -49,6 +51,7 @@ impl Archive {
             source: Box::new(Source::files),
             cache,
             list: None,
+            shows_authors: false,
         }
     }
 }
@@ -97,6 +100,7 @@ pub fn open(archives: Vec<Archive>) -> (Vec<Box<dyn Collection>>, Box<dyn Finder
             source: catalog.add((archive.source)(&archive.root)),
             name: archive.name,
             root: archive.root,
+            shows_authors: archive.shows_authors,
         });
         lists.push(archive.list);
     }
@@ -119,6 +123,7 @@ struct Member {
     source: SourceId,
     name: String,
     root: String,
+    shows_authors: bool,
 }
 
 impl Library {
@@ -416,9 +421,13 @@ impl Collection for Shelf {
             return entry.name.clone();
         }
         let tune = self.id(&entry.path).and_then(|id| self.catalog().tune(&id));
-        match tune.and_then(|tune| tune.about) {
-            Some(about) => format!("{} - {about}", without_extension(&entry.name)),
-            None => entry.name.clone(),
+        let (author, about) = tune.map_or((None, None), |tune| (tune.author, tune.about));
+        match (author, about) {
+            (Some(author), _) if self.member().shows_authors => {
+                format!("{} - {author}", entry.name)
+            }
+            (_, Some(about)) => format!("{} - {about}", without_extension(&entry.name)),
+            _ => entry.name.clone(),
         }
     }
 
@@ -713,6 +722,7 @@ mod tests {
             source: Box::new(Source::hvsc),
             cache: cache.clone(),
             list: None,
+            shows_authors: true,
         }
     }
 
@@ -773,6 +783,7 @@ mod tests {
             }),
             cache: Cache::new(None),
             list: None,
+            shows_authors: true,
         };
         (open(vec![archive]), has_started, go)
     }
@@ -799,6 +810,7 @@ mod tests {
             assert!(enter(&mut browser).unwrap().is_none());
         }
         for _ in ["browsed to", "found"] {
+            assert_eq!(browser.view().rows[0].0, "x.song - Me");
             let tune = enter(&mut browser).unwrap().unwrap();
             assert_eq!(tune.bytes, b"Me/x.song");
             let siblings = tune.siblings.unwrap();

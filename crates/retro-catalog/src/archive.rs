@@ -22,6 +22,14 @@ const MOST_COMPANIONS: usize = 16;
 /// Marks a list that was kept.
 const LIST_FORMAT: &[u8] = b"retro-catalog list 1\n";
 
+/// Whether another list may lead to the tune that was `found` so: this one may be older
+/// than the tune, or name files that are no longer there. A server that is silent would
+/// only make the user wait twice.
+fn may_be_outdated(found: Option<&io::Result<Files>>) -> bool {
+    let is_silence = |why: &io::Error| why.kind() == io::ErrorKind::TimedOut;
+    found.is_none_or(|files| files.as_ref().is_err_and(|why| !is_silence(why)))
+}
+
 /// How an archive that publishes a list of its files is laid out. Paths are below its
 /// [`folder`](Self::folder), with `/` between their parts.
 pub trait Layout: Send + Sync {
@@ -155,10 +163,11 @@ impl Archive {
         self.state.update(|state| state.has_answered = true);
         // Before it is kept, as servers may answer with something else.
         let list = self.read(id, &bytes)?;
+        // Used before it is kept, as we don't ask again if the caller gives up now.
+        self.put(list);
         // Only a loss of speed, as the list can be had again. Sealed, as tunes would
         // lose their companions with a part of it.
         let _ = host.keep(&address, &saved::seal(LIST_FORMAT, &bytes)).await;
-        self.put(list);
         Ok(())
     }
 
@@ -199,8 +208,7 @@ impl Archive {
     ) -> io::Result<Loaded> {
         let list = self.any_list(host, id, turns).await;
         let mut found = self.listed(host, id, list.as_deref(), path).await;
-        // The list may be older than the tune, or name files that are no longer there.
-        if found.as_ref().is_none_or(Result::is_err) {
+        if may_be_outdated(found.as_ref()) {
             let newer = self.newer_list(host, id, turns, list.as_deref()).await;
             if newer.is_some() {
                 found = self.listed(host, id, newer.as_deref(), path).await;
@@ -230,8 +238,10 @@ impl Archive {
     async fn any_list(&self, host: &impl Host, id: &SourceId, turns: &Turns) -> Option<Arc<List>> {
         if !self.has_list() {
             let _turn = turns.take().await;
-            // Whoever had the turn before may have loaded it.
-            let _ = self.prepare(host, id, false).await;
+            // Whoever had the turn before may have loaded it, or got something else.
+            if !self.state.get().has_answered {
+                let _ = self.prepare(host, id, false).await;
+            }
         }
         self.state.get().list
     }

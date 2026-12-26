@@ -6,6 +6,7 @@
 use crate::archive::{Archive, Layout};
 use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
+use crate::modland::Modland;
 use crate::sid;
 use crate::table::Table;
 use crate::turns::Turns;
@@ -74,10 +75,21 @@ impl Source {
         Self::new(root, Kind::Files(Files::default()))
     }
 
+    /// The tunes in Modland that are for the Amiga, by format and composer; `url` is that
+    /// of the server.
+    pub fn modland(url: &str) -> Self {
+        Self::archive(url, Modland)
+    }
+
     /// An archive that publishes a list of its files; `root` is what all its addresses
     /// start with.
     pub fn archive(root: &str, layout: impl Layout + 'static) -> Self {
         Self::new(root, Kind::Archive(Archive::new(layout)))
+    }
+
+    /// Without them, no file is known to be the same as one elsewhere.
+    pub(crate) const fn has_checksums(&self) -> bool {
+        !matches!(self.kind, Kind::Archive(_))
     }
 
     fn new(root: &str, kind: Kind) -> Self {
