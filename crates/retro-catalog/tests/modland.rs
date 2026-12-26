@@ -157,7 +157,7 @@ macro_rules! name_tests {
                 let tune = Modland::with_files(&host, &[$path]).tunes("").remove(0);
                 let author: Option<&str> = $author;
                 assert_eq!((tune.title.as_str(), tune.author.as_deref()), ($title, author));
-                assert_eq!((tune.format, tune.platform), ($format, Platform::Amiga));
+                assert_eq!((tune.format, tune.platform), (Some($format), Platform::Amiga));
             }
         )*
     };

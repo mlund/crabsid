@@ -3,7 +3,7 @@
 
 //! Where music comes from.
 
-use crate::address::{decode, encode};
+use crate::address::{decode, encode, encode_for_request};
 use crate::archive::{Archive, Layout};
 use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
@@ -69,9 +69,13 @@ impl SourceId {
         self.address(&encode(path))
     }
 
-    /// Rather than on disk, where names are taken as they are.
-    pub(crate) fn is_on_web(&self) -> bool {
-        self.0.contains("://") && !self.0.starts_with("file://")
+    /// The same, to download from. On disk, names are taken as they are.
+    pub(crate) fn request(&self, path: &str) -> String {
+        let is_on_web = self.0.contains("://") && !self.0.starts_with("file://");
+        match is_on_web {
+            true => self.address(&encode_for_request(path)),
+            false => self.address(path),
+        }
     }
 }
 

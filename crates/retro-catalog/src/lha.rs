@@ -3,6 +3,7 @@
 
 //! Files in LHA archives, the usual ones on an Amiga.
 
+use crate::sid::decode_latin1;
 use delharc::decode::Decoder;
 use delharc::{LhaDecodeReader, LhaHeader};
 use std::io::{self, Cursor, Read};
@@ -98,16 +99,12 @@ fn path(header: &LhaHeader) -> String {
         .into_iter()
         .flat_map(|path| path.split(ends_folder));
     let parts = parts.filter(|part| !matches!(*part, b"" | b"." | b".."));
-    parts.map(latin1).collect::<Vec<_>>().join("/")
+    // As Amigas write names.
+    parts.map(decode_latin1).collect::<Vec<_>>().join("/")
 }
 
 const fn ends_folder(byte: &u8) -> bool {
     matches!(*byte, b'/' | b'\\' | b':' | FOLDER_END)
-}
-
-/// Amigas write names in Latin-1, whose bytes are the first of Unicode.
-fn latin1(name: &[u8]) -> String {
-    name.iter().copied().map(char::from).collect()
 }
 
 #[cfg(test)]

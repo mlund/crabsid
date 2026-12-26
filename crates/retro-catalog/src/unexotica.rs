@@ -4,11 +4,11 @@
 //! `UnExoticA`, the archive of Amiga game and demo music. Its games are LHA files, and
 //! what is in them is unknown until one is opened.
 
-use crate::address::encode_for_request;
 use crate::index::level;
 use crate::lha::{self, Unpacked, unlha};
+use crate::namesakes::stem;
 use crate::source::Snapshot;
-use crate::table::{Row, Table, is_plain, name, words};
+use crate::table::{self, Row, Table, is_plain, name, words};
 use crate::{
     Checksum, Companion, Entry, Host, Loaded, Location, Platform, SourceId, Tune, TuneId, Verdict,
 };
@@ -107,15 +107,14 @@ impl Unexotica {
         let mut files = unpack(host, id, archive).await?;
         let at = files.iter().position(|(path, _)| path == inside);
         let (_, bytes) = files.remove(at.ok_or(io::ErrorKind::NotFound)?);
-        let name = name(inside);
-        let folder = &inside[..inside.len() - name.len()];
+        let folder = table::folder(inside);
         let companions = files.into_iter().filter_map(|(path, bytes)| {
             let name = path.strip_prefix(folder)?.to_string();
             Some(Companion { name, bytes })
         });
         Ok(Loaded {
             origin: id.origin(path),
-            name: name.to_string(),
+            name: name(inside).to_string(),
             checksum: Checksum::of(&bytes),
             bytes,
             companions: companions.collect(),
@@ -143,11 +142,7 @@ async fn unpack(host: &impl Host, id: &SourceId, archive: &str) -> io::Result<Ve
     if let Some(kept) = kept.and_then(|bytes| files(&bytes).ok()) {
         return Ok(kept.files);
     }
-    let path = match id.is_on_web() {
-        true => encode_for_request(archive),
-        false => archive.to_string(),
-    };
-    let bytes = host.download(&id.address(&path)).await?;
+    let bytes = host.download(&id.request(archive)).await?;
     let unpacked = files(&bytes)?;
     if unpacked.has_end {
         // Only a loss of speed. As it came, since it has checksums of its own.
@@ -170,7 +165,7 @@ fn files(archive: &[u8]) -> io::Result<Unpacked> {
 fn skip_lone_folders(id: &SourceId, folder: &str, tunes: &[String]) -> Vec<Entry> {
     let top = format!("{folder}/");
     let folders = tunes.iter().filter(|path| path.starts_with(&top));
-    let folders = folders.map(|path| &path[..path.len() - name(path).len()]);
+    let folders = folders.map(|path| table::folder(path));
     // At once, as an archive may have any number of folders in each other.
     let shared = folders.reduce(shared_folder).unwrap_or(&top);
     below(id, shared.trim_end_matches('/'), tunes)
@@ -209,7 +204,7 @@ fn tune(id: &SourceId, path: &str) -> Entry {
         title: name(path).to_string(),
         author: split(path).and_then(|(archive, _)| composer(archive)),
         about: None,
-        format: "",
+        format: None,
         platform: Platform::Amiga,
         checksum: None,
         locations: vec![location],
@@ -231,16 +226,12 @@ fn archives(index: &str) -> impl Iterator<Item = &str> {
 
 /// Tracks from a game's CD, which are nothing for an Amiga's players.
 fn is_cd_audio(archive: &str) -> bool {
-    stem(archive).to_ascii_lowercase().ends_with("_cdda")
-}
-
-fn stem(archive: &str) -> &str {
-    archive.rsplit_once('.').map_or(archive, |(stem, _)| stem)
+    stem(archive).ends_with("_cdda")
 }
 
 /// Game and composer of an `archive`, as people write them.
 fn title(archive: &str) -> String {
-    let game = words(name(stem(archive)));
+    let game = table::title(archive);
     match composer(archive) {
         Some(composer) => format!("{game} - {composer}"),
         None => game,

@@ -183,7 +183,7 @@ fn tunes_tell_what_their_path_does() {
     );
     assert_eq!(
         (tune.format, tune.platform, tune.checksum),
-        ("Usual", Platform::Amiga, None)
+        (Some("Usual"), Platform::Amiga, None)
     );
     assert_eq!(tune.id, archive.id(SONG));
     assert_eq!(tune.locations[0].origin, address(SONG));

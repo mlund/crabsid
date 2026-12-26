@@ -224,8 +224,8 @@ pub struct Tune {
     pub author: Option<String>,
     /// More about it, such as the name of a subsong, or whose music it covers.
     pub about: Option<String>,
-    /// The kind of file; `""` if nobody knows.
-    pub format: &'static str,
+    /// The kind of file, if known.
+    pub format: Option<&'static str>,
     /// What it was made for.
     pub platform: Platform,
     /// Of its file, if the source tells. Without one, copies elsewhere are other tunes.

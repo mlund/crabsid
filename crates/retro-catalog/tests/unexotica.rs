@@ -168,7 +168,7 @@ fn names_are_for_people() {
     };
     assert_eq!((&**name, &*tune.title), ("fp.a_b", "fp.a_b"));
     assert_eq!(tune.author.as_deref(), Some("Fulton Douglas"));
-    assert_eq!((tune.format, tune.platform), ("", Platform::Amiga));
+    assert_eq!((tune.format, tune.platform), (None, Platform::Amiga));
 }
 
 #[test]

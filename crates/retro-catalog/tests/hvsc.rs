@@ -188,7 +188,7 @@ macro_rules! tune_tests {
                 let host = online();
                 let tune = prepared(&host).tune($id).unwrap();
                 assert_eq!(path(&tune), $id);
-                assert_eq!(tune.format, "SID");
+                assert_eq!(tune.format, Some("SID"));
                 assert_eq!(tune.title, $title);
                 assert_eq!(tune.author.as_deref(), $author);
                 assert_eq!(tune.about.as_deref(), $about);

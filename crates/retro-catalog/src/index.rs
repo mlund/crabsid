@@ -118,17 +118,14 @@ impl<'a> Index<'a> {
     /// What a row is in its folder, where it has this `name`.
     fn entry(&self, place: Place, name: &str) -> Entry {
         let row = self.row(place);
-        let path = row.path.clone();
-        match row.is_folder {
-            true => Entry::Folder {
-                path,
-                name: folder_name(row),
-            },
-            false => Entry::Tune {
-                path,
-                name: name.to_string(),
-                tune: self.tune(place),
-            },
+        if row.is_folder {
+            let Folder { path, name, .. } = self.folder(place);
+            return Entry::Folder { path, name };
+        }
+        Entry::Tune {
+            path: row.path.clone(),
+            name: name.to_string(),
+            tune: self.tune(place),
         }
     }
 
@@ -217,7 +214,7 @@ impl<'a> Index<'a> {
         Folder {
             source: self.shelves[place.0].source.id().clone(),
             path: row.path.clone(),
-            name: folder_name(row),
+            name: row.title.clone().unwrap_or_default(),
         }
     }
 
@@ -260,13 +257,7 @@ impl Shelf<'_> {
 /// Whether `row` has the platform and format that are asked for, if any.
 fn is_of_kind(row: &Row, query: &Query) -> bool {
     query.platform.is_none_or(|it| row.platform == it)
-        && (query.format.as_ref()).is_none_or(|it| !row.is_folder && row.format == it)
-}
-
-/// What a row that is a folder is called.
-fn folder_name(row: &Row) -> String {
-    let name = || name(&row.path).to_string();
-    row.title.clone().unwrap_or_else(name)
+        && (query.format.as_deref()).is_none_or(|it| row.format == Some(it))
 }
 
 /// Entries for what is in a folder: other folders first, then by name whatever the case.
