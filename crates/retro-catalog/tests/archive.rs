@@ -543,6 +543,37 @@ fn broken_lists_are_asked_for_once() {
     archive.prepare(false).unwrap();
 }
 
+// Otherwise every tune of a playlist would make the user wait.
+#[test]
+fn silent_servers_hold_up_only_one_kept_tune() {
+    let host = world();
+    let archive = Archive::new(&host);
+    let load_all = || [SONG, OTHER].map(|path| archive.load(path).unwrap().bytes);
+    let old = load_all();
+    archive.prepare(true).unwrap();
+    host.downloads();
+    host.is_silent.set(true);
+    assert_eq!(load_all(), old);
+    assert_eq!(host.downloads(), 1);
+
+    host.is_silent.set(false);
+    correct_samples(&host);
+    archive.prepare(true).unwrap();
+    assert_eq!(contents(&archive.load(SONG).unwrap()), CORRECTED);
+}
+
+// Each may count without the other.
+#[test]
+fn refreshes_of_two_programs_both_count() {
+    let host = world();
+    let [first, second] = [Archive::prepared(&host), Archive::prepared(&host)];
+    first.prepare(true).unwrap();
+    first.load(SONG).unwrap();
+    correct_samples(&host);
+    second.prepare(true).unwrap();
+    assert_eq!(contents(&second.load(SONG).unwrap()), CORRECTED);
+}
+
 // Each request may take as long as the user's patience.
 #[test]
 fn silent_servers_are_asked_once() {

@@ -24,11 +24,14 @@ const LIST_FORMAT: &[u8] = b"retro-catalog list 2\n";
 /// The same, from before refreshes were counted.
 const UNCOUNTED: &[u8] = b"retro-catalog list 1\n";
 
+fn is_silence(why: &io::Error) -> bool {
+    why.kind() == io::ErrorKind::TimedOut
+}
+
 /// Whether another list may lead to the tune that was `found` so: this one may be older
 /// than the tune, or name files that are no longer there. A server that is silent would
 /// only make the user wait twice.
 fn may_be_outdated(found: Option<&io::Result<Files>>) -> bool {
-    let is_silence = |why: &io::Error| why.kind() == io::ErrorKind::TimedOut;
     found.is_none_or(|files| files.as_ref().is_err_and(|why| !is_silence(why)))
 }
 
@@ -97,6 +100,8 @@ struct State {
     /// Whether the server has answered this session with a list, or what it has instead,
     /// so that asking again is of little use.
     has_answered: bool,
+    /// Whether a download has timed out since the last list came.
+    is_silent: bool,
 }
 
 struct List {
@@ -179,10 +184,18 @@ impl Archive {
     async fn renew(&self, host: &impl Host, id: &SourceId, refresh: bool) -> io::Result<()> {
         let address = self.list_address(id);
         let bytes = host.download(&address).await?;
-        self.state.update(|state| state.has_answered = true);
+        self.state.update(|state| {
+            state.has_answered = true;
+            state.is_silent = false;
+        });
         // Before it is kept, as servers may answer with something else.
-        let last = self.state.get().list.map_or(0, |list| list.refreshes);
-        let refreshes = last + u64::from(refresh);
+        let mut refreshes = self.state.get().list.map_or(0, |list| list.refreshes);
+        if refresh {
+            // Another program may have had a refresh since we looked.
+            let kept = host.kept(&address).await;
+            let others = kept.and_then(|kept| Some(opened(&kept)?.1));
+            refreshes = refreshes.max(others.unwrap_or(0)) + 1;
+        }
         let list = self.read(id, &bytes, refreshes)?;
         // Used before it is kept, as we don't ask again if the caller gives up now.
         self.put(list);
@@ -314,7 +327,14 @@ impl Archive {
         if let Some(kept) = kept.take_if(is_new) {
             return Ok(kept.files);
         }
+        // One wait is enough to find that out.
+        if let Some(kept) = kept.take_if(|_| self.state.get().is_silent) {
+            return Ok(kept.files);
+        }
         let files = self.download_all(host, id, parts).await;
+        if files.as_ref().is_err_and(is_silence) {
+            self.state.update(|state| state.is_silent = true);
+        }
         match files.and_then(|files| self.if_current(list, files)) {
             Ok(files) => {
                 let new = Kept {
