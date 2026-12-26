@@ -1945,6 +1945,7 @@ dependencies = [
 name = "retro-catalog"
 version = "0.1.0"
 dependencies = [
+ "delharc",
  "md-5",
  "miniz_oxide",
  "proptest",

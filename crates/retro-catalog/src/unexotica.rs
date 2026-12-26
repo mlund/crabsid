@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Mikael Lund
+
+//! `UnExoticA`, the archive of Amiga game and demo music. Its games are LHA files, and
+//! what is in them is unknown until one is opened.
+
+use crate::address::encode_for_request;
+use crate::index::level;
+use crate::lha::{self, unlha};
+use crate::source::Snapshot;
+use crate::table::{Row, Table, is_plain, name, words};
+use crate::{
+    Checksum, Companion, Entry, Host, Loaded, Location, Platform, SourceId, Tune, TuneId, Verdict,
+};
+use std::collections::HashSet;
+use std::io;
+use std::sync::Arc;
+
+/// Every archive there was at the last crawl, as the server has no such list.
+const INDEX: &str = include_str!("unexotica.txt");
+const COMMENT: char = '#';
+/// Before the size of an archive.
+const SEPARATOR: char = '\t';
+
+/// The most that an archive may hold, far above what any does.
+const LARGEST_ARCHIVE: u64 = 256 * 1024 * 1024;
+
+/// The folder for files that are only perhaps music. No file can be in a real one: `:`
+/// ends the name of a volume.
+const UNSURE: &str = ":unsure";
+const UNSURE_NAME: &str = "Perhaps music";
+
+type Judge = dyn Fn(&str, &[u8]) -> Verdict + Send + Sync;
+
+pub struct Unexotica {
+    /// All archives, as folders.
+    table: Arc<Table>,
+    judge: Box<Judge>,
+}
+
+impl Unexotica {
+    pub fn new(judge: impl Fn(&str, &[u8]) -> Verdict + Send + Sync + 'static) -> Self {
+        let rows = archives(INDEX).map(|path| Row::folder(path, title(path), Platform::Amiga));
+        Self {
+            table: Arc::new(Table::new(rows.collect())),
+            judge: Box::new(judge),
+        }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            table: Some(Arc::clone(&self.table)),
+            is_complete: true,
+        }
+    }
+
+    /// What is in `folder`, if that is an archive or in one.
+    pub async fn open(
+        &self,
+        host: &impl Host,
+        id: &SourceId,
+        folder: &str,
+    ) -> Option<io::Result<Vec<Entry>>> {
+        let (archive, _) = split(folder).filter(|_| is_plain(folder))?;
+        let files = unpack(host, id, archive).await;
+        Some(files.and_then(|files| self.list(id, folder, archive, &files)))
+    }
+
+    fn list(
+        &self,
+        id: &SourceId,
+        folder: &str,
+        archive: &str,
+        files: &[lha::File],
+    ) -> io::Result<Vec<Entry>> {
+        let (mut sure, mut unsure) = (vec![], vec![]);
+        for (path, bytes) in files {
+            match (self.judge)(name(path), bytes) {
+                Verdict::Music => sure.push(format!("{archive}/{path}")),
+                Verdict::Perhaps => unsure.push(format!("{archive}/{path}")),
+                Verdict::No => (),
+            }
+        }
+        if sure.is_empty() && unsure.is_empty() {
+            return Err(io::Error::other("nothing here can be played"));
+        }
+        let unsure_folder = format!("{archive}/{UNSURE}");
+        if folder == unsure_folder {
+            // From any folder, side by side.
+            return Ok(unsure.iter().map(|path| tune(id, path)).collect());
+        }
+        let mut entries = skip_lone_folders(id, folder, &sure);
+        if folder == archive && !unsure.is_empty() {
+            // Last, as few of these are music.
+            entries.push(Entry::Folder {
+                path: unsure_folder,
+                name: UNSURE_NAME.into(),
+            });
+        }
+        Ok(entries)
+    }
+
+    /// The tune at `path` with every file below its folder, as only its player knows
+    /// which of them it needs.
+    pub async fn load(&self, host: &impl Host, id: &SourceId, path: &str) -> io::Result<Loaded> {
+        let (archive, inside) = split(path).ok_or(io::ErrorKind::NotFound)?;
+        let mut files = unpack(host, id, archive).await?;
+        let at = files.iter().position(|(path, _)| path == inside);
+        let (_, bytes) = files.remove(at.ok_or(io::ErrorKind::NotFound)?);
+        let name = name(inside);
+        let folder = &inside[..inside.len() - name.len()];
+        let companions = files.into_iter().filter_map(|(path, bytes)| {
+            let name = path.strip_prefix(folder)?.to_string();
+            Some(Companion { name, bytes })
+        });
+        Ok(Loaded {
+            origin: id.origin(path),
+            name: name.to_string(),
+            checksum: Checksum::of(&bytes),
+            bytes,
+            companions: companions.collect(),
+        })
+    }
+}
+
+/// Whether `path` can be that of a file in an archive, and leads nowhere else.
+pub fn is_tune(path: &str) -> bool {
+    is_plain(path) && split(path).is_some_and(|(_, inside)| !inside.is_empty())
+}
+
+/// What is in an `archive`, which is only kept once all of it was unpacked: servers may
+/// answer with something else, such as a login page.
+async fn unpack(host: &impl Host, id: &SourceId, archive: &str) -> io::Result<Vec<lha::File>> {
+    let address = id.address(archive);
+    let kept = host.kept(&address).await;
+    if let Some(files) = kept.and_then(|bytes| files(&bytes).ok()) {
+        return Ok(files);
+    }
+    let path = match id.is_on_web() {
+        true => encode_for_request(archive),
+        false => archive.to_string(),
+    };
+    let bytes = host.download(&id.address(&path)).await?;
+    let files = files(&bytes)?;
+    // Only a loss of speed. As it came, since it has checksums of its own.
+    let _ = host.keep(&address, &bytes).await;
+    Ok(files)
+}
+
+/// Of files with the same name, only the first can be told by its path.
+fn files(archive: &[u8]) -> io::Result<Vec<lha::File>> {
+    let mut files = unlha(archive, LARGEST_ARCHIVE)?;
+    let mut seen = HashSet::new();
+    files.retain(|(path, _)| !path.is_empty() && seen.insert(path.clone()));
+    Ok(files)
+}
+
+/// What is in `folder`, or in the first one below it with more than a folder: nearly
+/// every archive has all its files in one.
+fn skip_lone_folders(id: &SourceId, folder: &str, tunes: &[String]) -> Vec<Entry> {
+    let mut entries = below(id, folder, tunes);
+    while let [Entry::Folder { path, .. }] = entries.as_slice() {
+        entries = below(id, path, tunes);
+    }
+    entries
+}
+
+fn below(id: &SourceId, folder: &str, tunes: &[String]) -> Vec<Entry> {
+    let inside = |path| Some((str::strip_prefix(path, folder)?.strip_prefix('/')?, path));
+    let subfolder = |name: &str| Entry::Folder {
+        path: format!("{folder}/{name}"),
+        // Whoever packed these chose their names.
+        name: name.to_string(),
+    };
+    let tunes = tunes.iter().map(String::as_str);
+    level(tunes.filter_map(inside), subfolder, |_, path| {
+        tune(id, path)
+    })
+}
+
+fn tune(id: &SourceId, path: &str) -> Entry {
+    let location = Location {
+        source: id.clone(),
+        path: path.to_string(),
+        origin: id.origin(path),
+    };
+    let tune = Tune {
+        id: TuneId::at(id, path),
+        // Which end of it is the format, only a player can tell.
+        title: name(path).to_string(),
+        author: split(path).and_then(|(archive, _)| composer(archive)),
+        about: None,
+        format: "",
+        platform: Platform::Amiga,
+        checksum: None,
+        locations: vec![location],
+    };
+    Entry::Tune {
+        path: path.to_string(),
+        name: name(path).to_string(),
+        tune,
+    }
+}
+
+fn archives(index: &str) -> impl Iterator<Item = &str> {
+    let lines = index.lines();
+    lines
+        .filter(|line| !line.is_empty() && !line.starts_with(COMMENT))
+        .map(|line| line.split_once(SEPARATOR).map_or(line, |(path, _)| path))
+        .filter(|path| !is_cd_audio(path))
+}
+
+/// Tracks from a game's CD, which are nothing for an Amiga's players.
+fn is_cd_audio(archive: &str) -> bool {
+    stem(archive).to_ascii_lowercase().ends_with("_cdda")
+}
+
+fn stem(archive: &str) -> &str {
+    archive.rsplit_once('.').map_or(archive, |(stem, _)| stem)
+}
+
+/// Game and composer of an `archive`, as people write them.
+fn title(archive: &str) -> String {
+    let game = words(name(stem(archive)));
+    match composer(archive) {
+        Some(composer) => format!("{game} - {composer}"),
+        None => game,
+    }
+}
+
+/// The folder that an `archive` is in.
+fn composer(archive: &str) -> Option<String> {
+    let (folder, _) = archive.rsplit_once('/')?;
+    Some(words(name(folder)))
+}
+
+/// The archive that `path` leads to or into, and the rest of the path.
+fn split(path: &str) -> Option<(&str, &str)> {
+    let ends = path.match_indices('/').map(|(at, _)| at);
+    ends.chain([path.len()])
+        .find(|&end| is_archive(&path[..end]))
+        .map(|end| (&path[..end], path[end..].trim_start_matches('/')))
+}
+
+fn is_archive(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    path.ends_with(".lha") || path.ends_with(".lzh")
+}

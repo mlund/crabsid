@@ -5,10 +5,10 @@
 //! found out here each time, so that sources may come and change in any order.
 
 use crate::names::Target;
-use crate::table::{Row, Table, searchable, title};
-use crate::{Checksum, Entry, Found, Location, Query, Source, SourceId, Tune, TuneId};
+use crate::table::{Row, Table, name, searchable, title};
+use crate::{Checksum, Entry, Folder, Found, Location, Query, Source, SourceId, Tune, TuneId};
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::iter;
 use std::sync::Arc;
 use std::time::Duration;
@@ -63,11 +63,12 @@ impl<'a> Index<'a> {
         hits.sort_unstable();
         hits.dedup();
         let by_shelf = hits.chunk_by(|a, b| a.0 == b.0);
-        let tunes = by_shelf.flat_map(|hits| hits.iter().take(limit));
-        let tunes = tunes.map(|&place| self.tune(place));
+        let first = by_shelf.flat_map(|hits| hits.iter().copied().take(limit));
+        let (folders, tunes): (Vec<_>, Vec<_>) = first.partition(|&it| self.row(it).is_folder);
         Some(Found {
             total: hits.len(),
-            tunes: tunes.collect(),
+            tunes: tunes.into_iter().map(|it| self.tune(it)).collect(),
+            folders: folders.into_iter().map(|it| self.folder(it)).collect(),
             incomplete: self.missed(query.source.as_ref()),
         })
     }
@@ -97,31 +98,38 @@ impl<'a> Index<'a> {
         row.has(first) && others.iter().all(|word| row.has(word) || in_copy(word))
     }
 
-    /// What is in `folder`: other folders first, then by name whatever the case.
+    /// What is in `folder`, without opening it.
     pub fn browse(&self, source: &SourceId, folder: &str) -> Option<Vec<Entry>> {
-        let (mut folders, mut tunes) = (BTreeMap::new(), BTreeMap::new());
-        let mut last = "";
-        let shelf = self.shelf(source)?;
-        for (rest, at) in self.shelves[shelf].table.below(folder) {
-            let row = self.row((shelf, at));
-            // The name itself comes second, as some differ only in case.
-            if let Some((name, _)) = rest.split_once('/') {
-                // Most are in the same folder as the one before.
-                if std::mem::replace(&mut last, name) == name {
-                    continue;
-                }
-                let path = row.path[..row.path.len() - rest.len() + name.len()].to_string();
-                let key = (name.to_lowercase(), name);
-                let name = name.to_string();
-                folders.insert(key, Entry::Folder { path, name });
-            } else {
-                let tune = self.tune((shelf, at));
-                let (path, name) = (row.path.clone(), rest.to_string());
-                let entry = Entry::Tune { path, name, tune };
-                tunes.insert((rest.to_lowercase(), rest), entry);
-            }
+        let at = self.shelf(source)?;
+        let shelf = &self.shelves[at];
+        let subfolder = |name: &str| Entry::Folder {
+            path: match folder {
+                "" => name.to_string(),
+                _ => format!("{folder}/{name}"),
+            },
+            name: shelf.source.folder_name(name),
+        };
+        let below = shelf.table.below(folder);
+        Some(level(below, subfolder, |name, row| {
+            self.entry((at, row), name)
+        }))
+    }
+
+    /// What a row is in its folder, where it has this `name`.
+    fn entry(&self, place: Place, name: &str) -> Entry {
+        let row = self.row(place);
+        let path = row.path.clone();
+        match row.is_folder {
+            true => Entry::Folder {
+                path,
+                name: folder_name(row),
+            },
+            false => Entry::Tune {
+                path,
+                name: name.to_string(),
+                tune: self.tune(place),
+            },
         }
-        Some(folders.into_values().chain(tunes.into_values()).collect())
     }
 
     pub fn find(&self, id: &TuneId) -> Option<Tune> {
@@ -134,7 +142,8 @@ impl<'a> Index<'a> {
             Target::Content(checksum) => self.with_checksum(*checksum).next(),
             Target::Place(source, path) => {
                 let shelf = self.shelf(source)?;
-                Some((shelf, self.shelves[shelf].table.position(path)?))
+                let place = (shelf, self.shelves[shelf].table.position(path)?);
+                (!self.row(place).is_folder).then_some(place)
             }
         }
     }
@@ -202,6 +211,16 @@ impl<'a> Index<'a> {
         }
     }
 
+    /// One that has to be opened.
+    fn folder(&self, place: Place) -> Folder {
+        let row = self.row(place);
+        Folder {
+            source: self.shelves[place.0].source.id().clone(),
+            path: row.path.clone(),
+            name: folder_name(row),
+        }
+    }
+
     /// Described by the first copy that has a title; others only fill its gaps.
     fn tune(&self, place: Place) -> Tune {
         let copies: Vec<_> = self.copies(place).collect();
@@ -241,5 +260,45 @@ impl Shelf<'_> {
 /// Whether `row` has the platform and format that are asked for, if any.
 fn is_of_kind(row: &Row, query: &Query) -> bool {
     query.platform.is_none_or(|it| row.platform == it)
-        && query.format.as_ref().is_none_or(|it| row.format == it)
+        && (query.format.as_ref()).is_none_or(|it| !row.is_folder && row.format == it)
+}
+
+/// What a row that is a folder is called.
+fn folder_name(row: &Row) -> String {
+    let name = || name(&row.path).to_string();
+    row.title.clone().unwrap_or_else(name)
+}
+
+/// Entries for what is in a folder: other folders first, then by name whatever the case.
+/// Whatever is `below` comes with its path from there; a `folder` is made of a name, and
+/// the rest of a name and what came with it.
+pub fn level<'a, T>(
+    below: impl Iterator<Item = (&'a str, T)>,
+    folder: impl Fn(&str) -> Entry,
+    rest: impl Fn(&str, T) -> Entry,
+) -> Vec<Entry> {
+    let (mut folders, mut last) = (HashSet::new(), "");
+    let mut entries = vec![];
+    for (path, it) in below {
+        let Some((name, _)) = path.split_once('/') else {
+            entries.push(rest(path, it));
+            continue;
+        };
+        // Most are in the same folder as the one before.
+        if std::mem::replace(&mut last, name) != name && folders.insert(name) {
+            entries.push(folder(name));
+        }
+    }
+    entries.sort_by_cached_key(sort_key);
+    entries
+}
+
+fn sort_key(entry: &Entry) -> (bool, String, String) {
+    let (is_tune, path) = match entry {
+        Entry::Folder { path, .. } => (false, path),
+        Entry::Tune { path, .. } => (true, path),
+    };
+    // The name itself comes second, as some differ only in case.
+    let name = name(path);
+    (is_tune, name.to_lowercase(), name.to_string())
 }

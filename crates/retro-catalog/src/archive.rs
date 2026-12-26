@@ -376,7 +376,7 @@ impl Archive {
 
     async fn download(&self, host: &impl Host, id: &SourceId, path: &str) -> io::Result<Vec<u8>> {
         let path = self.below_root(path);
-        let path = match is_on_web(id.root()) {
+        let path = match id.is_on_web() {
             true => encode_for_request(&path),
             false => path,
         };
@@ -430,11 +430,6 @@ impl List {
         let below = below.take_while(move |it| it.path.starts_with(folder));
         below.filter(move |it| !it.path[folder.len()..].contains('/') && it.path != path)
     }
-}
-
-/// Rather than on disk, where names are taken as they are.
-fn is_on_web(root: &str) -> bool {
-    root.contains("://") && !root.starts_with("file://")
 }
 
 /// Whether `files` can be what is listed as `parts`.

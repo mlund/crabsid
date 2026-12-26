@@ -83,4 +83,4 @@ jobs:
         run: |
           cargo check --locked -p retro-catalog --target wasm32-unknown-unknown
           tree=$(cargo tree --locked -p retro-catalog --all-features -e normal --target all --prefix none --depth 1)
-          ! grep -vE '^(retro-catalog|md-5|miniz_oxide) ' <<< "$tree"
+          ! grep -vE '^(retro-catalog|md-5|miniz_oxide|delharc) ' <<< "$tree"
