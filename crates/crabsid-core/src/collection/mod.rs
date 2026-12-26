@@ -20,6 +20,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 pub use cache::Cache;
+#[allow(unused_imports, reason = "not every platform loads tunes by itself")]
+pub use catalog::wait;
 pub use catalog::{Archive, add_folders, open};
 pub use local::LocalFiles;
 pub use retro_catalog::TuneId;

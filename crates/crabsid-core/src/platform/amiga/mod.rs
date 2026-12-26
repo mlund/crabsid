@@ -5,6 +5,7 @@
 
 mod companions;
 mod engine;
+mod old_cache;
 mod resample;
 mod scopes;
 mod subsongs;
@@ -16,9 +17,9 @@ use crate::engine::{Engine, EngineError, Format, LARGEST_FILE, Module};
 use companions::{Companions, file_name};
 use engine::UadeEngine;
 use retro_catalog::Source;
+use std::io;
 use std::path::Path;
 use std::sync::Arc;
-use std::{fs, io};
 use uade::players::Players;
 use uade::{NotDetected, PlayerCatalog};
 use unexotica::Unexotica;
@@ -44,28 +45,16 @@ const MODLAND: &str = if cfg!(test) {
 };
 
 fn modland(url: &str, caches: Option<&Path>) -> Archive {
-    let folder = caches.map(|folder| folder.join("modland"));
-    if let Some(folder) = &folder {
-        remove_outdated_cache(folder);
-    }
+    let cache = Cache::new(caches.map(|folder| folder.join("modland")));
+    old_cache::convert(&cache, url);
     Archive {
         name: "Modland".into(),
         root: url.into(),
         source: Box::new(Source::modland),
-        cache: Cache::new(folder),
+        cache,
         list: None,
         // Titles found by a search say little without.
         shows_authors: true,
-    }
-}
-
-/// Earlier versions kept every file of a tune by itself, which nothing leads to now.
-fn remove_outdated_cache(modland: &Path) {
-    let has_old_list = Cache::new(Some(modland.into()))
-        .kept("allmods.zip")
-        .is_some();
-    if has_old_list {
-        let _ = fs::remove_dir_all(modland);
     }
 }
 
@@ -140,7 +129,20 @@ mod testing {
     use crate::collection::testing::TempFolder;
     use crate::collection::{Collection, fetch};
     use crate::playlist::Playlist;
-    use std::io;
+    use std::io::{self, Cursor, Write};
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
+
+    /// A list as Modland packs it, of files with their contents.
+    pub fn listing(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = ZipWriter::new(Cursor::new(vec![]));
+        let options = SimpleFileOptions::default();
+        zip.start_file("allmods.txt", options).unwrap();
+        for (path, bytes) in files {
+            writeln!(zip, "{}\t{path}", bytes.len()).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
 
     pub fn offline() -> Download {
         Box::new(|_| Err(io::Error::other("offline")))
@@ -200,7 +202,7 @@ mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{NORMAL, survives_a_playlist, tracker_module};
+    use super::testing::{NORMAL, listing, survives_a_playlist, tracker_module};
     use super::*;
     use crate::browser::Browser;
     use crate::browser::testing::enter;
@@ -208,10 +210,7 @@ mod tests {
     use crate::collection::{Collection, Entry, open};
     use crate::engine::testing::{SAMPLE_RATE, module_from};
     use crate::platform::Settings;
-    use std::io::{Cursor, Write};
     use std::sync::Mutex;
-    use zip::ZipWriter;
-    use zip::write::SimpleFileOptions;
 
     const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
 
@@ -250,15 +249,6 @@ mod tests {
         no_wave_files: "fp.wav", WAVE => false,
     }
 
-    /// A list as Modland packs it, of one file.
-    fn listing(path: &str, size: usize) -> Vec<u8> {
-        let mut zip = ZipWriter::new(Cursor::new(vec![]));
-        let options = SimpleFileOptions::default();
-        zip.start_file("allmods.txt", options).unwrap();
-        writeln!(zip, "{size}\t{path}").unwrap();
-        zip.finish().unwrap().into_inner()
-    }
-
     /// Modland at `url`, as after a start.
     fn collection(url: &str, caches: Option<&TempFolder>) -> Box<dyn Collection> {
         let caches = caches.map(TempFolder::path);
@@ -270,7 +260,7 @@ mod tests {
         let folder = TempFolder::new();
         folder.write(
             "allmods.zip",
-            listing("Protracker/Me/a@3.mod", tune().len()),
+            listing(&[("Protracker/Me/a@3.mod", &tune())]),
         );
         folder.write("pub/modules/Protracker/Me/a@3.mod", tune());
         let url = format!("file://{}", folder.path().display());
@@ -297,23 +287,6 @@ mod tests {
         for subsong in [None, Some(2)] {
             survives_a_playlist(collection(&url, None), "Protracker/Me/a@3.mod", subsong);
         }
-    }
-
-    #[test]
-    fn only_an_outdated_cache_is_removed() {
-        let ((_folder, url), caches) = (mirror(), TempFolder::new());
-        let old = Cache::new(Some(caches.path().join("modland")));
-        old.put("allmods.zip", b"list");
-        old.put("pub/modules/a", b"tune");
-        collection(&url, Some(&caches))
-            .fetch("Protracker/Me/a@3.mod")
-            .unwrap();
-        assert_eq!(old.kept("pub/modules/a"), None);
-        let count = || fs::read_dir(caches.path().join("modland")).unwrap().count();
-        // The new list and the tune.
-        assert_eq!(count(), 2);
-        collection(&url, Some(&caches));
-        assert_eq!(count(), 2);
     }
 
     const TRIES: usize = 3;

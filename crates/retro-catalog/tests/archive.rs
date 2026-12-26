@@ -379,15 +379,59 @@ fn refresh_renews_tunes_of_the_same_size() {
     assert_eq!(contents(&Archive::new(&host).load(SONG).unwrap()), NEW_SONG);
 }
 
+/// The samples are corrected, but the list has nothing to tell of it.
+fn correct_samples(host: &Fake) {
+    host.serve(&address(SAMPLES), "new wave");
+}
+const CORRECTED: [&[u8]; 2] = [b"old tune", b"new wave"];
+
 #[test]
-fn refresh_without_news_renews_nothing() {
+fn refresh_finds_corrections_that_the_list_does_not_tell() {
+    let host = world();
+    let archive = Archive::new(&host);
+    archive.load(SONG).unwrap();
+    correct_samples(&host);
+    assert_eq!(contents(&archive.load(SONG).unwrap()), OLD_SONG);
+    archive.prepare(true).unwrap();
+    assert_eq!(contents(&archive.load(SONG).unwrap()), CORRECTED);
+}
+
+#[test]
+fn refresh_counts_after_a_restart() {
+    let host = world();
+    Archive::new(&host).load(SONG).unwrap();
+    for sample in ["1st wave", "2nd wave"] {
+        host.serve(&address(SAMPLES), sample);
+        Archive::new(&host).prepare(true).unwrap();
+        let tune = Archive::new(&host).load(SONG).unwrap();
+        assert_eq!(tune.companions[0].bytes, sample.as_bytes());
+    }
+}
+
+#[test]
+fn refresh_renews_each_tune_only_once() {
     let host = world();
     let archive = Archive::new(&host);
     archive.load(SONG).unwrap();
     archive.prepare(true).unwrap();
+    archive.load(SONG).unwrap();
     host.downloads();
     archive.load(SONG).unwrap();
+    Archive::new(&host).load(SONG).unwrap();
     assert_eq!(host.downloads(), 0);
+}
+
+#[test]
+fn failed_corrections_leave_the_old_tune() {
+    let host = world();
+    let archive = Archive::new(&host);
+    archive.load(SONG).unwrap();
+    archive.prepare(true).unwrap();
+    host.serve(&address(SONG), "new tune");
+    host.serve(&address(SAMPLES), "<html>Busy</html>");
+    assert_eq!(contents(&archive.load(SONG).unwrap()), OLD_SONG);
+    host.go_offline();
+    assert_eq!(contents(&Archive::new(&host).load(SONG).unwrap()), OLD_SONG);
 }
 
 // Invariant: a tune and its companions are of the same version.
@@ -570,8 +614,8 @@ fn damaged_lists_lose_no_companions() {
     assert_eq!(contents(&tune), OLD_SONG);
 }
 
-/// Loads the song, with a refresh once that has waited `waits` times.
-fn refreshed_meanwhile(host: &Fake, waits: usize) -> Loaded {
+/// Loads the song, with a `change` and a refresh once that has waited `waits` times.
+fn refreshed_meanwhile(host: &Fake, waits: usize, change: impl Fn(&Fake)) -> Loaded {
     let archive = Archive::prepared(host);
     let id = archive.id(SONG);
     let mut load = pin!(archive.catalog.load(&id));
@@ -582,7 +626,7 @@ fn refreshed_meanwhile(host: &Fake, waits: usize) -> Loaded {
             return tune.unwrap();
         }
         if wait == waits {
-            publish(host, NEWER);
+            change(host);
             host.is_slow.set(false);
             archive.prepare(true).unwrap();
         }
@@ -595,7 +639,20 @@ fn refreshed_meanwhile(host: &Fake, waits: usize) -> Loaded {
 fn refresh_during_a_load_mixes_nothing() {
     for waits in 0..12 {
         let host = world();
-        let tune = refreshed_meanwhile(&host, waits);
+        let tune = refreshed_meanwhile(&host, waits, |host| publish(host, NEWER));
+        let files = contents(&tune);
+        assert!(files == OLD_SONG || files == NEW_SONG, "{waits}: {files:?}");
+    }
+}
+
+#[test]
+fn unlisted_changes_during_a_load_mix_nothing() {
+    for waits in 0..12 {
+        let host = world();
+        let tune = refreshed_meanwhile(&host, waits, |host| {
+            host.serve(&address(SONG), "new tune");
+            host.serve(&address(SAMPLES), "new wave");
+        });
         let files = contents(&tune);
         assert!(files == OLD_SONG || files == NEW_SONG, "{waits}: {files:?}");
     }

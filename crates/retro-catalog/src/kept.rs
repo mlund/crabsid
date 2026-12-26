@@ -13,15 +13,15 @@ const FORMAT: &[u8] = b"retro-catalog tune 1\n";
 /// In one piece, so that files of different versions never mix.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Kept {
-    /// That of the list they came with.
-    pub list: Checksum,
+    /// That of the archive when they came.
+    pub edition: Checksum,
     /// Paths and contents, the tune itself first.
     pub files: Vec<(String, Vec<u8>)>,
 }
 
 impl Kept {
     pub fn encode(&self) -> Vec<u8> {
-        let mut body = self.list.bytes().to_vec();
+        let mut body = self.edition.bytes().to_vec();
         for (path, bytes) in &self.files {
             put_text(&mut body, path);
             put_bytes(&mut body, bytes);
@@ -32,11 +32,11 @@ impl Kept {
     /// `None` if the bytes are damaged or of another version.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut body = open(FORMAT, bytes)?;
-        let list = body.checksum()?;
+        let edition = body.checksum()?;
         let mut files = vec![];
         while !body.is_empty() {
             files.push((body.text()?, body.bytes()?));
         }
-        Some(Self { list, files })
+        Some(Self { edition, files })
     }
 }

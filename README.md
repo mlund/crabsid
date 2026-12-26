@@ -45,7 +45,7 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
 
-Press `r` to refresh the HVSC and Modland indexes, and to look for changes in your own SID folders. Downloaded tunes stay, and are renewed when they have changed. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, whose `DOCUMENTS` folder is needed for searching, titles, and song lengths.
+Press `r` to refresh the HVSC and Modland indexes, and to look for changes in your own SID folders. Downloaded tunes stay, but those from Modland are downloaded again the next time you play them, as they may have been corrected; without a network, the old ones play. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, whose `DOCUMENTS` folder is needed for searching, titles, and song lengths.
 
 Name your own folders with `--music FOLDER`, once for each. Each becomes a collection, where only files called `.sid` show; others still play from *Local files*. CrabSID remembers the folders, and what is in them, until you name others. The first start reads every SID file, and later ones only what has changed. Linked files and folders inside are left out, so name the place they lead to instead. If something cannot be read, search results say so below the list.
 
