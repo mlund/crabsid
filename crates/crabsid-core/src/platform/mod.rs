@@ -9,7 +9,7 @@ mod amiga;
 #[cfg(feature = "c64")]
 mod c64;
 
-use crate::collection::Collection;
+use crate::collection::{Archive, Collection};
 use crate::engine::Formats;
 use std::path::Path;
 
@@ -28,6 +28,11 @@ pub struct Settings {
 #[derive(Default)]
 pub struct Kit {
     pub formats: Formats,
+    /// Collections for the catalog, which searches them as one.
+    pub archives: Vec<Archive>,
+    /// Whether what the catalog finds in the user's own folders can play. It knows
+    /// only SID tunes.
+    pub plays_folders: bool,
     pub collections: Vec<Box<dyn Collection>>,
     /// Playlist lines for a new playlist.
     pub starter_tunes: Vec<String>,

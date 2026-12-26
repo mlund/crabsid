@@ -4,20 +4,25 @@
 //! The seam between places that hold music and the rest of the program.
 //! Callers see only [`Collection`], so a new archive never reaches the UI.
 
-#[allow(dead_code, reason = "only collections that download need it")]
+#[allow(dead_code, reason = "not every platform needs all of it")]
 mod cache;
+mod catalog;
+mod drive;
 mod local;
+mod walk;
 
 use crate::engine::{Module, TuneInfo};
+use drive::Drive;
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, DirEntry};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-#[allow(unused_imports, reason = "only collections that download need it")]
 pub use cache::Cache;
+pub use catalog::{Archive, add_folders, open};
 pub use local::LocalFiles;
+pub use retro_catalog::TuneId;
 
 /// Somewhere music is kept, as a tree of folders.
 ///
@@ -47,7 +52,7 @@ pub trait Collection: Send + Sync {
     }
 
     /// Tunes, or folders of them, matching `query`, or `None` without an index to search.
-    fn search(&self, _query: &str) -> Option<Vec<Entry>> {
+    fn search(&self, _query: &str) -> Option<Found> {
         None
     }
 
@@ -59,6 +64,54 @@ pub trait Collection: Send + Sync {
     /// How long the current subsong lasts, wherever the tune came from.
     fn song_length(&self, _tune: &TuneInfo) -> Option<Duration> {
         None
+    }
+}
+
+/// Searches several collections as one, so that a tune in more than one of them is
+/// found once, by all that any of them knows about it.
+pub trait Finder: Send + Sync {
+    /// How many it searches: the first ones of the browser.
+    fn members(&self) -> usize;
+
+    /// What matches `query`.
+    fn search(&self, query: &str) -> Found<Hit>;
+
+    /// Loads exactly this tune, from any place that still has it. May be slow.
+    fn fetch(&self, tune: &TuneId) -> io::Result<Module>;
+}
+
+/// A tune that a [`Finder`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    /// The first member that has it.
+    pub collection: usize,
+    /// Where it is there.
+    pub entry: Entry,
+    /// What it is, as the file there may be replaced.
+    pub tune: TuneId,
+}
+
+/// What came of a search.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Found<T = Entry> {
+    pub hits: Vec<T>,
+    /// Where there may be more.
+    pub gaps: Vec<Gap>,
+}
+
+/// A collection that could not be fully searched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gap {
+    /// Its place among those of the browser.
+    pub collection: usize,
+    /// Whether there was nothing at all to search in.
+    pub is_empty: bool,
+}
+
+/// All there is.
+impl<T> From<Vec<T>> for Found<T> {
+    fn from(hits: Vec<T>) -> Self {
+        Self { hits, gaps: vec![] }
     }
 }
 
@@ -90,25 +143,28 @@ impl Entry {
     }
 
     pub fn new(folder: &str, name: &str, kind: Kind) -> Self {
-        let path = match folder {
-            "" => name.to_string(),
-            _ => format!("{folder}/{name}"),
-        };
         Self {
-            path,
+            path: join(folder, name),
             name: name.to_string(),
             kind,
         }
     }
 
     /// What is at `path`, for an index that knows only that.
-    #[allow(dead_code, reason = "only collections with an index need it")]
     pub fn at(path: &str, kind: Kind) -> Self {
         Self {
             path: path.to_string(),
             name: path.rsplit('/').next().unwrap_or(path).to_string(),
             kind,
         }
+    }
+}
+
+/// The path of `name` in `folder`.
+fn join(folder: &str, name: &str) -> String {
+    match folder {
+        "" => name.to_string(),
+        _ => format!("{folder}/{name}"),
     }
 }
 
@@ -124,16 +180,22 @@ pub fn fetch(collections: &[Box<dyn Collection>], source: &str) -> io::Result<Mo
     }
 }
 
-/// How long a server may take for each step, such as sending some more. The whole
+/// How long a server or drive may take for each step, such as sending some more. The whole
 /// may take longer, as some connections are slow.
 const PATIENCE: Duration = Duration::from_secs(15);
 
 /// The contents of a URL or a file.
 pub fn read(source: &str) -> io::Result<Vec<u8>> {
     if let Some(path) = path_on_disk(source) {
-        return fs::read(path);
+        return Drive::default().read(Path::new(path));
     }
     download(source, PATIENCE)
+}
+
+/// A tune on disk, whatever its path looks like.
+pub fn read_file(path: &Path) -> io::Result<Module> {
+    let bytes = Drive::default().read(path)?;
+    Ok(Module::new(path.to_string_lossy(), bytes))
 }
 
 fn download(url: &str, patience: Duration) -> io::Result<Vec<u8>> {
@@ -187,29 +249,36 @@ fn from_drive(path: &str) -> &str {
 pub fn read_folder(
     top: &Path,
     folder: &str,
-    wanted: impl Fn(&Path) -> bool,
+    wanted: impl Fn(&Path) -> bool + Send + 'static,
 ) -> io::Result<Vec<Entry>> {
-    let entries = fs::read_dir(below(top, folder)?)?
-        .flatten()
-        .filter_map(|file| {
-            let name = file.file_name().into_string().ok()?;
-            if name.starts_with('.') || name.contains(['\n', '\r']) {
-                return None;
-            }
-            // Follows links, which music folders often are.
-            let path = file.path();
-            let metadata = fs::metadata(&path).ok()?;
-            let kind = if metadata.is_dir() {
-                Kind::Folder
-            } else if metadata.is_file() && wanted(&path) {
-                Kind::Tune
-            } else {
-                return None;
-            };
-            Some(Entry::new(folder, &name, kind))
-        })
-        .collect();
-    Ok(sorted(entries))
+    let (path, folder) = (below(top, folder)?, folder.to_string());
+    let entries = Drive::default().ask(PATIENCE, move |pulse| {
+        let mut entries = vec![];
+        for file in fs::read_dir(path)?.flatten() {
+            pulse.beat()?;
+            entries.extend(entry_of(&file, &folder, &wanted));
+        }
+        Ok(entries)
+    });
+    entries.map(sorted)
+}
+
+fn entry_of(file: &DirEntry, folder: &str, wanted: impl Fn(&Path) -> bool) -> Option<Entry> {
+    let name = file.file_name().into_string().ok()?;
+    if name.starts_with('.') || name.contains(['\n', '\r']) {
+        return None;
+    }
+    // Follows links, which music folders often are.
+    let path = file.path();
+    let metadata = fs::metadata(&path).ok()?;
+    let kind = if metadata.is_dir() {
+        Kind::Folder
+    } else if metadata.is_file() && wanted(&path) {
+        Kind::Tune
+    } else {
+        return None;
+    };
+    Some(Entry::new(folder, &name, kind))
 }
 
 /// Where `path` is on disk, refusing any that would leave `top`.
@@ -399,10 +468,10 @@ pub mod testing {
             Ok(())
         }
 
-        fn search(&self, query: &str) -> Option<Vec<Entry>> {
+        fn search(&self, query: &str) -> Option<Found> {
             let found = self.paths.iter().filter(|path| path.contains(query));
-            self.is_ready()
-                .then(|| found.map(|path| Entry::at(path, Kind::Tune)).collect())
+            let hits: Vec<_> = found.map(|path| Entry::at(path, Kind::Tune)).collect();
+            self.is_ready().then(|| hits.into())
         }
 
         fn label(&self, entry: &Entry) -> String {
@@ -510,7 +579,7 @@ pub mod testing {
                 #[test]
                 fn source_leads_back_to_the_tune() {
                     let folder = music($tune);
-                    let collections = [Box::new($open(&folder)) as Box<dyn Collection>];
+                    let collections = [Box::from($open(&folder)) as Box<dyn Collection>];
                     let path = "MUSICIANS/Zed/deep.sid";
                     let tune = collections[0].fetch(path).unwrap();
                     assert!(tune.bytes.ends_with(b"deep"));

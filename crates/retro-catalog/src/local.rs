@@ -60,7 +60,10 @@ impl Files {
             self.scan(host, id).await?;
         }
         let outcome = self.0.get().outcome.unwrap_or(Ok(()));
-        outcome.map_err(|address| io::Error::other(format!("cannot read {address}")))
+        outcome.map_err(|address| {
+            let why = format!("some files could not be read, such as {address}");
+            io::Error::other(why)
+        })
     }
 
     async fn use_saved(&self, host: &impl Host, id: &SourceId) {
@@ -74,12 +77,15 @@ impl Files {
         }
     }
 
-    /// Replaces the last scan, here only if that also worked where it is saved: they
+    /// Replaces the last scan, if there is one, only once the new one is saved: they
     /// must not differ.
     async fn scan(&self, host: &impl Host, id: &SourceId) -> io::Result<()> {
         let listing = host.list(id.folder()).await?;
         let State { last, is_saved, .. } = self.0.get();
         let old = last.as_ref().map(|scan| &scan.records[..]);
+        if old.is_some_and(|old| !old.is_empty()) && listing == Listing::default() {
+            return Err(empty(id));
+        }
         let (records, outcome) = look_through(host, id, listing, old.unwrap_or_default()).await;
         let is_complete = outcome.is_ok();
         let is_same = |scan: &Scan| scan.is_complete == is_complete && scan.records == records;
@@ -87,9 +93,14 @@ impl Files {
             last
         } else {
             let bytes = records::encode(&records, is_complete);
-            self.0.update(|state| state.is_saved = false);
+            let scan = Some(Arc::new(Scan::new(records, is_complete)));
+            self.0.update(|state| {
+                state.is_saved = false;
+                // Better than nothing, if it cannot be saved.
+                state.last = state.last.take().or_else(|| scan.clone());
+            });
             host.keep(&id.address(RECORDS), &bytes).await?;
-            Some(Arc::new(Scan::new(records, is_complete)))
+            scan
         };
         self.0.update(|state| {
             state.last = new;
@@ -98,6 +109,13 @@ impl Files {
         });
         Ok(())
     }
+}
+
+/// Some systems leave an empty folder where a drive was, and nobody can tell that from
+/// one whose files were all deleted.
+fn empty(id: &SourceId) -> io::Error {
+    let why = format!("{} is empty, as if its drive were missing", id.folder());
+    io::Error::new(io::ErrorKind::NotFound, why)
 }
 
 impl Scan {

@@ -10,7 +10,7 @@ mod testing;
 
 use super::address::{decode, encode};
 use super::{Download, Uade};
-use crate::collection::{Cache, Collection, Entry, Kind, level};
+use crate::collection::{Cache, Collection, Entry, Found, Kind, level};
 use crate::engine::{Format, LARGEST_FILE, Module};
 use std::collections::HashSet;
 use std::io;
@@ -114,14 +114,15 @@ impl Collection for Unexotica {
         split(&path).is_some().then_some(path)
     }
 
-    fn search(&self, query: &str) -> Option<Vec<Entry>> {
+    fn search(&self, query: &str) -> Option<Found> {
         let query = query.to_lowercase();
         let matches = |path: &str| {
             let text = format!("{path}\n{}", title(path).unwrap_or_default());
             text.to_lowercase().contains(&query)
         };
         let found = self.archives.iter().filter(|path| matches(path));
-        Some(found.map(|path| Entry::at(path, Kind::Folder)).collect())
+        let hits: Vec<_> = found.map(|path| Entry::at(path, Kind::Folder)).collect();
+        Some(hits.into())
     }
 
     fn label(&self, entry: &Entry) -> String {
@@ -451,7 +452,7 @@ mod tests {
 
     /// Paths of what a search finds.
     fn found(query: &str) -> Vec<String> {
-        let entries = serving(vec![]).search(query).unwrap();
+        let entries = serving(vec![]).search(query).unwrap().hits;
         assert!(entries.iter().all(|entry| entry.kind == Kind::Folder));
         entries.into_iter().map(|entry| entry.path).collect()
     }

@@ -67,6 +67,7 @@ fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
     });
     let panel = ListPanel {
         title: "Playlist",
+        note: None,
         selected: app.playlist_row(),
         is_focused: app.browser_focus == BrowserFocus::Playlist,
     };
@@ -77,12 +78,14 @@ fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
     let scheme = app.scheme();
     let view = app.session.view();
     let title = app.browser_title(&view);
+    let note = view.note;
     let items = view.rows.into_iter().map(|(label, kind)| match kind {
         Kind::Folder => ListItem::new(format!("{label}/")).style(scheme.accent),
         Kind::Tune => ListItem::new(label).style(scheme.text_primary),
     });
     let panel = ListPanel {
         title: &title,
+        note: note.as_deref(),
         selected: view.selected,
         is_focused: app.browser_focus == BrowserFocus::Collections,
     };
@@ -92,6 +95,8 @@ fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
 /// The look shared by the lists to choose from.
 struct ListPanel<'a> {
     title: &'a str,
+    /// In the border below.
+    note: Option<&'a str>,
     selected: Option<usize>,
     is_focused: bool,
 }
@@ -114,6 +119,13 @@ impl ListPanel<'_> {
             .title_style(Style::default().fg(scheme.title).bold())
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_color));
+        let block = match self.note {
+            Some(note) => {
+                let quiet = Style::default().fg(scheme.text_secondary);
+                block.title_bottom(Line::styled(format!(" {note} "), quiet))
+            }
+            None => block,
+        };
         let highlight = Style::default()
             .bg(scheme.highlight_bg)
             .fg(scheme.highlight_fg)
@@ -665,6 +677,7 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
 
     macro_rules! scope_grid_tests {
         ($($name:ident: $voices:expr => $per_row:expr,)*) => {
@@ -684,6 +697,33 @@ mod tests {
         five_voices_make_two_rows: 5 => 3,
         seven_voices_make_two_rows: 7 => 4,
         eight_voices_make_two_rows: 8 => 4,
+    }
+
+    // Invariant: a note takes no room from the list.
+    #[test]
+    fn note_is_in_the_border() {
+        let area = Rect::new(0, 0, 20, 4);
+        let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+        let panel = ListPanel {
+            title: "Search",
+            note: Some("In part: A"),
+            selected: None,
+            is_focused: false,
+        };
+        let items = ["one", "two"].map(ListItem::new).into_iter();
+        terminal
+            .draw(|frame| panel.draw(frame, area, &SCHEMES[0], items))
+            .unwrap();
+        let screen = terminal.backend().to_string();
+        let expected = [
+            "┌ Search ──────────┐",
+            "│one               │",
+            "│two               │",
+            "└ In part: A ──────┘",
+        ];
+        for line in expected {
+            assert!(screen.contains(line), "{screen}");
+        }
     }
 
     #[test]

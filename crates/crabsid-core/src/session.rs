@@ -8,8 +8,8 @@
 //! so that no frontend can get it wrong.
 
 use crate::browser::{Browser, News, View};
-use crate::collection::{self, Collection, Kind, LocalFiles};
-use crate::engine::{EngineError, Frame, Module, TuneInfo, Voices};
+use crate::collection::{self, Collection, Finder, Kind, LocalFiles};
+use crate::engine::{EngineError, Frame, TuneInfo, Voices};
 use crate::platform;
 use crate::player::Player;
 use crate::playlist::{Playlist, PlaylistEntry};
@@ -33,6 +33,9 @@ const WHILE_PLAYING: Duration = Duration::from_millis(200);
 /// Where the program keeps its files, below the user's folders.
 const FOLDER: &str = "crabsid";
 
+/// Where it keeps what it knows about the user's music, below its cache folder.
+const MUSIC_CACHE: &str = "music";
+
 /// What to play, and with what.
 pub struct Settings {
     /// Preferences for each kind of computer.
@@ -49,6 +52,9 @@ pub struct Settings {
     pub caches: Option<PathBuf>,
     /// The folder to browse for the user's own files, if any.
     pub home: Option<PathBuf>,
+    /// Folders to search for SID tunes, by their full paths. Left out by builds that
+    /// cannot play those.
+    pub music: Vec<PathBuf>,
 }
 
 impl Settings {
@@ -63,6 +69,7 @@ impl Settings {
             default_length: DEFAULT_LENGTH,
             caches: dirs::cache_dir().map(|caches| caches.join(FOLDER)),
             home: dirs::home_dir(),
+            music: vec![],
         }
     }
 }
@@ -170,6 +177,8 @@ pub struct Session {
 struct Parts {
     player: Player,
     collections: Vec<Box<dyn Collection>>,
+    /// Searches the first of them as one.
+    finder: Option<Box<dyn Finder>>,
     playlist: Playlist,
     default_length: Duration,
     start: sequencer::Start,
@@ -193,7 +202,16 @@ impl Session {
         }
 
         let formats = Arc::new(kit.formats);
-        let mut collections = kit.collections;
+        let mut archives = kit.archives;
+        // Some may be remembered from a build that could play them.
+        if kit.plays_folders {
+            let others = kit.collections.iter().map(|it| it.name());
+            let taken: Vec<_> = others.chain([LocalFiles::NAME]).collect();
+            let cache = settings.caches.map(|caches| caches.join(MUSIC_CACHE));
+            collection::add_folders(&mut archives, &settings.music, cache.as_deref(), &taken);
+        }
+        let (mut collections, finder) = collection::open(archives);
+        collections.extend(kit.collections);
         if let Some(home) = settings.home {
             collections.push(Box::new(LocalFiles::new(home, Arc::clone(&formats))));
         }
@@ -212,6 +230,7 @@ impl Session {
         let mut session = Self::assemble(Parts {
             player,
             collections,
+            finder: Some(finder),
             playlist,
             default_length: settings.default_length,
             start: first,
@@ -224,6 +243,9 @@ impl Session {
 
     fn assemble(parts: Parts) -> Self {
         let mut browser = Browser::new(parts.collections);
+        if let Some(finder) = parts.finder {
+            browser = browser.with_finder(finder);
+        }
         if parts.plays_on {
             browser.prepare(false);
         }
@@ -462,7 +484,8 @@ impl Session {
     }
 
     /// Shows what matches `query`, in the current collection or from the top in
-    /// all of them. What cannot be searched is told as a notice.
+    /// all of them. What cannot be searched is told as a notice; what could be searched
+    /// in part, in the view.
     pub fn search(&mut self, query: &str) {
         match self.browser.search(query) {
             Ok(None) => {}
@@ -582,7 +605,7 @@ fn start_first(
     collections: &[Box<dyn Collection>],
 ) -> Result<Option<usize>, OpenError> {
     let (module, saved, row) = if let Some(file) = files.first() {
-        (Module::read(file), None, row_of(file, playlist))
+        (collection::read_file(file), None, row_of(file, playlist))
     } else if let Some(entry) = playlist.entries.first() {
         let module = collection::fetch(collections, &entry.source);
         (module, entry.subsong, Some(0))

@@ -230,6 +230,22 @@ fn missing_folder_keeps_the_last_scan() {
     assert_eq!(after_restart(&host), some(&ALL));
 }
 
+// Invariant: a drive that is not there does not pass for an empty one.
+#[test]
+fn folder_left_by_a_drive_keeps_the_last_scan() {
+    let host = disk();
+    let folder = Folder::prepared(&host);
+    host.leaves_folders.set(true);
+    host.delete(MUSIC);
+    assert!(now(folder.prepare(true)).is_err());
+    assert!(has(&folder, &ALL));
+    assert_eq!(after_restart(&host), some(&ALL));
+    // Anything else there shows that the tunes are gone.
+    host.write("/home/me/Music/notes.txt", "x");
+    now(folder.prepare(true)).unwrap();
+    assert!(has(&folder, &[]));
+}
+
 // Invariant: what is here and what is saved never differ for good.
 #[test]
 fn failed_save_keeps_the_last_scan() {

@@ -568,6 +568,43 @@ fn settings(folder: &TempFolder) -> Settings {
     }
 }
 
+#[cfg(feature = "c64")]
+#[test]
+fn named_folders_are_collections_of_their_own() {
+    let folder = TempFolder::new();
+    let settings = Settings {
+        music: vec![
+            "/a/Music".into(),
+            "/b/Music".into(),
+            "/c/Local files".into(),
+        ],
+        home: Some(folder.path().into()),
+        ..settings(&folder)
+    };
+    let session = Session::open(settings, Start::Idle).unwrap();
+    let rows = session.view().rows.into_iter().map(|(name, _)| name);
+    let mut names: Vec<_> = rows.collect();
+    // Those of the platforms depend on the build.
+    names.retain(|name| !["HVSC", "UnExoticA", "Modland"].contains(&&**name));
+    assert_eq!(names, ["Music", "Music 2", "Local files 2", "Local files"]);
+}
+
+// Invariant: no tune is offered that cannot play. The folder may be remembered from
+// another build.
+#[cfg(not(feature = "c64"))]
+#[test]
+fn folders_of_sids_need_a_player_for_them() {
+    let folder = TempFolder::new();
+    folder.write("Music/a.sid", "PSID");
+    let settings = Settings {
+        music: vec![folder.path().join("Music")],
+        ..settings(&folder)
+    };
+    let session = Session::open(settings, Start::Idle).unwrap();
+    let rows = session.view().rows;
+    assert!(rows.iter().all(|(name, _)| name != "Music"), "{rows:?}");
+}
+
 #[test]
 fn unreadable_files_are_errors_at_the_start() {
     let folder = TempFolder::new();

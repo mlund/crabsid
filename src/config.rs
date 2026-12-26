@@ -18,12 +18,16 @@ pub struct Config {
     /// Selected color scheme index
     #[serde(default = "default_color_scheme")]
     pub color_scheme: usize,
+    /// Folders to search for tunes, as last given on the command line
+    #[serde(default)]
+    pub music: Vec<PathBuf>,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             color_scheme: default_color_scheme(),
+            music: vec![],
         }
     }
 }
@@ -35,6 +39,16 @@ impl Config {
             .and_then(|p| fs::read_to_string(p).ok())
             .and_then(|s| toml::from_str(&s).ok())
             .unwrap_or_default()
+    }
+
+    /// Fills in the folders of the last time, or remembers any new ones, which it says.
+    pub fn recall(&mut self, music: &mut Vec<PathBuf>) -> bool {
+        if music.is_empty() {
+            music.clone_from(&self.music);
+            return false;
+        }
+        self.music.clone_from(music);
+        true
     }
 
     /// Saves config to file (best-effort, errors ignored).
@@ -51,4 +65,46 @@ impl Config {
 /// Returns the config file path (~/.config/crabsid/config.toml).
 fn config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("crabsid").join("config.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn earlier_files_still_load() {
+        let config: Config = toml::from_str("color_scheme = 3").unwrap();
+        assert_eq!((config.color_scheme, config.music), (3, vec![]));
+    }
+
+    #[test]
+    fn new_folders_replace_the_last_ones() {
+        let mut config = Config::default();
+        for (given, expected, is_new) in [
+            (vec![], vec![], false),
+            (vec!["/a".into(), "/b".into()], vec!["/a", "/b"], true),
+            (vec![], vec!["/a", "/b"], false),
+            (vec!["/c".into()], vec!["/c"], true),
+        ] {
+            let mut music: Vec<PathBuf> = given;
+            assert_eq!(config.recall(&mut music), is_new);
+            assert_eq!(
+                music,
+                expected.iter().map(PathBuf::from).collect::<Vec<_>>()
+            );
+            assert_eq!(config.music, music);
+        }
+    }
+
+    #[test]
+    fn folders_are_remembered() {
+        let config = Config {
+            color_scheme: 3,
+            music: vec!["/a/My \"best\" Music".into(), r"C:\Music".into()],
+        };
+        let text = toml::to_string_pretty(&config).unwrap();
+        let again: Config = toml::from_str(&text).unwrap();
+        assert_eq!(again.color_scheme, config.color_scheme);
+        assert_eq!(again.music, config.music);
+    }
 }

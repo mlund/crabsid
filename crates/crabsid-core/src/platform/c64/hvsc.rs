@@ -2,17 +2,12 @@
 // Copyright (c) 2026 Mikael Lund
 
 //! The High Voltage SID Collection, online or as a local copy. The catalog knows
-//! all about it; here it gets a disk and a network.
+//! what is in it.
 
-use crate::collection::{Cache, Collection, Entry, Kind, local_path, read, read_folder};
-use crate::engine::{Module, TuneInfo};
-use retro_catalog::{Catalog, Host, Listing, Query, Source, SourceId, TuneId};
+use crate::collection::{Archive, Cache, Entry, Kind, local_path, read_folder};
+use retro_catalog::Source;
 use std::path::{Path, PathBuf};
-use std::pin::pin;
-use std::sync::{Mutex, PoisonError, TryLockError};
-use std::task::{Context, Poll, Waker};
-use std::time::Duration;
-use std::{fs, io, thread};
+use std::{fs, io};
 
 /// Default HVSC mirror.
 pub const DEFAULT_URL: &str = "https://hvsc.brona.dk/HVSC/C64Music";
@@ -21,182 +16,33 @@ pub const DEFAULT_URL: &str = "https://hvsc.brona.dk/HVSC/C64Music";
 const NAME: &str = "HVSC";
 /// The folders with music; the rest of HVSC is documents and tools.
 const TOP_FOLDERS: [&str; 3] = ["MUSICIANS", "GAMES", "DEMOS"];
-const EXTENSION: &str = ".sid";
-/// How often to look whether the list of tunes has come.
-const GLANCE: Duration = Duration::from_millis(20);
 
-pub struct Hvsc {
-    catalog: Catalog<Native>,
-    /// HVSC in the catalog.
-    source: SourceId,
-    /// Without a `/` at the end.
-    base_url: String,
-    /// Where a local copy is.
-    on_disk: Option<PathBuf>,
-    /// Held while loading, so that nobody downloads the same lists as well.
-    loading: Mutex<()>,
-}
-
-/// The network, and what is kept of it on disk. Never waits without blocking.
-struct Native(Cache);
-
-impl Host for Native {
-    async fn download(&self, address: &str) -> io::Result<Vec<u8>> {
-        read(address)
-    }
-
-    async fn kept(&self, address: &str) -> Option<Vec<u8>> {
-        self.0.kept(address)
-    }
-
-    async fn keep(&self, address: &str, bytes: &[u8]) -> io::Result<()> {
-        self.0.keep(address, bytes)
-    }
-
-    async fn list(&self, _: &str) -> io::Result<Listing> {
-        // Only for folders of the user's own, which are not in the catalog yet.
-        Err(io::ErrorKind::Unsupported.into())
+/// HVSC at an `http(s)://` or `file://` URL.
+pub fn archive(base_url: &str, cache: Cache) -> Archive {
+    let base_url = base_url.trim_end_matches('/');
+    let on_disk = local_path(base_url).map(PathBuf::from);
+    let cache = match on_disk {
+        // A local copy is as quick to read as the cache would be.
+        Some(_) => Cache::new(None),
+        None => cache.section(base_url),
+    };
+    Archive {
+        name: NAME.to_string(),
+        root: base_url.to_string(),
+        source: Source::hvsc,
+        cache,
+        list: Some(Box::new(move |folder| list(on_disk.as_deref(), folder))),
     }
 }
 
-/// The result of a `future` that never waits, as with a [`Native`] host.
-fn now<T>(future: impl Future<Output = io::Result<T>>) -> io::Result<T> {
-    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(result) => result,
-        Poll::Pending => Err(io::ErrorKind::WouldBlock.into()),
+/// The top without the list of tunes, and folders of a local copy as they really are,
+/// which may be less or more than its list says.
+fn list(on_disk: Option<&Path>, folder: &str) -> Option<io::Result<Vec<Entry>>> {
+    if folder.is_empty() {
+        let folders = TOP_FOLDERS.map(|name| Entry::new("", name, Kind::Folder));
+        return Some(Ok(folders.into()));
     }
-}
-
-impl Hvsc {
-    /// HVSC at an `http(s)://` or `file://` URL.
-    pub fn new(base_url: &str, cache: Cache) -> Self {
-        let base_url = base_url.trim_end_matches('/');
-        let on_disk = local_path(base_url).map(PathBuf::from);
-        let cache = match on_disk {
-            // A local copy is as quick to read as the cache would be.
-            Some(_) => Cache::new(None),
-            None => cache.section(base_url),
-        };
-        let mut catalog = Catalog::new(Native(cache));
-        Self {
-            source: catalog.add(Source::hvsc(base_url)),
-            catalog,
-            base_url: base_url.to_string(),
-            on_disk,
-            loading: Mutex::default(),
-        }
-    }
-
-    /// What is in `folder` once there is a list of tunes, as a user may open one
-    /// before anyone has prepared us.
-    fn browse(&self, folder: &str) -> io::Result<Vec<retro_catalog::Entry>> {
-        loop {
-            // Without waiting for the turn, as whoever has it loads titles last.
-            if let Some(entries) = self.catalog.browse(&self.source, folder) {
-                return Ok(entries);
-            }
-            let _turn = match self.loading.try_lock() {
-                Ok(turn) => turn,
-                Err(TryLockError::Poisoned(turn)) => turn.into_inner(),
-                Err(TryLockError::WouldBlock) => {
-                    thread::sleep(GLANCE);
-                    continue;
-                }
-            };
-            let result = now(self.catalog.prepare(&self.source, false));
-            let entries = self.catalog.browse(&self.source, folder);
-            return entries.ok_or_else(|| result.err().unwrap_or(io::ErrorKind::NotFound.into()));
-        }
-    }
-
-    /// What a local copy really has, which may be less or more than its list says.
-    fn list_on_disk(&self, top: &Path, folder: &str) -> io::Result<Vec<Entry>> {
-        let mut entries = read_folder(top, folder, |_| true)?;
-        // Only what the catalog could load.
-        entries.retain(|entry| entry.kind == Kind::Folder || self.id(&entry.path).is_some());
-        Ok(entries)
-    }
-
-    /// The catalog's ID of the tune at `path`.
-    fn id(&self, path: &str) -> Option<TuneId> {
-        self.catalog.find(&format!("{}/{path}", self.base_url))
-    }
-}
-
-impl Collection for Hvsc {
-    fn name(&self) -> &'static str {
-        NAME
-    }
-
-    fn list(&self, folder: &str) -> io::Result<Vec<Entry>> {
-        if folder.is_empty() {
-            let folders = TOP_FOLDERS.map(|name| Entry::new("", name, Kind::Folder));
-            return Ok(folders.into());
-        }
-        if let Some(top) = &self.on_disk {
-            return self.list_on_disk(top, folder);
-        }
-        let entries = self.browse(folder)?;
-        if entries.is_empty() {
-            return Err(io::ErrorKind::NotFound.into());
-        }
-        Ok(entries.into_iter().map(entry).collect())
-    }
-
-    fn fetch(&self, path: &str) -> io::Result<Module> {
-        let id = self.id(path).ok_or(io::ErrorKind::NotFound)?;
-        let tune = now(self.catalog.load(&id))?;
-        Ok(Module::new(tune.origin, tune.bytes))
-    }
-
-    fn locate(&self, source: &str) -> Option<String> {
-        self.catalog.find(source)?;
-        let path = source.strip_prefix(&self.base_url)?;
-        Some(path.trim_start_matches('/').to_string())
-    }
-
-    fn prepare(&self, refresh: bool) -> io::Result<()> {
-        let _turn = self.loading.lock().unwrap_or_else(PoisonError::into_inner);
-        now(self.catalog.prepare(&self.source, refresh))
-    }
-
-    fn search(&self, query: &str) -> Option<Vec<Entry>> {
-        let found = self.catalog.search(&Query::new(query), usize::MAX)?;
-        // Or else a tune may seem not to exist.
-        found.incomplete.is_empty().then(|| {
-            let locations = found.tunes.iter().flat_map(|tune| &tune.locations);
-            locations
-                .map(|it| Entry::at(&it.path, Kind::Tune))
-                .collect()
-        })
-    }
-
-    fn label(&self, entry: &Entry) -> String {
-        if entry.kind == Kind::Folder {
-            return entry.name.clone();
-        }
-        let tune = self.id(&entry.path).and_then(|id| self.catalog.tune(&id));
-        match tune.and_then(|tune| tune.about) {
-            Some(about) => format!("{} - {about}", entry.name.trim_end_matches(EXTENSION)),
-            None => entry.name.clone(),
-        }
-    }
-
-    fn song_length(&self, tune: &TuneInfo) -> Option<Duration> {
-        let checksum = tune.md5.as_ref()?.parse().ok()?;
-        let lengths = self.catalog.lengths(&checksum)?;
-        // Subsongs are 1-indexed, the list is 0-indexed
-        lengths
-            .get(usize::from(tune.subsong.checked_sub(1)?))
-            .copied()
-    }
-}
-
-fn entry(entry: retro_catalog::Entry) -> Entry {
-    match entry {
-        retro_catalog::Entry::Folder { path, .. } => Entry::at(&path, Kind::Folder),
-        retro_catalog::Entry::Tune { path, .. } => Entry::at(&path, Kind::Tune),
-    }
+    on_disk.map(|top| read_folder(top, folder, |_| true))
 }
 
 /// Earlier versions kept the databases straight in crabsid's cache folder, with
@@ -211,8 +57,12 @@ pub fn remove_outdated_cache(folder: &Path) {
 mod tests {
     use super::*;
     use crate::collection::testing::{TempFolder, collection_contract_tests};
+    use crate::collection::{Collection, Gap};
+    use crate::engine::TuneInfo;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
+    use std::thread;
+    use std::time::Duration;
 
     const STIL: &str = "DOCUMENTS/STIL.txt";
     const SONGLENGTHS: &str = "DOCUMENTS/Songlengths.md5";
@@ -257,11 +107,17 @@ mod tests {
         folder
     }
 
-    fn open(folder: &TempFolder) -> Hvsc {
-        Hvsc::new(
+    fn open(folder: &TempFolder) -> Box<dyn Collection> {
+        hvsc(
             &format!("file://{}/", folder.path().display()),
             Cache::new(None),
         )
+    }
+
+    fn hvsc(url: &str, cache: Cache) -> Box<dyn Collection> {
+        crate::collection::open(vec![archive(url, cache)])
+            .0
+            .remove(0)
     }
 
     fn tune() -> Entry {
@@ -277,12 +133,12 @@ mod tests {
         hvsc.prepare(false).unwrap();
         assert_eq!(hvsc.label(&tune()), "Smorgas - Sm\u{f6}rg\u{e5}s by Ahlen");
         for query in ["AHLEN", "sm\u{f6}rg", "musicians/a"] {
-            assert_eq!(hvsc.search(query), Some(vec![tune()]), "{query}");
+            assert_eq!(hvsc.search(query), Some(vec![tune()].into()), "{query}");
         }
-        assert_eq!(hvsc.search("Hubbard"), Some(vec![]));
+        assert_eq!(hvsc.search("Hubbard"), Some(vec![].into()));
     }
 
-    fn length(hvsc: &Hvsc, subsong: u16, md5: &str) -> Option<Duration> {
+    fn length(hvsc: &dyn Collection, subsong: u16, md5: &str) -> Option<Duration> {
         hvsc.song_length(&TuneInfo {
             subsong,
             md5: Some(md5.into()),
@@ -295,7 +151,7 @@ mod tests {
         let folder = small_hvsc(b"x");
         let hvsc = open(&folder);
         hvsc.prepare(false).unwrap();
-        let length = |subsong, md5| length(&hvsc, subsong, md5);
+        let length = |subsong, md5| length(&*hvsc, subsong, md5);
         assert_eq!(length(1, MD5), Some(Duration::from_secs(10)));
         assert_eq!(length(2, MD5), Some(Duration::from_millis(62_500)));
         assert_eq!(length(3, MD5), None);
@@ -313,7 +169,7 @@ mod tests {
         fs::remove_dir_all(folder.path().join("DOCUMENTS")).unwrap();
         assert!(hvsc.prepare(true).is_err());
         assert_eq!(hvsc.label(&tune()), "Smorgas - Old by Ahlen");
-        assert!(length(&hvsc, 1, MD5).is_some());
+        assert!(length(&*hvsc, 1, MD5).is_some());
     }
 
     // Invariant: the old index serves for as long as a refresh takes.
@@ -335,7 +191,7 @@ mod tests {
                 drop(server);
             });
             assert_eq!(kept.label(&Entry::at("a.sid", Kind::Tune)), "a - New");
-            assert_eq!(kept.search("new").unwrap().len(), 1);
+            assert_eq!(kept.search("new").unwrap().hits.len(), 1);
             assert!(!refresh.is_finished(), "waited for the refresh");
             closing.join().unwrap();
             assert!(refresh.join().unwrap().is_err());
@@ -369,8 +225,14 @@ mod tests {
         assert!(hvsc.list("MUSICIANS/B").is_err());
         assert!(hvsc.prepare(false).is_err());
         assert_eq!(hvsc.label(&tune()), "Smorgas.sid");
-        // Finding nothing would look as if there were no such tune.
-        assert_eq!(hvsc.search("smorgas"), None);
+        let found = hvsc.search("smorgas").unwrap();
+        assert_eq!(found.hits, [tune()]);
+        // Or else it may seem as if there were no other.
+        let gap = Gap {
+            collection: 0,
+            is_empty: false,
+        };
+        assert_eq!(found.gaps, [gap]);
     }
 
     // The user should not wait for titles that the folder does not need.
@@ -426,8 +288,8 @@ mod tests {
         client.write_all(&[head.as_bytes(), body].concat()).unwrap();
     }
 
-    fn cached(url: &str, folder: &TempFolder) -> Hvsc {
-        Hvsc::new(url, Cache::new(Some(folder.path().to_path_buf())))
+    fn cached(url: &str, folder: &TempFolder) -> Box<dyn Collection> {
+        hvsc(url, Cache::new(Some(folder.path().to_path_buf())))
     }
 
     #[test]

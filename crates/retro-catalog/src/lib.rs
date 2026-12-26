@@ -244,7 +244,8 @@ impl<H: Host> Catalog<H> {
 
     /// Gets what is not here yet, from what was kept if possible; `refresh` looks for
     /// anything new. For files, the first call always does, but has what was kept
-    /// ready before that. Until that is done, or if it is given up, everything else goes by
+    /// ready before that; if it finds nothing at all where there were tunes, that counts
+    /// as a missing drive. Until that is done, or if it is given up, everything else goes by
     /// what there was.
     ///
     /// Calls for one source take turns, so keep polling or drop one that has begun.
