@@ -17,8 +17,8 @@ const LIST: &str = "https://example.org/lists/all.txt";
 const HEADER: &str = "FILES";
 
 /// Has tunes such as `Format/Composer/title.tune`, which need every file with the same
-/// title.
-struct Shelves;
+/// title. They are in the folder with this name.
+struct Shelves(&'static str);
 
 impl Layout for Shelves {
     fn list(&self) -> &str {
@@ -26,7 +26,7 @@ impl Layout for Shelves {
     }
 
     fn folder(&self) -> &str {
-        "files"
+        self.0
     }
 
     fn read(&self, list: &[u8]) -> io::Result<Vec<File>> {
@@ -116,7 +116,7 @@ impl<'a> Archive<'a> {
     /// As after a start.
     fn new(host: &'a Fake) -> Self {
         let mut catalog = Catalog::new(host);
-        let source = catalog.add(Source::archive(ROOT, Shelves));
+        let source = catalog.add(Source::archive(ROOT, Shelves("files")));
         Self { catalog, source }
     }
 
@@ -238,7 +238,9 @@ fn limit_is_for_each_source() {
     let host = world();
     publish_elsewhere(&host);
     let mut archive = Archive::prepared(&host);
-    let other = archive.catalog.add(Source::archive(ELSEWHERE, Shelves));
+    let other = archive
+        .catalog
+        .add(Source::archive(ELSEWHERE, Shelves("files")));
     now(archive.catalog.prepare(&other, false)).unwrap();
     let found = archive.catalog.search(&Query::default(), 1).unwrap();
     assert_eq!(
@@ -261,7 +263,9 @@ fn tunes_without_checksums_never_merge() {
     let host = world();
     publish_elsewhere(&host);
     let mut archive = Archive::prepared(&host);
-    let other = archive.catalog.add(Source::archive(ELSEWHERE, Shelves));
+    let other = archive
+        .catalog
+        .add(Source::archive(ELSEWHERE, Shelves("files")));
     now(archive.catalog.prepare(&other, false)).unwrap();
     let tunes = archive.search(&Query::new("song")).unwrap().tunes;
     let places: Vec<_> = tunes.iter().map(|tune| tune.locations.len()).collect();
@@ -410,14 +414,84 @@ fn old_tunes_stay_until_all_of_the_new_one_is_here() {
     }
 }
 
+// The list may have moved on, but what is kept is complete, and all of one version.
 #[test]
-fn old_tunes_do_not_mix_with_longer_samples() {
+fn kept_tunes_play_whatever_became_of_them() {
+    let changes: [&[(&str, &[u8])]; 3] = [
+        &[(SONG, b"new tune"), (SAMPLES, b"longer wave")],
+        &[
+            (SONG, b"old tune"),
+            (SAMPLES, b"old wave"),
+            ("Usual/Me/song.more", b""),
+        ],
+        &[(OTHER, b"other")],
+    ];
+    for files in changes {
+        let host = world();
+        Archive::new(&host).load(SONG).unwrap();
+        host.go_offline();
+        host.serve(LIST, list(files));
+        Archive::new(&host).prepare(true).unwrap();
+        let tune = Archive::new(&host).load(SONG).unwrap();
+        assert_eq!(contents(&tune), OLD_SONG);
+    }
+}
+
+#[test]
+fn renamed_companions_need_no_refresh() {
     let host = world();
-    Archive::new(&host).load(SONG).unwrap();
-    publish(&host, &[(SONG, b"new tune"), (SAMPLES, b"longer wave")]);
-    Archive::new(&host).prepare(true).unwrap();
-    host.remove(&address(SONG));
-    assert!(Archive::new(&host).load(SONG).is_err());
+    Archive::prepared(&host);
+    host.go_offline();
+    publish(
+        &host,
+        &[(SONG, b"old tune"), ("Usual/Me/song.waves", b"waves")],
+    );
+    let tune = Archive::new(&host).load(SONG).unwrap();
+    assert_eq!(contents(&tune), [&b"old tune"[..], b"waves"]);
+}
+
+// A session may begin before the network is there.
+#[test]
+fn unanswered_requests_for_a_list_do_not_count() {
+    let host = world();
+    Archive::prepared(&host);
+    let archive = Archive::prepared(&host);
+    host.go_offline();
+    assert!(archive.prepare(true).is_err());
+    publish(&host, &[(SONG, b"much better")]);
+    assert_eq!(archive.load(SONG).unwrap().bytes, b"much better");
+}
+
+// Only web servers want escapes.
+#[test]
+fn archives_on_disk_are_read_as_they_are() {
+    const MIRROR: &str = "/mirror";
+    const PATH: &str = "Usual/A b/50%.tune";
+    for root in [MIRROR.to_string(), format!("file://{MIRROR}")] {
+        let host = Fake::default();
+        host.write(&format!("{root}/lists/all.txt"), list(&[(PATH, b"x")]));
+        host.write(&format!("{root}/files/{PATH}"), "x");
+        let mut catalog = Catalog::new(&host);
+        let source = catalog.add(Source::archive(&root, Shelves("files")));
+        let id = catalog.at(&source, PATH).unwrap();
+        let tune = now(catalog.load(&id)).unwrap();
+        assert_eq!(
+            (tune.bytes, catalog.find(&tune.origin)),
+            (b"x".to_vec(), Some(id))
+        );
+    }
+}
+
+#[test]
+fn files_may_be_right_below_the_root() {
+    let host = Fake::default();
+    host.serve(LIST, list(&[(SONG, b"x")]));
+    let address = format!("{ROOT}/{SONG}");
+    host.serve(&address, "x");
+    let mut catalog = Catalog::new(&host);
+    catalog.add(Source::archive(ROOT, Shelves("")));
+    let id = catalog.find(&address).unwrap();
+    assert_eq!(now(catalog.load(&id)).unwrap().origin, address);
 }
 
 // The same, whenever the user gives up on a renewal.
@@ -536,6 +610,11 @@ fn failed_refresh_keeps_the_old_list() {
 #[test]
 fn list_is_downloaded_once() {
     let host = world();
+    host.has_full_disk.set(true);
+    let archive = Archive::prepared(&host);
+    archive.prepare(false).unwrap();
+    assert_eq!(host.downloads(), 1);
+    host.has_full_disk.set(false);
     let archive = Archive::prepared(&host);
     archive.prepare(false).unwrap();
     Archive::prepared(&host);

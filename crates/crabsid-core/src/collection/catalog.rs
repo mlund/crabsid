@@ -160,7 +160,8 @@ impl Library {
 
     fn load(&self, tune: &TuneId) -> io::Result<Module> {
         let tune = wait(self.catalog.load(tune))?;
-        if tune.companions.is_empty() {
+        // On disk, a player finds companions itself.
+        if tune.companions.is_empty() && path_on_disk(&tune.origin).is_some() {
             return Ok(Module::new(tune.origin, tune.bytes));
         }
         let companions = tune.companions.into_iter().map(|it| (it.name, it.bytes));
@@ -175,8 +176,8 @@ impl Library {
             // On disk may be tunes of other computers with such a name.
             io::ErrorKind::InvalidData => {
                 let address = format!("{}/{path}", self.members[member].root);
-                let file = path_on_disk(&address).ok_or(why)?;
-                Ok(Module::new(&*address, read(file)?))
+                let bytes = path_on_disk(&address).and_then(|file| read(file).ok());
+                Ok(Module::new(address, bytes.ok_or(why)?))
             }
             _ => Err(why),
         })
@@ -449,6 +450,8 @@ mod tests {
     use crate::collection::testing::{DEADLINE, TempFolder, collection_contract_tests, wait_until};
     use retro_catalog::{File, Layout, Names, Platform};
     use std::fs;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
     use std::sync::mpsc::{Receiver, Sender, channel};
 
     const TITLE: usize = 0x16;
@@ -752,13 +755,9 @@ mod tests {
         }
     }
 
-    /// An archive made up here, on a server in `folder`; the first of the channels tells
-    /// that its list is being read, and dropping the other lets that end.
-    fn made_up(folder: &TempFolder) -> (Library, Receiver<()>, Sender<()>) {
-        folder.write("list", "");
-        for path in ["Me/x.song", "Me/x.samples"] {
-            folder.write(&format!("files/{path}"), path);
-        }
+    /// An archive made up here, at `root`; the first of the channels tells that its list
+    /// is being read, and dropping the other lets that end.
+    fn made_up(root: &str) -> (Library, Receiver<()>, Sender<()>) {
         let (started, has_started) = channel();
         let (go, may_go) = channel();
         let layout = Mutex::new(Some(Slow {
@@ -767,7 +766,7 @@ mod tests {
         }));
         let archive = Archive {
             name: "Made up".into(),
-            root: folder.path().to_str().unwrap().into(),
+            root: root.into(),
             source: Box::new(move |root| {
                 Source::archive(root, layout.lock().unwrap().take().unwrap())
             }),
@@ -777,12 +776,22 @@ mod tests {
         (open(vec![archive]), has_started, go)
     }
 
+    /// A folder with the files of the archive.
+    fn mirror() -> TempFolder {
+        let folder = TempFolder::new();
+        folder.write("list", "");
+        for path in ["Me/x.song", "Me/x.samples"] {
+            folder.write(&format!("files/{path}"), path);
+        }
+        folder
+    }
+
     // Invariant: the core needs to know nothing about an archive, and companions reach
     // the player.
     #[test]
     fn any_archive_plays() {
-        let folder = TempFolder::new();
-        let ((collections, finder), _, go) = made_up(&folder);
+        let folder = mirror();
+        let ((collections, finder), _, go) = made_up(folder.path().to_str().unwrap());
         drop(go);
         let mut browser = Browser::new(collections).with_finder(finder);
         for _ in ["Made up", "Me"] {
@@ -798,11 +807,35 @@ mod tests {
         }
     }
 
+    // Addresses are escaped, but formats are told by the name.
+    #[test]
+    fn players_get_the_real_name() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let root = format!("http://{}", server.local_addr().unwrap());
+        // The list, then the tune.
+        let answers = thread::spawn(move || {
+            for stream in server.incoming().take(2) {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 1024]).unwrap();
+                let answer =
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntune";
+                stream.write_all(answer).unwrap();
+            }
+        });
+        let ((collections, _), _, go) = made_up(&root);
+        drop(go);
+        let tune = collections[0].fetch("Me/50%.song").unwrap();
+        answers.join().unwrap();
+        assert_eq!(tune.source, format!("{root}/files/Me/50%25.song"));
+        assert_eq!(tune.siblings.unwrap().file_name(), "50%.song");
+    }
+
     // Invariant: a tune asked for while its list loads comes later, instead of failing.
     #[test]
     fn tunes_wait_for_their_list() {
-        let folder = TempFolder::new();
-        let ((collections, _), has_started, go) = made_up(&folder);
+        let folder = mirror();
+        let root = folder.path().to_str().unwrap();
+        let ((collections, _), has_started, go) = made_up(root);
         let shelf = &collections[0];
         thread::scope(|scope| {
             let loader = scope.spawn(|| shelf.prepare(false));

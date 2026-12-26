@@ -4,7 +4,7 @@
 //! Archives that publish a list of their files, but no checksums. Some of their tunes
 //! need several files.
 
-use crate::address::{encode, encode_for_request};
+use crate::address::{decode, encode, encode_for_request};
 use crate::kept::Kept;
 use crate::shared::Shared;
 use crate::source::Snapshot;
@@ -18,16 +18,13 @@ use std::sync::Arc;
 /// hundreds of downloads.
 const MOST_COMPANIONS: usize = 16;
 
-/// Marks the error of a file that differs from its entry in the list.
-const OUTDATED: io::ErrorKind = io::ErrorKind::InvalidData;
-
 /// How an archive that publishes a list of its files is laid out. Paths are below its
 /// [`folder`](Self::folder), with `/` between their parts.
 pub trait Layout: Send + Sync {
     /// Where the list is, below the root.
     fn list(&self) -> &str;
 
-    /// The folder below the root that the files are in.
+    /// The folder below the root that the files are in; `""` if that is the root.
     fn folder(&self) -> &str;
 
     /// Every file in the list that may be of use, in any order.
@@ -66,9 +63,9 @@ pub struct Archive {
 #[derive(Clone, Default)]
 struct State {
     list: Option<Arc<List>>,
-    /// Whether this session has asked the server for the list, so that asking again is
-    /// of little use.
-    has_asked: bool,
+    /// Whether the server has answered this session with a list, or what it has instead,
+    /// so that asking again is of little use.
+    has_answered: bool,
 }
 
 struct List {
@@ -104,9 +101,17 @@ impl Archive {
         is_plain(path) && self.layout.tune(path).is_some()
     }
 
-    /// Where the files are, below the root.
-    pub fn folder(&self) -> &str {
+    fn folder(&self) -> &str {
         self.layout.folder()
+    }
+
+    /// The path in an address that starts below the root.
+    pub fn locate(&self, address: &str) -> Option<String> {
+        let path = match self.folder() {
+            "" => address,
+            folder => address.strip_prefix(folder)?.strip_prefix('/')?,
+        };
+        decode(path)
     }
 
     /// Loads the list if it is not here yet, or with `refresh` a new one. Only for
@@ -116,7 +121,7 @@ impl Archive {
             return Ok(());
         }
         let result = self.renew(host, id).await;
-        if result.is_err() && refresh && !self.has_list() {
+        if result.is_err() && !self.has_list() {
             self.use_kept(host, id).await;
         }
         result
@@ -138,9 +143,9 @@ impl Archive {
     }
 
     async fn renew(&self, host: &impl Host, id: &SourceId) -> io::Result<()> {
-        self.state.update(|state| state.has_asked = true);
         let address = self.list_address(id);
         let bytes = host.download(&address).await?;
+        self.state.update(|state| state.has_answered = true);
         // Before it is kept, as servers may answer with something else.
         let list = self.read(id, &bytes)?;
         // Only a loss of speed, as the list can be had again.
@@ -186,18 +191,31 @@ impl Archive {
     ) -> io::Result<Loaded> {
         let list = self.any_list(host, id, turns).await;
         let mut found = self.listed(host, id, list.as_deref(), path).await;
-        if may_be_outdated(found.as_ref()) {
+        // The list may be older than the tune, or name files that are no longer there.
+        if found.as_ref().is_none_or(Result::is_err) {
             let newer = self.newer_list(host, id, turns, list.as_ref()).await;
             let again = self.listed(host, id, newer.as_deref(), path).await;
             found = again.or(found);
         }
         let files = match found {
             Some(files) => files?,
-            // The server may still have it, but nobody knows what it needs, or whether
-            // what comes is right.
-            None => vec![(path.to_string(), self.download(host, id, path).await?)],
+            None => self.unlisted(host, id, path).await?,
         };
         loaded(self.origin(id, path), files)
+    }
+
+    /// What was kept while the tune was listed, or else what the server has at `path`.
+    /// Nobody knows whether that is right, or what else it takes.
+    async fn unlisted(&self, host: &impl Host, id: &SourceId, path: &str) -> io::Result<Files> {
+        if let Some(kept) = self.kept(host, id, path).await {
+            return Ok(kept.files);
+        }
+        let bytes = self.download(host, id, path).await?;
+        Ok(vec![(path.to_string(), bytes)])
+    }
+
+    async fn kept(&self, host: &impl Host, id: &SourceId, path: &str) -> Option<Kept> {
+        Kept::decode(&host.kept(&self.origin(id, path)).await?)
     }
 
     async fn any_list(&self, host: &impl Host, id: &SourceId, turns: &Turns) -> Option<Arc<List>> {
@@ -220,7 +238,7 @@ impl Archive {
         let is_old = |list: &Arc<List>| old.is_some_and(|old| Arc::ptr_eq(list, old));
         let _turn = turns.take().await;
         let state = self.state.get();
-        if state.list.as_ref().is_some_and(is_old) && !state.has_asked {
+        if state.list.as_ref().is_some_and(is_old) && !state.has_answered {
             let _ = self.renew(host, id).await;
         }
         self.state.get().list.filter(|list| !is_old(list))
@@ -240,7 +258,7 @@ impl Archive {
     }
 
     /// Files kept since before the `list` was renewed may have changed, but will do if
-    /// the server cannot give all of them.
+    /// the server cannot give all of the new ones.
     async fn all_files(
         &self,
         host: &impl Host,
@@ -248,12 +266,11 @@ impl Archive {
         list: &List,
         parts: &[&File],
     ) -> io::Result<Files> {
-        let address = self.origin(id, &parts[0].path);
-        let kept = host.kept(&address).await;
-        let kept = kept.and_then(|bytes| Kept::decode(&bytes));
-        let kept = kept.filter(|kept| fits(&kept.files, parts));
-        if let Some(kept) = kept.as_ref().filter(|it| it.list == list.checksum) {
-            return Ok(kept.files.clone());
+        let path = &parts[0].path;
+        let mut kept = self.kept(host, id, path).await;
+        let is_new = |kept: &mut Kept| kept.list == list.checksum && fits(&kept.files, parts);
+        if let Some(kept) = kept.take_if(is_new) {
+            return Ok(kept.files);
         }
         match self.download_all(host, id, parts).await {
             Ok(files) => {
@@ -262,7 +279,7 @@ impl Archive {
                     files,
                 };
                 // Only a loss of speed. All in one, as an old tune may not fit new samples.
-                let _ = host.keep(&address, &new.encode()).await;
+                let _ = host.keep(&self.origin(id, path), &new.encode()).await;
                 Ok(new.files)
             }
             Err(why) => kept.map(|kept| kept.files).ok_or(why),
@@ -281,7 +298,7 @@ impl Archive {
             // All that gives away a login page: not every format shows in the content.
             if bytes.len() as u64 != part.size {
                 let why = format!("{} is not as listed; a refresh may help", part.path);
-                return Err(io::Error::new(OUTDATED, why));
+                return Err(io::Error::new(io::ErrorKind::InvalidData, why));
             }
             files.push((part.path.clone(), bytes));
         }
@@ -289,13 +306,24 @@ impl Archive {
     }
 
     async fn download(&self, host: &impl Host, id: &SourceId, path: &str) -> io::Result<Vec<u8>> {
-        let path = format!("{}/{path}", self.folder());
-        host.download(&id.address(&encode_for_request(&path))).await
+        let path = self.below_root(path);
+        let path = match is_on_web(id.root()) {
+            true => encode_for_request(&path),
+            false => path,
+        };
+        host.download(&id.address(&path)).await
+    }
+
+    fn below_root(&self, path: &str) -> String {
+        match self.folder() {
+            "" => path.to_string(),
+            folder => format!("{folder}/{path}"),
+        }
     }
 
     /// The address of what is at `path`, as people read it.
     pub fn origin(&self, id: &SourceId, path: &str) -> String {
-        id.address(&format!("{}/{}", self.folder(), encode(path)))
+        id.address(&self.below_root(&encode(path)))
     }
 
     /// Every file it takes to play `tune`, itself first; `None` if it is not here.
@@ -329,9 +357,9 @@ impl List {
     }
 }
 
-/// Whether a newer list may give what one had: nothing, or a file of another size.
-fn may_be_outdated(found: Option<&io::Result<Files>>) -> bool {
-    found.is_none_or(|files| matches!(files, Err(why) if why.kind() == OUTDATED))
+/// Rather than on disk, where names are taken as they are.
+fn is_on_web(root: &str) -> bool {
+    root.contains("://") && !root.starts_with("file://")
 }
 
 /// Whether `files` can be what is listed as `parts`.

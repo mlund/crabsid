@@ -3,7 +3,6 @@
 
 //! Where music comes from.
 
-use crate::address::decode;
 use crate::archive::{Archive, Layout};
 use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
@@ -112,9 +111,9 @@ impl Source {
 
     /// The path of what is at `origin`, if that can be a tune in here.
     pub(crate) fn locate(&self, origin: &str) -> Option<String> {
-        let path = below(origin, self.id.root())?;
+        let path = origin.strip_prefix(self.id.root())?.strip_prefix('/')?;
         let path = match &self.kind {
-            Kind::Archive(archive) => decode(below(path, archive.folder())?)?,
+            Kind::Archive(archive) => archive.locate(path)?,
             Kind::Hvsc(_) | Kind::Files(_) => path.to_string(),
         };
         self.is_tune(&path).then_some(path)
@@ -150,9 +149,4 @@ impl Source {
     pub(crate) const fn is_local(&self) -> bool {
         matches!(self.kind, Kind::Files(_))
     }
-}
-
-/// What is left of `address` in `folder`.
-fn below<'a>(address: &'a str, folder: &str) -> Option<&'a str> {
-    address.strip_prefix(folder)?.strip_prefix('/')
 }
