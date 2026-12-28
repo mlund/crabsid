@@ -90,7 +90,7 @@ fn headers_describe_tunes() {
     assert_eq!(named.about.as_deref(), Some("1987 Thal\u{e4}mus"));
     assert_eq!(
         (named.format, named.checksum),
-        ("SID", Some(Checksum::of(&delta())))
+        (Some("SID"), Some(Checksum::of(&delta())))
     );
     let nameless = tune(OWN);
     assert_eq!(

@@ -11,6 +11,8 @@ description = "Finds and loads music for old computers, wherever it is kept"
 publish = false
 
 [dependencies]
+# Without the assertions, as archives come from anywhere.
+delharc = { version = "0.8", default-features = false, features = ["std", "lh1", "no-unsafe-assertions"] }
 md-5 = "0.10"
 miniz_oxide = "0.8"
 

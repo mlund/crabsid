@@ -4,12 +4,12 @@
 //! Archives that publish a list of their files, but no checksums. Some of their tunes
 //! need several files.
 
-use crate::address::{decode, encode, encode_for_request};
+use crate::address::{decode, encode};
 use crate::kept::Kept;
 use crate::saved;
 use crate::shared::Shared;
 use crate::source::Snapshot;
-use crate::table::{Row, Table, is_plain, name};
+use crate::table::{Row, Table, folder, is_plain, name};
 use crate::turns::Turns;
 use crate::{Checksum, Companion, File, Host, Loaded, Platform, SourceId, wrong};
 use std::io;
@@ -375,12 +375,7 @@ impl Archive {
     }
 
     async fn download(&self, host: &impl Host, id: &SourceId, path: &str) -> io::Result<Vec<u8>> {
-        let path = self.below_root(path);
-        let path = match is_on_web(id.root()) {
-            true => encode_for_request(&path),
-            false => path,
-        };
-        let result = host.download(&id.address(&path)).await;
+        let result = host.download(&id.request(&self.below_root(path))).await;
         match &result {
             Ok(_) => self.state.update(|state| state.is_silent = false),
             Err(why) if is_silence(why) => self.state.update(|state| state.is_silent = true),
@@ -424,17 +419,12 @@ impl List {
 
     /// The other files in the folder of the one at `path`.
     fn beside(&self, path: &str) -> impl Iterator<Item = &File> {
-        let folder = &path[..path.len() - name(path).len()];
+        let folder = folder(path);
         let start = self.files.partition_point(|it| *it.path < *folder);
         let below = self.files[start..].iter();
         let below = below.take_while(move |it| it.path.starts_with(folder));
         below.filter(move |it| !it.path[folder.len()..].contains('/') && it.path != path)
     }
-}
-
-/// Rather than on disk, where names are taken as they are.
-fn is_on_web(root: &str) -> bool {
-    root.contains("://") && !root.starts_with("file://")
 }
 
 /// Whether `files` can be what is listed as `parts`.

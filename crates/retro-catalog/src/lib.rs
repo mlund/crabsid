@@ -5,8 +5,9 @@
 //!
 //! A [`Catalog`] hides where tunes come from: add each [`Source`], prepare it, then
 //! search or browse, and load what you find by its [`TuneId`]. Sources are
-//! HVSC, with its C64 tunes, Modland, with its Amiga tunes, folders of the user's own, and
-//! any archive that publishes a list of its files, once you describe its [`Layout`].
+//! HVSC, with its C64 tunes, Modland and UnExoticA, with their Amiga tunes, folders of the
+//! user's own, and any archive that publishes a list of its files, once you describe its
+//! [`Layout`].
 //!
 //! It has no threads, files or networks of its own. Those are up to your [`Host`],
 //! so that the same catalog works in a browser, which may not block.
@@ -55,6 +56,7 @@ mod archive;
 mod hvsc;
 mod index;
 mod kept;
+mod lha;
 mod loading;
 mod local;
 mod modland;
@@ -67,6 +69,7 @@ mod sid;
 mod source;
 mod table;
 mod turns;
+mod unexotica;
 mod unzip;
 
 pub use archive::{Layout, Names};
@@ -177,10 +180,36 @@ pub struct Found {
     pub total: usize,
     /// The first of them from each source.
     pub tunes: Vec<Tune>,
+    /// Archives with tunes in them, to [`open`](Catalog::open). They count in `total`, and
+    /// towards the limit of their source.
+    pub folders: Vec<Folder>,
     /// Those of which something is not here yet or could not be read, so that a later
     /// search may find more.
     /// This can be any, as words may come from every place of a tune.
     pub incomplete: Vec<SourceId>,
+}
+
+/// A folder that a search found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Folder {
+    /// What it is in.
+    pub source: SourceId,
+    /// What to [`open`](Catalog::open).
+    pub path: String,
+    /// What to call it.
+    pub name: String,
+}
+
+/// Whether a file is music, for a [`Source::unexotica`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// It is.
+    Music,
+    /// Little speaks for it, such as the end of its name. Such files are kept apart.
+    Perhaps,
+    /// It is not, or too large to play. Others may still need it.
+    No,
 }
 
 /// A tune, as far as the sources tell. Identical files are one tune.
@@ -195,8 +224,8 @@ pub struct Tune {
     pub author: Option<String>,
     /// More about it, such as the name of a subsong, or whose music it covers.
     pub about: Option<String>,
-    /// The kind of file.
-    pub format: &'static str,
+    /// The kind of file, if known.
+    pub format: Option<&'static str>,
     /// What it was made for.
     pub platform: Platform,
     /// Of its file, if the source tells. Without one, copies elsewhere are other tunes.
@@ -237,7 +266,7 @@ pub struct Loaded {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Companion {
-    /// What it is called in the folder of the tune.
+    /// Its path from the folder of the tune, which most often is only a name.
     pub name: String,
     /// The file, exactly as it came.
     pub bytes: Vec<u8>,
@@ -248,9 +277,9 @@ pub struct Companion {
 pub enum Entry {
     /// Something to open.
     Folder {
-        /// What to [`browse`](Catalog::browse).
+        /// What to [`browse`](Catalog::browse) or [`open`](Catalog::open).
         path: String,
-        /// The last part of the path.
+        /// What to call it, which may be more readable than the path.
         name: String,
     },
     /// Something to play.
@@ -305,9 +334,39 @@ impl<H: Host> Catalog<H> {
     }
 
     /// What is in `folder` of a source, sorted for people; `""` is the top. Empty if
-    /// there is no such folder, and `None` until there is something to look in.
+    /// there is no such folder or only [`open`](Self::open) can tell, and `None` until
+    /// there is something to look in.
     pub fn browse(&self, source: &SourceId, folder: &str) -> Option<Vec<Entry>> {
         self.index().browse(source, folder)
+    }
+
+    /// As [`browse`](Self::browse), but downloads what it takes: the source, if there is
+    /// nothing to look in yet, or an archive that is a folder here.
+    ///
+    /// # Errors
+    /// [`io::ErrorKind::NotFound`] if there is no such folder. Otherwise why it could not
+    /// be had, or that nothing in it is music.
+    pub async fn open(&self, source: &SourceId, folder: &str) -> io::Result<Vec<Entry>> {
+        let known = self.source(source).ok_or(io::ErrorKind::NotFound)?;
+        let entries = match known.open(&self.host, folder).await {
+            Some(entries) => entries?,
+            None => self.browse_prepared(source, folder).await?,
+        };
+        // Nothing at the top is only an empty source.
+        if entries.is_empty() && !folder.is_empty() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        Ok(entries)
+    }
+
+    async fn browse_prepared(&self, source: &SourceId, folder: &str) -> io::Result<Vec<Entry>> {
+        if let Some(entries) = self.browse(source, folder) {
+            return Ok(entries);
+        }
+        let result = self.prepare(source, false).await;
+        // There may be something even if not all could be had.
+        let why = || result.err().unwrap_or(io::ErrorKind::NotFound.into());
+        self.browse(source, folder).ok_or_else(why)
     }
 
     /// What is known about a tune, if anything.

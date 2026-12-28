@@ -3,14 +3,16 @@
 
 //! Where music comes from.
 
+use crate::address::{decode, encode, encode_for_request};
 use crate::archive::{Archive, Layout};
 use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
 use crate::modland::Modland;
 use crate::sid;
-use crate::table::Table;
+use crate::table::{Table, words};
 use crate::turns::Turns;
-use crate::{Host, Loaded};
+use crate::unexotica::{self, Unexotica};
+use crate::{Entry, Host, Loaded, Verdict};
 use std::io;
 use std::sync::Arc;
 
@@ -31,6 +33,7 @@ enum Kind {
     Hvsc(Hvsc),
     Files(Files),
     Archive(Archive),
+    Unexotica(Unexotica),
 }
 
 /// What a source has now.
@@ -60,6 +63,20 @@ impl SourceId {
     pub(crate) fn address(&self, path: &str) -> String {
         format!("{}/{path}", self.0)
     }
+
+    /// The same, as people read it and playlists can hold it.
+    pub(crate) fn origin(&self, path: &str) -> String {
+        self.address(&encode(path))
+    }
+
+    /// The same, to download from. On disk, names are taken as they are.
+    pub(crate) fn request(&self, path: &str) -> String {
+        let is_on_web = self.0.contains("://") && !self.0.starts_with("file://");
+        match is_on_web {
+            true => self.address(&encode_for_request(path)),
+            false => self.address(path),
+        }
+    }
 }
 
 impl Source {
@@ -81,6 +98,22 @@ impl Source {
         Self::archive(url, Modland)
     }
 
+    /// `UnExoticA`, with Amiga music from games and demos; `url` is that of the folder with
+    /// `Game` and `Demo` in it. Its tunes are in archives, which a search finds and
+    /// [`open`](crate::Catalog::open) lists.
+    ///
+    /// Only players can tell what is music in them, so `judge` has to, by the name of a
+    /// file and its contents.
+    ///
+    /// The server at `ftp.exotica.org.uk` only speaks FTP to programs, so in a browser
+    /// this takes a mirror.
+    pub fn unexotica(
+        url: &str,
+        judge: impl Fn(&str, &[u8]) -> Verdict + Send + Sync + 'static,
+    ) -> Self {
+        Self::new(url, Kind::Unexotica(Unexotica::new(judge)))
+    }
+
     /// An archive that publishes a list of its files; `root` is what all its addresses
     /// start with.
     pub fn archive(root: &str, layout: impl Layout + 'static) -> Self {
@@ -89,7 +122,7 @@ impl Source {
 
     /// Without them, no file is known to be the same as one elsewhere.
     pub(crate) const fn has_checksums(&self) -> bool {
-        !matches!(self.kind, Kind::Archive(_))
+        !matches!(self.kind, Kind::Archive(_) | Kind::Unexotica(_))
     }
 
     fn new(root: &str, kind: Kind) -> Self {
@@ -110,6 +143,7 @@ impl Source {
             Kind::Hvsc(hvsc) => hvsc.prepare(host, &self.id, refresh).await,
             Kind::Files(files) => files.prepare(host, &self.id, refresh).await,
             Kind::Archive(archive) => archive.prepare(host, &self.id, refresh).await,
+            Kind::Unexotica(_) => Ok(()),
         }
     }
 
@@ -118,6 +152,7 @@ impl Source {
             Kind::Hvsc(hvsc) => hvsc.snapshot(),
             Kind::Files(files) => files.snapshot(),
             Kind::Archive(archive) => archive.snapshot(),
+            Kind::Unexotica(unexotica) => unexotica.snapshot(),
         }
     }
 
@@ -126,6 +161,7 @@ impl Source {
         let path = origin.strip_prefix(self.id.root())?.strip_prefix('/')?;
         let path = match &self.kind {
             Kind::Archive(archive) => archive.locate(path)?,
+            Kind::Unexotica(_) => decode(path)?,
             Kind::Hvsc(_) | Kind::Files(_) => path.to_string(),
         };
         self.is_tune(&path).then_some(path)
@@ -136,6 +172,7 @@ impl Source {
     pub(crate) fn origin(&self, path: &str) -> String {
         match &self.kind {
             Kind::Archive(archive) => archive.origin(&self.id, path),
+            Kind::Unexotica(_) => self.id.origin(path),
             Kind::Hvsc(_) | Kind::Files(_) => self.id.address(path),
         }
     }
@@ -144,7 +181,28 @@ impl Source {
     pub(crate) async fn load(&self, host: &impl Host, path: &str) -> Option<io::Result<Loaded>> {
         match &self.kind {
             Kind::Archive(archive) => Some(archive.load(host, &self.id, &self.turns, path).await),
+            Kind::Unexotica(unexotica) => Some(unexotica.load(host, &self.id, path).await),
             Kind::Hvsc(_) | Kind::Files(_) => None,
+        }
+    }
+
+    /// What is in `folder`, if that takes more than looking it up.
+    pub(crate) async fn open(
+        &self,
+        host: &impl Host,
+        folder: &str,
+    ) -> Option<io::Result<Vec<Entry>>> {
+        match &self.kind {
+            Kind::Unexotica(unexotica) => unexotica.open(host, &self.id, folder).await,
+            Kind::Hvsc(_) | Kind::Files(_) | Kind::Archive(_) => None,
+        }
+    }
+
+    /// What people call a folder with this `name`.
+    pub(crate) fn folder_name(&self, name: &str) -> String {
+        match &self.kind {
+            Kind::Unexotica(_) => words(name),
+            Kind::Hvsc(_) | Kind::Files(_) | Kind::Archive(_) => name.to_string(),
         }
     }
 
@@ -154,6 +212,7 @@ impl Source {
             Kind::Hvsc(_) => hvsc::is_tune(path),
             Kind::Files(_) => sid::is_path(path),
             Kind::Archive(archive) => archive.is_tune(path),
+            Kind::Unexotica(_) => unexotica::is_tune(path),
         }
     }
 

@@ -17,6 +17,8 @@ pub struct Table {
 
 #[derive(Clone)]
 pub struct Row {
+    /// Whether it is a folder that has to be opened to see what is in it.
+    pub is_folder: bool,
     /// Below the root of the source, without a `/` in front.
     pub path: String,
     /// Path, title and author, to search in.
@@ -27,7 +29,7 @@ pub struct Row {
     pub note: Option<Arc<Note>>,
     /// Only if the source tells, as nobody downloads everything to find out.
     pub checksum: Option<Checksum>,
-    pub format: &'static str,
+    pub format: Option<&'static str>,
     pub platform: Platform,
     /// Of each subsong, if known.
     pub lengths: Vec<Duration>,
@@ -96,13 +98,14 @@ impl Row {
         checksum: Checksum,
     ) -> Self {
         Self {
+            is_folder: false,
             lowercase: words_of(path, [title.as_deref(), author.as_deref()]),
             path: path.to_string(),
             title,
             author,
             note: None,
             checksum: Some(checksum),
-            format: sid::FORMAT,
+            format: Some(sid::FORMAT),
             platform: Platform::C64,
             lengths: vec![],
         }
@@ -111,15 +114,33 @@ impl Row {
     /// One of which only the path is known, and what that tells.
     pub fn listed(path: &str, names: Names) -> Self {
         Self {
+            is_folder: false,
             lowercase: words_of(path, [Some(&names.title), names.author.as_deref()]),
             path: path.to_string(),
             title: Some(names.title),
             author: names.author,
             note: None,
             checksum: None,
-            format: names.format,
+            format: Some(names.format),
             platform: names.platform,
             lengths: vec![],
+        }
+    }
+
+    /// A folder called `title`. Nobody knows the format of what is in it.
+    pub fn folder(path: &str, title: String, platform: Platform) -> Self {
+        Self {
+            is_folder: true,
+            format: None,
+            ..Self::listed(
+                path,
+                Names {
+                    title,
+                    author: None,
+                    format: "",
+                    platform,
+                },
+            )
         }
     }
 
@@ -149,6 +170,11 @@ pub fn searchable(text: &str) -> String {
 /// Whether no part of `path` leads anywhere but further down.
 pub fn is_plain(path: &str) -> bool {
     path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+/// The folder of what is at `path`, with the `/` that ends it.
+pub fn folder(path: &str) -> &str {
+    &path[..path.len() - name(path).len()]
 }
 
 /// `path` without its folder.
