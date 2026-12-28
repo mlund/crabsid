@@ -133,20 +133,28 @@ fn is_safe(path: &str) -> bool {
     is_plain(path) && !path.contains('\\')
 }
 
-/// What is in an `archive`, which is only kept once all of it was unpacked: servers may
-/// answer with something else, such as a login page. One without an end may lack files,
-/// so it only has to do for now.
+/// What is in an `archive`. One without an end may lack files, so a copy like that only
+/// does while there is no other.
 async fn unpack(host: &impl Host, id: &SourceId, archive: &str) -> io::Result<Vec<lha::File>> {
-    let address = id.address(archive);
-    let kept = host.kept(&address).await;
-    if let Some(kept) = kept.and_then(|bytes| files(&bytes).ok()) {
-        return Ok(kept.files);
+    let kept = host.kept(&id.address(archive)).await;
+    let cut = match kept.and_then(|bytes| files(&bytes).ok()) {
+        Some(kept) if kept.has_end => return Ok(kept.files),
+        kept => kept,
+    };
+    match (download(host, id, archive).await, cut) {
+        (Err(_), Some(cut)) => Ok(cut.files),
+        (downloaded, _) => downloaded,
     }
+}
+
+/// Keeps an `archive` only once all of it was unpacked, up to its end: servers may answer
+/// with something else, such as a login page.
+async fn download(host: &impl Host, id: &SourceId, archive: &str) -> io::Result<Vec<lha::File>> {
     let bytes = host.download(&id.request(archive)).await?;
     let unpacked = files(&bytes)?;
     if unpacked.has_end {
         // Only a loss of speed. As it came, since it has checksums of its own.
-        let _ = host.keep(&address, &bytes).await;
+        let _ = host.keep(&id.address(archive), &bytes).await;
     }
     Ok(unpacked.files)
 }

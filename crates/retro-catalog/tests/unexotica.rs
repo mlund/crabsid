@@ -570,6 +570,36 @@ fn archives_damaged_on_disk_are_downloaded_again() {
     }
 }
 
+// Earlier programs kept these, and each file in one is sound.
+#[test]
+fn archives_cut_between_files_on_disk_are_downloaded_again() {
+    let host = serving_after_a_cut();
+    let unexotica = Unexotica::new(&host);
+    assert_eq!(unexotica.open(GOLF).unwrap().len(), 2);
+    // The new download took its place.
+    host.go_offline();
+    assert_eq!(unexotica.open(GOLF).unwrap().len(), 2);
+}
+
+#[test]
+fn archives_cut_between_files_on_disk_do_without_a_better_one() {
+    let host = serving_after_a_cut();
+    host.serve(&address(GOLF), b"<html>Busy</html>");
+    let unexotica = Unexotica::new(&host);
+    assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+    host.go_offline();
+    assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+}
+
+/// A server with two files in `GOLF`, of which only the first is on disk.
+fn serving_after_a_cut() -> Fake {
+    let host = serving(named(&["fp.a", "fp.b"]));
+    Unexotica::new(&host).open(GOLF).unwrap();
+    let first = named(&["fp.a"]);
+    host.damage(|bytes| *bytes = first[..first.len() - 1].to_vec());
+    host
+}
+
 // The limit on what is unpacked is far above what there is.
 #[test]
 fn large_archives_open() {
