@@ -296,10 +296,12 @@ mod tests {
 
     // Tells others that there is no use in asking for more.
     #[test]
-    fn silence_is_told_from_refusal() {
-        let address = format!("{}{PATH}", server(vec![Stall, Stall]));
-        let why = download_within(&TEST_LIMITS, &address).unwrap_err();
-        assert_eq!(why.kind(), io::ErrorKind::TimedOut);
+    fn silence_is_told_from_other_problems() {
+        for (replies, is_silent) in [(vec![Stall, Stall], true), (vec![Send(TOO_LARGE)], false)] {
+            let address = format!("{}{PATH}", server(replies));
+            let why = download_within(&TEST_LIMITS, &address).unwrap_err();
+            assert_eq!(why.kind() == io::ErrorKind::TimedOut, is_silent, "{why}");
+        }
     }
 
     #[test]

@@ -398,11 +398,10 @@ impl Collection for Shelf {
             return Ok(entries);
         }
         let entries = self.browse(folder)?;
-        // Nothing at the top is only an empty collection.
-        if !entries.is_empty() || folder.is_empty() {
+        if !entries.is_empty() {
             return Ok(entries);
         }
-        // An archive has to be downloaded first.
+        // Perhaps an archive, which has to be downloaded first.
         let entries = wait(self.catalog().open(&self.member().source, folder))?;
         Ok(entries.into_iter().map(entry).collect())
     }
