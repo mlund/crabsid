@@ -133,39 +133,39 @@ fn is_safe(path: &str) -> bool {
     is_plain(path) && !path.contains('\\')
 }
 
-/// What is in an `archive`. One without an end may lack files, so a copy like that only
-/// does while there is no other.
+/// What is in an `archive`. A copy that may lack files only does while there is no other.
 async fn unpack(host: &impl Host, id: &SourceId, archive: &str) -> io::Result<Vec<lha::File>> {
     let kept = host.kept(&id.address(archive)).await;
-    let cut = match kept.and_then(|bytes| files(&bytes).ok()) {
-        Some(kept) if kept.has_end => return Ok(kept.files),
+    let cut = match kept.and_then(|bytes| files(archive, &bytes).ok()) {
+        Some((files, true)) => return Ok(files),
         kept => kept,
     };
     match (download(host, id, archive).await, cut) {
-        (Err(_), Some(cut)) => Ok(cut.files),
+        (Err(_), Some((files, _))) => Ok(files),
         (downloaded, _) => downloaded,
     }
 }
 
-/// Keeps an `archive` only once all of it was unpacked, up to its end: servers may answer
+/// Keeps an `archive` only once all of it was unpacked, and is there: servers may answer
 /// with something else, such as a login page.
 async fn download(host: &impl Host, id: &SourceId, archive: &str) -> io::Result<Vec<lha::File>> {
     let bytes = host.download(&id.request(archive)).await?;
-    let unpacked = files(&bytes)?;
-    if unpacked.has_end {
+    let (files, is_complete) = files(archive, &bytes)?;
+    if is_complete {
         // Only a loss of speed. As it came, since it has checksums of its own.
         let _ = host.keep(&id.address(archive), &bytes).await;
     }
-    Ok(unpacked.files)
+    Ok(files)
 }
 
-/// Of files with the same name, only the first can be told by its path.
-fn files(archive: &[u8]) -> io::Result<Unpacked> {
-    let mut unpacked = unlha(archive, LARGEST_ARCHIVE)?;
+/// What is in `bytes`, and whether that is all of the `archive`. Some have no end, by
+/// which one cut between two files shows, but the index knows how long they are.
+fn files(archive: &str, bytes: &[u8]) -> io::Result<(Vec<lha::File>, bool)> {
+    let Unpacked { mut files, has_end } = unlha(bytes, LARGEST_ARCHIVE)?;
+    // Of files with the same name, only the first can be told by its path.
     let mut seen = HashSet::new();
-    let files = &mut unpacked.files;
     files.retain(|(path, _)| !path.is_empty() && seen.insert(path.clone()));
-    Ok(unpacked)
+    Ok((files, has_end || size(archive) == Some(bytes.len())))
 }
 
 /// What is in `folder`, or in the first one below it with more than a folder: nearly
@@ -230,6 +230,13 @@ fn archives(index: &str) -> impl Iterator<Item = &str> {
         .filter(|line| !line.is_empty() && !line.starts_with(COMMENT))
         .map(|line| line.split_once(SEPARATOR).map_or(line, |(path, _)| path))
         .filter(|path| !is_cd_audio(path))
+}
+
+/// How many bytes an `archive` had at the last crawl.
+fn size(archive: &str) -> Option<usize> {
+    let mut lines = INDEX.lines();
+    let size = lines.find_map(|line| line.strip_prefix(archive)?.strip_prefix(SEPARATOR));
+    size?.parse().ok()
 }
 
 /// Tracks from a game's CD, which are nothing for an Amiga's players.

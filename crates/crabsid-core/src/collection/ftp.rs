@@ -87,6 +87,9 @@ fn get(limits: &Limits, addresses: &[SocketAddr], path: &str) -> Result<Vec<u8>,
     let mut stream = FtpStream::connect_with_stream(control)?
         .passive_stream_builder(move |address| connect(&[address], patience));
     stream.set_mode(mode);
+    // Files come from the same host, whatever a server says: behind a router it may only
+    // know its private address, and it has no business sending us elsewhere.
+    stream.set_passive_nat_workaround(true);
     stream.login(USER, USER)?;
     stream.transfer_type(FileType::Binary)?;
     let size = size(&mut stream, path)?;
@@ -205,7 +208,8 @@ mod tests {
         let port = data.local_addr()?.port();
         let extended = format!("229 Extended (|||{port}|)");
         let [high, low] = port.to_be_bytes();
-        let passive = format!("227 Passive (127,0,0,1,{high},{low})");
+        // Not where it is, but only the port should count.
+        let passive = format!("227 Passive (192,0,2,1,{high},{low})");
         let lines = BufReader::new(control.try_clone()?).lines();
         writeln!(control, "220 Hello\r")?;
         for line in lines {
