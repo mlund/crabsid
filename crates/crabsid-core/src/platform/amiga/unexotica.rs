@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Mikael Lund
+
+//! `UnExoticA`, the archive of Amiga game and demo music. The catalog knows it, but not
+//! what is music in it.
+
+use super::Uade;
+use crate::collection::{Archive, Cache};
+use crate::engine::{Format, LARGEST_FILE};
+use retro_catalog::{Source, Verdict};
+use std::path::Path;
+
+const ROOT: &str = "ftp://ftp.exotica.org.uk/pub/exotica/media/audio/UnExoticA";
+
+/// Downloads are kept below `caches`, if given.
+pub fn archive(caches: Option<&Path>) -> Archive {
+    archive_at(ROOT, caches)
+}
+
+fn archive_at(root: &str, caches: Option<&Path>) -> Archive {
+    let cache = Cache::new(caches.map(|folder| folder.join("unexotica")));
+    Archive {
+        name: "UnExoticA".into(),
+        root: root.into(),
+        source: Box::new(|root| {
+            let uade = Uade::new();
+            Source::unexotica(root, move |name, bytes| judge(&uade, name, bytes))
+        }),
+        cache: cache.below(root),
+        list: None,
+        shows_authors: false,
+    }
+}
+
+fn judge(uade: &Uade, name: &str, bytes: &[u8]) -> Verdict {
+    if bytes.len() as u64 > LARGEST_FILE {
+        Verdict::No
+    } else if uade.recognises(name, bytes) {
+        Verdict::Music
+    } else if uade.may_play(name, bytes) {
+        // Many instruments have such names, too.
+        Verdict::Perhaps
+    } else {
+        Verdict::No
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::companions::Companions;
+    use super::super::testing::{NORMAL, survives_a_playlist, tracker_module};
+    use super::lha::{archive as lha, joined, latin1_archive};
+    use super::*;
+    use crate::browser::Browser;
+    use crate::browser::testing::enter;
+    use crate::collection::testing::TempFolder;
+    use crate::collection::{Collection, Finder, Kind, open};
+    use crate::engine::testing::{SAMPLE_RATE, render};
+    use crate::engine::{Module, SILENCE};
+    use std::sync::Arc;
+    use uade::players::Players;
+    use uade::{CompanionFiles, CompanionPath};
+
+    /// Nobody answers there.
+    const OFFLINE: &str = "ftp://127.0.0.1:9/UnExoticA";
+    /// In the catalog's index.
+    const GOLF: &str = "Game/Fulton_Douglas/Will_Harveys_Zany_Golf.lha";
+    const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
+
+    /// Folders for downloads, where an earlier version kept `golf`.
+    fn kept(golf: &[u8]) -> TempFolder {
+        let caches = TempFolder::new();
+        let cache = Cache::new(Some(caches.path().join("unexotica")));
+        cache.keep(GOLF, golf).unwrap();
+        caches
+    }
+
+    /// As after a start without a network.
+    fn offline(caches: &TempFolder) -> (Box<dyn Collection>, Box<dyn Finder>) {
+        let (mut collections, finder) = open(vec![archive_at(OFFLINE, Some(caches.path()))]);
+        (collections.remove(0), finder)
+    }
+
+    fn browser(caches: &TempFolder) -> Browser {
+        let (collection, finder) = offline(caches);
+        Browser::new(vec![collection]).with_finder(finder)
+    }
+
+    fn title(module: &Module) -> String {
+        let engine = Uade::new().open(module, None, SAMPLE_RATE).ok().unwrap();
+        engine.info().title
+    }
+
+    /// Selects the row called `name`, and opens it.
+    fn choose(browser: &mut Browser, name: &str) -> Option<Module> {
+        let rows = browser.view().rows;
+        let row = rows.iter().position(|(label, _)| label == name);
+        browser.select(row.unwrap_or_else(|| panic!("no {name} in {rows:?}")));
+        enter(browser).unwrap()
+    }
+
+    #[test]
+    fn leads_from_the_top_to_a_playing_tune() {
+        let golf = lha(&[
+            ("Golf/mod.golf", &tracker_module("Zany", NORMAL)),
+            ("Golf/a.fp", TEXT),
+        ]);
+        let caches = kept(&golf);
+        let mut browser = browser(&caches);
+        for folder in [
+            "UnExoticA",
+            "Game",
+            "Fulton Douglas",
+            "Will Harveys Zany Golf - Fulton Douglas",
+        ] {
+            assert!(choose(&mut browser, folder).is_none());
+        }
+        assert_eq!(title(&choose(&mut browser, "mod.golf").unwrap()), "Zany");
+        assert!(choose(&mut browser, "Perhaps music").is_none());
+        assert_eq!(choose(&mut browser, "a.fp").unwrap().bytes, TEXT);
+    }
+
+    // Invariant: an archive that was found is opened, not played.
+    #[test]
+    fn found_archives_open() {
+        let caches = kept(&lha(&[("Golf/fp.a", TEXT)]));
+        let mut browser = browser(&caches);
+        for is_at_top in [true, false] {
+            browser.search("fulton golf").unwrap();
+            let expected = (
+                "Will Harveys Zany Golf - Fulton Douglas".into(),
+                Kind::Folder,
+            );
+            assert_eq!(browser.view().rows, [expected]);
+            assert!(enter(&mut browser).unwrap().is_none());
+            assert_eq!(enter(&mut browser).unwrap().unwrap().bytes, TEXT);
+            browser.up();
+            assert_eq!(browser.view().title, "Search: fulton golf (1 found)");
+            browser.close_search();
+            assert_eq!(browser.view().is_top, is_at_top);
+            if is_at_top {
+                choose(&mut browser, "UnExoticA");
+            }
+        }
+    }
+
+    // Invariant: what earlier versions downloaded opens without a network, and stays.
+    #[test]
+    fn opened_archives_stay_across_versions_restarts_and_refreshes() {
+        let caches = kept(&lha(&[("fp.a", TEXT)]));
+        let real = archive(Some(caches.path()));
+        assert!(real.cache.has(&format!("{ROOT}/{GOLF}")));
+        for _ in ["update", "restart"] {
+            let (collection, _) = offline(&caches);
+            assert_eq!(collection.list(GOLF).unwrap().len(), 1);
+            collection.prepare(true).unwrap();
+            assert_eq!(
+                collection.fetch(&format!("{GOLF}/fp.a")).unwrap().bytes,
+                TEXT
+            );
+        }
+    }
+
+    #[test]
+    fn archives_that_cannot_be_had_are_errors() {
+        let (collection, _) = offline(&TempFolder::new());
+        for folder in [GOLF, "Game/Nobody", "Games"] {
+            assert!(collection.list(folder).is_err(), "{folder}");
+        }
+    }
+
+    // Invariant: a tune's source leads back to it, whatever its name.
+    #[test]
+    fn oddly_named_tunes_survive_a_playlist() {
+        for name in ["A/B/fp.a", "fp.#1 @3?", "fp.\u{e9}\nb ", "a\\fp.b"] {
+            let caches = kept(&lha(&[(name, TEXT)]));
+            let (collection, _) = offline(&caches);
+            let path = collection.list(GOLF).unwrap().remove(0).path;
+            survives_a_playlist(collection, &path, Some(2));
+        }
+    }
+
+    // Players ask for files by names in Latin-1, as on an Amiga.
+    #[test]
+    fn players_find_instruments_with_accents() {
+        let instrument = latin1_archive(b"Golf/Instruments/fl\xFBte", b"wave");
+        let golf = joined(&[&instrument, &lha(&[("Golf/fp.a", TEXT)])]);
+        let caches = kept(&golf);
+        let (collection, _) = offline(&caches);
+        let module = collection.fetch(&format!("{GOLF}/Golf/fp.a")).unwrap();
+        let mut companions = Companions::new(Players::all(), Arc::new(module));
+        let found = companions.load(CompanionPath::Instrument("fl\u{fb}te"));
+        assert_eq!(found.as_deref(), Some(&b"wave"[..]));
+    }
+
+    macro_rules! judge_tests {
+        ($($name:ident: $file:expr, $content:expr => $expected:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    assert_eq!(judge(&Uade::new(), $file, $content), $expected);
+                }
+            )*
+        };
+    }
+
+    judge_tests! {
+        content_is_enough: "x", &tracker_module("", NORMAL) => Verdict::Music,
+        prefixes_are_enough: "fp.title", TEXT => Verdict::Music,
+        suffixes_are_not: "title.fp", TEXT => Verdict::Perhaps,
+        texts_are_no_music: "readme", TEXT => Verdict::No,
+        // Players would refuse it.
+        huge_files_are_no_music: "fp.title", &vec![1; LARGEST_FILE as usize + 1] => Verdict::No,
+        largest_files_are: "fp.title", &vec![1; LARGEST_FILE as usize] => Verdict::Music,
+    }
+
+    /// Asks the real server, so run it by hand with `--ignored`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn real_tune_in_two_files_plays() {
+        let collection = open(vec![archive(None)]).0.remove(0);
+        let entries = collection.list("Game/Huelsbeck_Chris/Monkey_Island.lha");
+        let entries = entries.unwrap();
+        assert_eq!(entries.len(), 1);
+        let module = collection.fetch(&entries[0].path).unwrap();
+        let mut engine = Uade::new().open(&module, None, SAMPLE_RATE).ok().unwrap();
+        let sound = render(&mut *engine, SAMPLE_RATE as usize, 512);
+        assert!(sound.iter().any(|frame| *frame != SILENCE));
+    }
+}
+
+/// The catalog's own writer of test archives.
+#[cfg(test)]
+#[path = "../../../../retro-catalog/tests/lha/mod.rs"]
+mod lha;

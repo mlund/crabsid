@@ -17,22 +17,15 @@ use crate::engine::{Engine, EngineError, Format, LARGEST_FILE, Module};
 use companions::{Companions, file_name};
 use engine::UadeEngine;
 use retro_catalog::Source;
-use std::io;
 use std::path::Path;
 use std::sync::Arc;
 use uade::players::Players;
 use uade::{NotDetected, PlayerCatalog};
-use unexotica::Unexotica;
-
-/// Gets a file by its path on the server of an archive.
-type Download = Box<dyn Fn(&str) -> io::Result<Vec<u8>> + Send + Sync>;
 
 /// Sets up the Amiga. Downloads are kept below `caches`, if given.
 pub fn install(caches: Option<&Path>, kit: &mut Kit) {
-    let cache = Cache::new(caches.map(|folder| folder.join("unexotica")));
-    let archive = Unexotica::new(cache, Box::new(unexotica::from_server));
-    kit.collections.push(Box::new(archive));
     kit.archives.push(modland(MODLAND, caches));
+    kit.archives.push(unexotica::archive(caches));
     kit.formats.add(Uade::new());
 }
 
@@ -125,11 +118,10 @@ fn refusal(why: NotDetected) -> EngineError {
 
 #[cfg(test)]
 mod testing {
-    use super::Download;
     use crate::collection::testing::TempFolder;
     use crate::collection::{Collection, fetch};
     use crate::playlist::Playlist;
-    use std::io::{self, Cursor, Write};
+    use std::io::{Cursor, Write};
     use zip::ZipWriter;
     use zip::write::SimpleFileOptions;
 
@@ -142,10 +134,6 @@ mod testing {
             writeln!(zip, "{}\t{path}", bytes.len()).unwrap();
         }
         zip.finish().unwrap().into_inner()
-    }
-
-    pub fn offline() -> Download {
-        Box::new(|_| Err(io::Error::other("offline")))
     }
 
     /// Saves the tune at `path` in a playlist, and loads what that names.

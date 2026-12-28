@@ -205,13 +205,15 @@ impl Session {
         let mut archives = kit.archives;
         // Some may be remembered from a build that could play them.
         if kit.plays_folders {
-            let others = kit.collections.iter().map(|it| it.name());
-            let taken: Vec<_> = others.chain([LocalFiles::NAME]).collect();
             let cache = settings.caches.map(|caches| caches.join(MUSIC_CACHE));
-            collection::add_folders(&mut archives, &settings.music, cache.as_deref(), &taken);
+            collection::add_folders(
+                &mut archives,
+                &settings.music,
+                cache.as_deref(),
+                &[LocalFiles::NAME],
+            );
         }
         let (mut collections, finder) = collection::open(archives);
-        collections.extend(kit.collections);
         if let Some(home) = settings.home {
             collections.push(Box::new(LocalFiles::new(home, Arc::clone(&formats))));
         }

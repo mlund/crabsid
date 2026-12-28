@@ -10,7 +10,7 @@ use super::{
     Cache, Collection, Entry, Finder, Found, Gap, Hit, Kind, PATIENCE, path_on_disk, read,
 };
 use crate::engine::{Module, TuneInfo};
-use retro_catalog::{Catalog, Host, Listing, Query, Source, SourceId, Tune, TuneId};
+use retro_catalog::{Catalog, Folder, Host, Listing, Query, Source, SourceId, Tune, TuneId};
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
@@ -149,13 +149,26 @@ impl Library {
     /// A tune, shown as what is at its first place.
     fn hit(&self, tune: Tune) -> Option<Hit> {
         let place = tune.locations.first()?;
-        let mut members = self.members.iter();
-        let collection = members.position(|member| member.source == place.source)?;
         Some(Hit {
-            collection,
+            collection: self.position(&place.source)?,
             entry: Entry::at(&place.path, Kind::Tune),
-            tune: tune.id,
+            tune: Some(tune.id),
         })
+    }
+
+    /// An archive, which can only be opened.
+    fn folder_hit(&self, folder: Folder) -> Option<Hit> {
+        Some(Hit {
+            collection: self.position(&folder.source)?,
+            entry: folder_entry(folder.path, folder.name),
+            tune: None,
+        })
+    }
+
+    /// Which of the collections `source` is.
+    fn position(&self, source: &SourceId) -> Option<usize> {
+        let mut members = self.members.iter();
+        members.position(|member| member.source == *source)
     }
 
     /// The ID of whatever is at `path` of a member.
@@ -207,9 +220,14 @@ impl Finder for Arc<Library> {
                 gaps: (0..self.members.len()).map(nothing).collect(),
             };
         };
-        let hits = found.tunes.into_iter().filter_map(|tune| self.hit(tune));
+        let tunes = found.tunes.into_iter().filter_map(|tune| self.hit(tune));
+        let folders = found.folders.into_iter();
+        let folders = folders.filter_map(|folder| self.folder_hit(folder));
+        let mut hits: Vec<_> = tunes.chain(folders).collect();
+        // Each collection has its place in the list, whatever is in it.
+        hits.sort_by_key(|hit| hit.collection);
         Found {
-            hits: hits.collect(),
+            hits,
             total: found.total,
             gaps: self.gaps(&found.incomplete),
         }
@@ -381,10 +399,12 @@ impl Collection for Shelf {
         }
         let entries = self.browse(folder)?;
         // Nothing at the top is only an empty collection.
-        if entries.is_empty() && !folder.is_empty() {
-            return Err(io::ErrorKind::NotFound.into());
+        if !entries.is_empty() || folder.is_empty() {
+            return Ok(entries);
         }
-        Ok(entries)
+        // An archive has to be downloaded first.
+        let entries = wait(self.catalog().open(&self.member().source, folder))?;
+        Ok(entries.into_iter().map(entry).collect())
     }
 
     fn fetch(&self, path: &str) -> io::Result<Module> {
@@ -409,7 +429,10 @@ impl Collection for Shelf {
         // All that are here, even if they are the same.
         let places = found.tunes.iter().flat_map(|tune| &tune.locations);
         let places = places.filter(|place| place.source == *source);
-        let hits: Vec<_> = places.map(|it| Entry::at(&it.path, Kind::Tune)).collect();
+        let tunes = places.map(|it| Entry::at(&it.path, Kind::Tune));
+        let folders = found.folders.into_iter();
+        let folders = folders.map(|it| folder_entry(it.path, it.name));
+        let hits: Vec<_> = tunes.chain(folders).collect();
         Some(Found {
             gaps: self.library.gaps(&found.incomplete),
             ..hits.into()
@@ -443,9 +466,15 @@ impl Collection for Shelf {
 
 fn entry(entry: retro_catalog::Entry) -> Entry {
     match entry {
-        retro_catalog::Entry::Folder { path, .. } => Entry::at(&path, Kind::Folder),
+        retro_catalog::Entry::Folder { path, name } => folder_entry(path, name),
         retro_catalog::Entry::Tune { path, .. } => Entry::at(&path, Kind::Tune),
     }
+}
+
+/// A folder by the name that people know it by.
+const fn folder_entry(path: String, name: String) -> Entry {
+    let kind = Kind::Folder;
+    Entry { path, name, kind }
 }
 
 fn without_extension(name: &str) -> &str {
@@ -458,7 +487,7 @@ mod tests {
     use crate::browser::Browser;
     use crate::browser::testing::enter;
     use crate::collection::testing::{DEADLINE, TempFolder, collection_contract_tests, wait_until};
-    use retro_catalog::{File, Layout, Names, Platform};
+    use retro_catalog::{File, Layout, Names, Platform, Verdict};
     use std::fs;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -786,6 +815,37 @@ mod tests {
             shows_authors: true,
         };
         (open(vec![archive]), has_started, go)
+    }
+
+    // Invariant: results come in the order of the collections, also where a search finds
+    // archives, and only tunes can be played.
+    #[test]
+    fn found_archives_are_between_the_tunes_of_others() {
+        let folders = ["x/monkey_a.sid", "x/monkey_b.sid"].map(|name| {
+            let folder = TempFolder::new();
+            folder.write(name, sid(name, "", 1));
+            folder
+        });
+        let mut archives = vec![];
+        add_folders(&mut archives, &[folders[0].path().into()], None, &[]);
+        archives.push(Archive {
+            name: "Archives".into(),
+            root: "ftp://127.0.0.1:9".into(),
+            source: Box::new(|root| Source::unexotica(root, |_, _| Verdict::Music)),
+            cache: Cache::new(None),
+            list: None,
+            shows_authors: false,
+        });
+        add_folders(&mut archives, &[folders[1].path().into()], None, &[]);
+        let library = open(archives);
+        prepare(&library);
+        let hits = library.1.search("monkey", usize::MAX).hits;
+        assert!(hits.is_sorted_by_key(|hit| hit.collection));
+        let kinds = hits.iter().map(|hit| (hit.collection, hit.entry.kind));
+        let kinds: std::collections::BTreeSet<_> = kinds.collect();
+        let expected = [(0, Kind::Tune), (1, Kind::Folder), (2, Kind::Tune)];
+        assert_eq!(kinds, expected.into());
+        assert!((hits.iter()).all(|hit| hit.tune.is_some() == (hit.entry.kind == Kind::Tune)));
     }
 
     /// A folder with the files of the archive.
