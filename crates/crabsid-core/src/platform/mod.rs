@@ -9,7 +9,7 @@ mod amiga;
 #[cfg(feature = "c64")]
 mod c64;
 
-use crate::collection::{Archive, Collection};
+use crate::collection::Archive;
 use crate::engine::Formats;
 use std::path::Path;
 
@@ -33,7 +33,6 @@ pub struct Kit {
     /// Whether what the catalog finds in the user's own folders can play. It knows
     /// only SID tunes.
     pub plays_folders: bool,
-    pub collections: Vec<Box<dyn Collection>>,
     /// Playlist lines for a new playlist.
     pub starter_tunes: Vec<String>,
 }
@@ -62,8 +61,8 @@ mod tests {
     #[test]
     fn amiga_builds_have_its_archives() {
         let kit = Settings::default().install(None);
-        assert!(kit.archives.iter().any(|it| it.name == "Modland"));
-        assert!(kit.collections.iter().any(|it| it.name() == "UnExoticA"));
+        let names: Vec<_> = kit.archives.iter().map(|it| &*it.name).collect();
+        assert!(names.ends_with(&["Modland", "UnExoticA"]), "{names:?}");
     }
 
     // Invariant: a build works with any set of platforms, even none.

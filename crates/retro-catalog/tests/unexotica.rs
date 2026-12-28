@@ -570,6 +570,25 @@ fn archives_damaged_on_disk_are_downloaded_again() {
     }
 }
 
+// Not every program writes an end, but the index has the size.
+#[test]
+fn archives_without_an_end_are_kept_if_they_are_as_long_as_they_should_be() {
+    const SIZE: usize = 46641;
+    let without_end = |length| {
+        let mut bytes = archive(&[("fp.a", &vec![1; length])]);
+        bytes.pop();
+        bytes
+    };
+    let length = SIZE - without_end(0).len();
+    for (length, is_kept) in [(length, true), (length - 1, false), (length + 1, false)] {
+        let host = serving(without_end(length));
+        assert_eq!(Unexotica::new(&host).open(GOLF).unwrap().len(), 1);
+        assert_eq!(host.all_kept().len(), usize::from(is_kept));
+        host.go_offline();
+        assert_eq!(Unexotica::new(&host).open(GOLF).is_ok(), is_kept);
+    }
+}
+
 // Earlier programs kept these, and each file in one is sound.
 #[test]
 fn archives_cut_between_files_on_disk_are_downloaded_again() {

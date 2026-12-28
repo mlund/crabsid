@@ -459,7 +459,6 @@ name = "crabsid-core"
 version = "0.1.0"
 dependencies = [
  "cpal",
- "delharc",
  "dirs",
  "md-5",
  "mos6502",
@@ -2485,7 +2484,6 @@ name = "uade"
 version = "0.3.0"
 source = "git+https://github.com/mlund/uade-rs?rev=5524174#5524174f3ca4366efa1aba6a83e982e79ec9b51f"
 dependencies = [
- "delharc",
  "emu198x-commodore-paula-8364",
  "emu198x-mos-cia-8520",
  "m68k",

@@ -3,6 +3,7 @@
 
 //! Getting files from an anonymous FTP server.
 
+use retro_catalog::address::decode;
 use std::io::{self, Read};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -14,31 +15,59 @@ const USER: &str = "anonymous";
 /// How refusals for good start, whatever the rest of the code.
 const PERMANENT: &[u8] = b"5";
 
+/// Far above any archive with music, but keeps a misbehaving server from filling the
+/// memory.
+const LARGEST: u64 = 64 * 1024 * 1024;
+
 struct Limits {
     /// For each step, not for the whole file.
     patience: Duration,
     largest: u64,
 }
 
-/// The interface waits meanwhile. The largest archive with music is far below
-/// the limit, which keeps a misbehaving server from filling the memory.
-const LIMITS: Limits = Limits {
-    patience: Duration::from_secs(15),
-    largest: 64 * 1024 * 1024,
-};
-
-/// The file at `path` on `server`.
-pub fn download(server: &str, path: &str) -> io::Result<Vec<u8>> {
-    download_within(&LIMITS, (server, PORT), path)
+/// The file at `address`, which comes after the `ftp://` of a URL. The server may take
+/// `patience` for each step.
+pub fn download(address: &str, patience: Duration) -> io::Result<Vec<u8>> {
+    let largest = LARGEST;
+    download_within(&Limits { patience, largest }, address)
 }
 
-fn download_within(limits: &Limits, server: impl ToSocketAddrs, path: &str) -> io::Result<Vec<u8>> {
+fn download_within(limits: &Limits, address: &str) -> io::Result<Vec<u8>> {
+    let (server, path) = parse(address).ok_or(io::ErrorKind::InvalidInput)?;
     let addresses: Vec<_> = server.to_socket_addrs()?.collect();
-    let attempt = || get(limits, &addresses, path);
-    // The server stalls now and then, which a new connection cures.
+    let attempt = || get(limits, &addresses, &path);
+    // Servers stall now and then, which a new connection cures.
     attempt()
         .or_else(|why| if is_final(&why) { Err(why) } else { attempt() })
-        .map_err(io::Error::other)
+        .map_err(no_answer)
+}
+
+/// The server with its port, and the path on it, unless that could end a command and
+/// start another. We are always anonymous, so an address with a user is not for us.
+fn parse(address: &str) -> Option<((&str, u16), String)> {
+    let (server, path) = address.split_at(address.find('/')?);
+    let path = decode(path)?;
+    let with_port =
+        (server.rsplit_once(':')).and_then(|(host, port)| Some((host, port.parse().ok()?)));
+    let (host, port) = with_port.unwrap_or((server, PORT));
+    let is_bad = |text: &str| text.contains(char::is_control);
+    if host.contains('@') || is_bad(host) || is_bad(&path) {
+        return None;
+    }
+    // URLs have these around the colons of IPv6.
+    Some(((host.trim_matches(['[', ']']), port), path))
+}
+
+/// As an error of the system's, which tells whether the server was silent.
+fn no_answer(why: FtpError) -> io::Error {
+    use io::ErrorKind::{TimedOut, WouldBlock};
+    match why {
+        // Which of them, depends on the system.
+        FtpError::ConnectionError(why) if matches!(why.kind(), TimedOut | WouldBlock) => {
+            io::Error::new(TimedOut, why)
+        }
+        _ => io::Error::other(why),
+    }
 }
 
 /// Whether asking again would only give the same answer.
@@ -58,6 +87,9 @@ fn get(limits: &Limits, addresses: &[SocketAddr], path: &str) -> Result<Vec<u8>,
     let mut stream = FtpStream::connect_with_stream(control)?
         .passive_stream_builder(move |address| connect(&[address], patience));
     stream.set_mode(mode);
+    // Files come from the same host, whatever a server says: behind a router it may only
+    // know its private address, and it has no business sending us elsewhere.
+    stream.set_passive_nat_workaround(true);
     stream.login(USER, USER)?;
     stream.transfer_type(FileType::Binary)?;
     let size = size(&mut stream, path)?;
@@ -142,6 +174,8 @@ mod tests {
     use Reply::{Cut, Drop, Refuse, Send, SendUnsized, Stall};
 
     const PATH: &str = "/pub/a file.lha";
+    /// The same, escaped.
+    const ESCAPED: &str = "/pub/a%20file.lha";
     const MISSING: &str = "550 No such file";
     const FITS: &[u8] = b"12345678";
     const TOO_LARGE: &[u8] = b"123456789";
@@ -174,7 +208,8 @@ mod tests {
         let port = data.local_addr()?.port();
         let extended = format!("229 Extended (|||{port}|)");
         let [high, low] = port.to_be_bytes();
-        let passive = format!("227 Passive (127,0,0,1,{high},{low})");
+        // Not where it is, but only the port should count.
+        let passive = format!("227 Passive (192,0,2,1,{high},{low})");
         let lines = BufReader::new(control.try_clone()?).lines();
         writeln!(control, "220 Hello\r")?;
         for line in lines {
@@ -230,7 +265,7 @@ mod tests {
                 #[test]
                 fn $name() {
                     let server = server($replies.into());
-                    let got = download_within(&TEST_LIMITS, server, PATH);
+                    let got = download_within(&TEST_LIMITS, &format!("{server}{ESCAPED}"));
                     assert_eq!(got.ok().as_deref(), $expected);
                 }
             )*
@@ -257,13 +292,61 @@ mod tests {
 
     #[test]
     fn refusal_says_why() {
-        let why = download_within(&TEST_LIMITS, server(vec![Refuse(MISSING)]), PATH).unwrap_err();
+        let address = format!("{}{PATH}", server(vec![Refuse(MISSING)]));
+        let why = download_within(&TEST_LIMITS, &address).unwrap_err();
         assert!(why.to_string().contains("No such file"), "{why}");
+        assert_ne!(why.kind(), io::ErrorKind::TimedOut);
+    }
+
+    // Tells others that there is no use in asking for more.
+    #[test]
+    fn silence_is_told_from_other_problems() {
+        for (replies, is_silent) in [(vec![Stall, Stall], true), (vec![Send(TOO_LARGE)], false)] {
+            let address = format!("{}{PATH}", server(replies));
+            let why = download_within(&TEST_LIMITS, &address).unwrap_err();
+            assert_eq!(why.kind() == io::ErrorKind::TimedOut, is_silent, "{why}");
+        }
+    }
+
+    #[test]
+    fn whole_addresses_can_be_read() {
+        let url = format!("ftp://{}{ESCAPED}", server(vec![Send(FITS)]));
+        assert_eq!(crate::collection::read(&url).unwrap(), FITS);
+    }
+
+    macro_rules! address_tests {
+        ($($name:ident: $address:expr => $expected:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    let expected: Option<((&str, u16), &str)> = $expected;
+                    let expected = expected.map(|(server, path)| (server, path.to_string()));
+                    assert_eq!(parse($address), expected);
+                }
+            )*
+        };
+    }
+
+    // Invariant: no address adds commands, or says who we are.
+    address_tests! {
+        plain: "example.org/a/b" => Some((("example.org", PORT), "/a/b")),
+        with_a_port: "example.org:2121/a" => Some((("example.org", 2121), "/a")),
+        with_ipv6: "[::1]/a" => Some((("::1", PORT), "/a")),
+        with_ipv6_and_port: "[::1]:2121/a" => Some((("::1", 2121), "/a")),
+        colons_and_at_signs_in_paths: "example.org/DH0:a@b" => Some((("example.org", PORT), "/DH0:a@b")),
+        accents: "example.org/%C3%A9" => Some((("example.org", PORT), "/\u{e9}")),
+        without_a_path: "example.org" => None,
+        with_a_user: "me:secret@example.org/a" => None,
+        with_a_line_break: "example.org/a%0D%0ADELE%20b" => None,
+        with_a_plain_line_break: "example.org/a\r\nDELE b" => None,
+        with_a_line_break_in_the_name: "example.org\n/a" => None,
+        with_a_zero: "example.org/a%00" => None,
+        with_a_bad_escape: "example.org/100%" => None,
     }
 
     #[test]
     fn works_over_ipv6() {
-        let server = server_at("::1", vec![Send(FITS)]);
-        assert_eq!(download_within(&TEST_LIMITS, server, PATH).unwrap(), FITS);
+        let address = format!("{}{PATH}", server_at("::1", vec![Send(FITS)]));
+        assert_eq!(download_within(&TEST_LIMITS, &address).unwrap(), FITS);
     }
 }

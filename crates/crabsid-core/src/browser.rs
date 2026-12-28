@@ -602,7 +602,7 @@ impl From<Hit> for Row {
         Self {
             collection: hit.collection,
             entry: hit.entry,
-            tune: Some(hit.tune),
+            tune: hit.tune,
         }
     }
 }
@@ -1111,7 +1111,7 @@ mod tests {
             let hits = self.hits.iter().map(|(collection, path)| Hit {
                 collection: *collection,
                 entry: Entry::at(path, Kind::Tune),
-                tune: format!("md5:{:032x}", 0).parse().unwrap(),
+                tune: format!("md5:{:032x}", 0).parse().ok(),
             });
             Found {
                 hits: hits.take(limit).collect(),

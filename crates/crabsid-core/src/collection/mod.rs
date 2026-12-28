@@ -8,12 +8,13 @@
 mod cache;
 mod catalog;
 mod drive;
+#[cfg(feature = "ftp")]
+mod ftp;
 mod local;
 mod walk;
 
 use crate::engine::{Module, TuneInfo};
 use drive::Drive;
-use std::collections::BTreeSet;
 use std::fs::{self, DirEntry};
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -83,15 +84,16 @@ pub trait Finder: Send + Sync {
     fn fetch(&self, tune: &TuneId, collection: usize, path: &str) -> io::Result<Module>;
 }
 
-/// A tune that a [`Finder`] found.
+/// A tune that a [`Finder`] found, or an archive of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     /// The first member that has it.
     pub collection: usize,
     /// Where it is there.
     pub entry: Entry,
-    /// What it is, as the file there may be replaced.
-    pub tune: TuneId,
+    /// What it is, as the file there may be replaced. `None` for an archive, which has to
+    /// be opened first.
+    pub tune: Option<TuneId>,
 }
 
 /// What came of a search.
@@ -197,6 +199,10 @@ const PATIENCE: Duration = Duration::from_secs(15);
 pub fn read(source: &str) -> io::Result<Vec<u8>> {
     if let Some(path) = path_on_disk(source) {
         return Drive::default().read(Path::new(path));
+    }
+    #[cfg(feature = "ftp")]
+    if let Some(address) = source.strip_prefix("ftp://") {
+        return ftp::download(address, PATIENCE);
     }
     download(source, PATIENCE)
 }
@@ -321,30 +327,10 @@ pub fn sorted(mut entries: Vec<Entry>) -> Vec<Entry> {
     entries
 }
 
-/// What is right below `folder`, for an index that knows only the `paths` of
-/// everything. Their last parts are of the kind `last`.
-#[allow(dead_code, reason = "only collections with an index need it")]
-pub fn level<'a>(folder: &str, paths: impl Iterator<Item = &'a str>, last: Kind) -> Vec<Entry> {
-    let below = |path: &'a str| match folder {
-        "" => Some(path),
-        _ => path.strip_prefix(folder)?.strip_prefix('/'),
-    };
-    let names: BTreeSet<_> = paths
-        .filter_map(below)
-        .map(|rest| match rest.split_once('/') {
-            Some((name, _)) => (name, Kind::Folder),
-            None => (rest, last),
-        })
-        .collect();
-    let entries = names
-        .into_iter()
-        .map(|(name, kind)| Entry::new(folder, name, kind));
-    sorted(entries.collect())
-}
-
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
     use super::*;
+    use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::Instant;
@@ -461,7 +447,7 @@ pub mod testing {
         fn list(&self, folder: &str) -> io::Result<Vec<Entry>> {
             self.gate.pass(folder);
             check(folder)?;
-            Ok(level(folder, self.paths.iter().copied(), Kind::Tune))
+            Ok(level(folder, self.paths.iter().copied()))
         }
 
         fn fetch(&self, path: &str) -> io::Result<Module> {
@@ -500,6 +486,25 @@ pub mod testing {
         fn song_length(&self, _: &TuneInfo) -> Option<Duration> {
             self.is_ready().then_some(Self::LENGTH)
         }
+    }
+
+    /// What is right below `folder` of a [`Shelf`] with these `paths`.
+    fn level<'a>(folder: &str, paths: impl Iterator<Item = &'a str>) -> Vec<Entry> {
+        let below = |path: &'a str| match folder {
+            "" => Some(path),
+            _ => path.strip_prefix(folder)?.strip_prefix('/'),
+        };
+        let names: BTreeSet<_> = paths
+            .filter_map(below)
+            .map(|rest| match rest.split_once('/') {
+                Some((name, _)) => (name, Kind::Folder),
+                None => (rest, Kind::Tune),
+            })
+            .collect();
+        let entries = names
+            .into_iter()
+            .map(|(name, kind)| Entry::new(folder, name, kind));
+        sorted(entries.collect())
     }
 
     /// A folder of its own for each test, removed afterwards.
