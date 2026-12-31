@@ -9,10 +9,10 @@ mod amiga;
 #[cfg(feature = "c64")]
 mod c64;
 
-use crate::collection::Archive;
 use crate::engine::Formats;
-use std::path::Path;
 
+#[cfg(feature = "amiga")]
+pub use amiga::judge as amiga_judge;
 #[cfg(feature = "c64")]
 pub use c64::{Chip, Sampling, Settings as C64Settings};
 
@@ -28,25 +28,20 @@ pub struct Settings {
 #[derive(Default)]
 pub struct Kit {
     pub formats: Formats,
-    /// Collections for the catalog, which searches them as one.
-    pub archives: Vec<Archive>,
     /// Whether what the catalog finds in the user's own folders can play. It knows
     /// only SID tunes.
     pub plays_folders: bool,
-    /// Playlist lines for a new playlist.
-    pub starter_tunes: Vec<String>,
 }
 
 impl Settings {
-    /// Sets up every platform. Downloads are kept below `caches`, if given.
-    #[allow(unused_variables, reason = "not every platform downloads")]
-    pub(crate) fn install(self, caches: Option<&Path>) -> Kit {
+    /// Sets up every platform.
+    pub(crate) fn install(self) -> Kit {
         let mut kit = Kit::default();
         #[cfg(feature = "c64")]
-        self.c64.install(caches, &mut kit);
+        self.c64.install(&mut kit);
         // After the C64, whose files always show what they are.
         #[cfg(feature = "amiga")]
-        amiga::install(caches, &mut kit);
+        amiga::install(&mut kit);
         kit
     }
 }
@@ -57,18 +52,10 @@ mod tests {
     use crate::engine::EngineError;
     use crate::engine::testing::{SAMPLE_RATE, module};
 
-    #[cfg(feature = "amiga")]
-    #[test]
-    fn amiga_builds_have_its_archives() {
-        let kit = Settings::default().install(None);
-        let names: Vec<_> = kit.archives.iter().map(|it| &*it.name).collect();
-        assert!(names.ends_with(&["Modland", "UnExoticA"]), "{names:?}");
-    }
-
     // Invariant: a build works with any set of platforms, even none.
     #[test]
     fn unknown_files_are_refused_politely() {
-        let kit = Settings::default().install(None);
+        let kit = Settings::default().install();
         let result = kit.formats.open(&module(b"no music"), None, SAMPLE_RATE);
         assert!(matches!(result.err(), Some(EngineError::UnknownFormat)));
         assert!(!kit.formats.recognises("README.md", b"no music"));

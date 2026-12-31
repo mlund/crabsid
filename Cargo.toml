@@ -25,16 +25,19 @@ crabsid-core = { path = "crates/crabsid-core", default-features = false, feature
 crossterm = "0.29"
 dirs = "6"
 ratatui = "0.30"
+retro-catalog = { path = "crates/retro-catalog" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 
 [dev-dependencies]
 crabsid-core = { path = "crates/crabsid-core", default-features = false, features = ["testing"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]
 default = ["c64", "amiga"]
 c64 = ["crabsid-core/c64"]
-amiga = ["crabsid-core/amiga"]
+# UnExoticA is on an FTP server.
+amiga = ["crabsid-core/amiga", "crabsid-core/ftp"]
 
 # Emulating an Amiga is too slow for tests otherwise.
 [profile.dev.package]

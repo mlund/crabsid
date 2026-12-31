@@ -1,50 +1,23 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! The Commodore 64: SID tunes, and the archive that has them all.
+//! The Commodore 64: SID tunes.
 
-mod hvsc;
 mod sid;
 
 use super::Kit;
-use crate::collection::Cache;
 use sid::{ChipModel, SamplingMethod, Sid};
-use std::path::Path;
 use std::str::FromStr;
 
-/// Below the MUSICIANS folder in HVSC.
-const STARTER_TUNES: [&str; 7] = [
-    "L/Lft/To_Die_For.sid",
-    "M/Mitch_and_Dane/Dane/Hexadecimal_2SID.sid",
-    "D/Da_Blondie/Back_to_the_Roots.sid",
-    "0-9/20CC/van_Santen_Edwin/Spijkerhoek.sid@1",
-    "L/Laxity/Stinsens_Last_Night_of_89.sid@1",
-    "M/Mitch_and_Dane/Dane/Wasted_All_These_Years.sid@1",
-    "H/Hannula_Antti/Eternity_2SID.sid",
-];
-
-/// How to play SID tunes, and where to find them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How to play SID tunes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Settings {
     /// Instead of the chip that each tune names.
     pub chip: Option<Chip>,
-    /// The mirror of HVSC to browse: a URL, also of a local copy.
-    pub hvsc_url: String,
     /// How to get from the chip's sample rate to the output's.
     pub sampling: Sampling,
     /// Whether to emulate the 6581's filter down to its transistors.
     pub ekv: bool,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            chip: None,
-            hvsc_url: hvsc::DEFAULT_URL.to_string(),
-            sampling: Sampling::default(),
-            ekv: false,
-        }
-    }
 }
 
 /// A model of the SID chip.
@@ -113,17 +86,9 @@ impl From<Sampling> for SamplingMethod {
 }
 
 impl Settings {
-    pub(crate) fn install(self, caches: Option<&Path>, kit: &mut Kit) {
-        if let Some(folder) = caches {
-            hvsc::remove_outdated_cache(folder);
-        }
-        let cache = Cache::new(caches.map(|folder| folder.join("hvsc")));
-        kit.archives.push(hvsc::archive(&self.hvsc_url, cache));
+    pub(crate) fn install(self, kit: &mut Kit) {
         kit.formats.add(self.sid());
         kit.plays_folders = true;
-        // Always the default mirror, as playlists outlive the option.
-        let url = |tune| format!("{}/MUSICIANS/{tune}", hvsc::DEFAULT_URL);
-        kit.starter_tunes.extend(STARTER_TUNES.map(url));
     }
 
     fn sid(&self) -> Sid {
@@ -138,8 +103,6 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collection::open;
-    use crate::collection::testing::TempFolder;
     use crate::engine::EngineError;
     use crate::engine::testing::{SAMPLE_RATE, module_from};
 
@@ -170,79 +133,15 @@ mod tests {
             |it| it.sampling = Sampling::ResampleFast => (_, SamplingMethod::ResampleFast, _);
     }
 
-    /// With this mirror instead of the usual one.
-    fn kit(mirror: Option<&str>, caches: Option<&Path>) -> Kit {
-        let mut settings = Settings::default();
-        if let Some(url) = mirror {
-            settings.hvsc_url = url.to_string();
-        }
-        let mut kit = Kit::default();
-        settings.install(caches, &mut kit);
-        kit
-    }
-
-    // Invariant: a new playlist holds the same tunes whatever the mirror.
-    #[test]
-    fn starter_tunes_are_unchanged() {
-        const TOP: &str = "https://hvsc.brona.dk/HVSC/C64Music/MUSICIANS/";
-        let kit = kit(Some("https://example.com"), None);
-        let expected = [
-            "L/Lft/To_Die_For.sid",
-            "M/Mitch_and_Dane/Dane/Hexadecimal_2SID.sid",
-            "D/Da_Blondie/Back_to_the_Roots.sid",
-            "0-9/20CC/van_Santen_Edwin/Spijkerhoek.sid@1",
-            "L/Laxity/Stinsens_Last_Night_of_89.sid@1",
-            "M/Mitch_and_Dane/Dane/Wasted_All_These_Years.sid@1",
-            "H/Hannula_Antti/Eternity_2SID.sid",
-        ];
-        assert_eq!(kit.starter_tunes, expected.map(|tune| [TOP, tune].concat()));
-    }
-
-    macro_rules! mirror_tests {
-        ($($name:ident: $mirror:expr => $url:expr,)*) => {
-            $(
-                #[test]
-                fn $name() {
-                    let (collections, _) = open(kit($mirror, None).archives);
-                    assert_eq!(collections[0].name(), "HVSC");
-                    let source = format!("{}/GAMES/a.sid", $url);
-                    assert_eq!(collections[0].locate(&source).as_deref(), Some("GAMES/a.sid"));
-                }
-            )*
-        };
-    }
-
-    mirror_tests! {
-        default_mirror: None => "https://hvsc.brona.dk/HVSC/C64Music",
-        chosen_mirror: Some("file:///hvsc") => "file:///hvsc",
-    }
-
-    // Invariant: downloads from earlier versions are still found.
-    #[test]
-    fn hvsc_keeps_its_own_cache_folder() {
-        const URL: &str = "https://example.invalid";
-        const TUNE: &[u8] = include_bytes!("../../../tests/Hexadecimal_2SID.sid");
-        let folder = TempFolder::new();
-        folder.write("STIL.txt", "from an early version");
-        let tune = format!("{URL}/GAMES/a.sid");
-        Cache::new(Some(folder.path().join("hvsc")))
-            .section(URL)
-            .put(&tune, TUNE);
-        let kit = kit(Some(URL), Some(folder.path()));
-        let kept = open(kit.archives).0[0]
-            .fetch("GAMES/a.sid")
-            .expect("is kept");
-        assert_eq!(kept.bytes, TUNE);
-        assert!(!folder.path().join("STIL.txt").exists());
-    }
-
     // Invariant: a SID file never reaches another platform, even if damaged
     // and named like one of its files.
     #[test]
     fn damaged_sid_files_are_not_passed_on() {
+        let mut kit = Kit::default();
+        Settings::default().install(&mut kit);
         for bytes in [&b"PSID"[..], b"RSID cut short"] {
             let module = module_from("/music/mod.x", bytes);
-            let result = kit(None, None).formats.open(&module, None, SAMPLE_RATE);
+            let result = kit.formats.open(&module, None, SAMPLE_RATE);
             assert!(matches!(result.err(), Some(EngineError::Failed(_))));
         }
     }

@@ -4,7 +4,7 @@
 //! The seam between places that hold music and the rest of the program.
 //! Callers see only [`Collection`], so a new archive never reaches the UI.
 
-#[allow(dead_code, reason = "not every platform needs all of it")]
+mod archive;
 mod cache;
 mod catalog;
 mod drive;
@@ -20,10 +20,9 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-pub use cache::Cache;
-#[allow(unused_imports, reason = "not every platform loads tunes by itself")]
-pub use catalog::wait;
-pub use catalog::{Archive, add_folders, open};
+pub use archive::{Archive, KeptBy, add_folders};
+use cache::Cache;
+pub use catalog::open;
 pub use local::LocalFiles;
 pub use retro_catalog::TuneId;
 

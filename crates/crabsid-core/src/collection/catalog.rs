@@ -7,10 +7,11 @@
 use super::drive::Drive;
 use super::walk::walk;
 use super::{
-    Cache, Collection, Entry, Finder, Found, Gap, Hit, Kind, PATIENCE, path_on_disk, read,
+    Archive, Cache, Collection, Entry, Finder, Found, Gap, Hit, Kind, PATIENCE, path_on_disk, read,
 };
 use crate::engine::{Module, TuneInfo};
-use retro_catalog::{Catalog, Folder, Host, Listing, Query, Source, SourceId, Tune, TuneId};
+use retro_catalog::{Catalog, Folder, Host, Listing, Query, SourceId, Tune, TuneId};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, Mutex, PoisonError, TryLockError};
@@ -23,93 +24,33 @@ use std::{io, thread};
 /// How often to look whether something to browse has come.
 const GLANCE: Duration = Duration::from_millis(20);
 
-/// Lists some folders otherwise than the catalog would, or `None` to leave one to it.
-/// What the catalog could not load is left out.
-pub type List = dyn Fn(&str) -> Option<io::Result<Vec<Entry>>> + Send + Sync;
-
-/// Somewhere that the catalog can get music from.
-pub struct Archive {
-    /// What users know it by.
-    pub name: String,
-    /// What the addresses of its tunes start with, without a `/` at the end.
-    pub root: String,
-    /// What the catalog makes of the root.
-    pub source: Box<dyn Fn(&str) -> Source>,
-    /// For what comes from there.
-    pub cache: Cache,
-    pub list: Option<Box<List>>,
-    /// Whether to show authors beside the names of files, which may say little alone.
-    pub shows_authors: bool,
-}
-
-impl Archive {
-    /// The music in a folder of the user's own. In the `cache` go only notes about it.
-    fn folder(name: String, root: String, cache: Cache) -> Self {
-        Self {
-            name,
-            root,
-            source: Box::new(Source::files),
-            cache,
-            list: None,
-            shows_authors: false,
-        }
-    }
-}
-
-/// Adds the user's `folders`, each once. They are called what they are on disk, with a
-/// number if that name is `taken` or used before.
-pub fn add_folders(
-    archives: &mut Vec<Archive>,
-    folders: &[PathBuf],
-    cache: Option<&Path>,
-    taken: &[&str],
-) {
-    for folder in folders {
-        let root = folder.to_string_lossy();
-        let root = root.trim_end_matches('/');
-        if archives.iter().any(|archive| archive.root == root) {
-            continue;
-        }
-        let name = folder.file_name().unwrap_or(folder.as_os_str());
-        let is_taken = |name: &str| {
-            taken.contains(&name) || archives.iter().any(|archive| archive.name == name)
-        };
-        let name = unique(&name.to_string_lossy(), is_taken);
-        let cache = Cache::new(cache.map(Path::to_path_buf));
-        archives.push(Archive::folder(name, root.to_string(), cache));
-    }
-}
-
-fn unique(name: &str, is_taken: impl Fn(&str) -> bool) -> String {
-    let mut candidate = name.to_string();
-    let mut number = 1;
-    while is_taken(&candidate) {
-        number += 1;
-        candidate = format!("{name} {number}");
-    }
-    candidate
-}
-
-/// Collections of all `archives`, in the same order, and what searches them as one. No
-/// two may have the same root.
-pub fn open(archives: Vec<Archive>) -> (Vec<Box<dyn Collection>>, Box<dyn Finder>) {
-    let mut catalog = Catalog::new(Native(archives.iter().map(Root::of).collect()));
-    let (mut members, mut lists) = (vec![], vec![]);
-    for archive in archives {
-        members.push(Member {
-            source: catalog.add((archive.source)(&archive.root)),
-            name: archive.name,
-            root: archive.root,
-            shows_authors: archive.shows_authors,
-        });
-        lists.push(archive.list);
-    }
+/// Collections of all `archives`, in the same order, and what searches them as one.
+/// Those with the root of an earlier one are left out. Downloads go below `caches`.
+pub fn open(
+    archives: Vec<Archive>,
+    caches: Option<&Path>,
+) -> (Vec<Box<dyn Collection>>, Box<dyn Finder>) {
+    let archives = without_repeated(archives);
+    let roots = archives.iter().map(|it| Root::of(it, caches));
+    let mut catalog = Catalog::new(Native(roots.collect()));
+    let members = archives.into_iter().map(|archive| Member {
+        source: catalog.add(archive.source()),
+        archive,
+    });
+    let members: Vec<_> = members.collect();
     let library = Arc::new(Library { catalog, members });
-    let shelves = lists.into_iter().enumerate().map(|(member, list)| {
+    let shelves = (0..library.members.len()).map(|member| {
         let library = Arc::clone(&library);
-        Box::new(Shelf::new(library, member, list)) as Box<dyn Collection>
+        Box::new(Shelf::new(library, member)) as Box<dyn Collection>
     });
     (shelves.collect(), Box::new(Arc::clone(&library)))
+}
+
+fn without_repeated(archives: Vec<Archive>) -> Vec<Archive> {
+    let mut roots = HashSet::new();
+    let mut archives = archives;
+    archives.retain(|archive| roots.insert(archive.root.clone()));
+    archives
 }
 
 /// The catalog, and what is in it.
@@ -121,9 +62,7 @@ struct Library {
 
 struct Member {
     source: SourceId,
-    name: String,
-    root: String,
-    shows_authors: bool,
+    archive: Archive,
 }
 
 impl Library {
@@ -194,7 +133,7 @@ impl Library {
         self.load(&id).or_else(|why| match why.kind() {
             // On disk may be tunes of other computers with such a name.
             io::ErrorKind::InvalidData => {
-                let address = format!("{}/{path}", self.members[member].root);
+                let address = format!("{}/{path}", self.members[member].archive.root);
                 let bytes = path_on_disk(&address).and_then(|file| read(file).ok());
                 Ok(Module::new(address, bytes.ok_or(why)?))
             }
@@ -256,10 +195,10 @@ struct Root {
 }
 
 impl Root {
-    fn of(archive: &Archive) -> Self {
+    fn of(archive: &Archive, caches: Option<&Path>) -> Self {
         Self {
             address: archive.root.clone(),
-            cache: archive.cache.clone(),
+            cache: archive.cache(caches),
             drive: Drive::default(),
         }
     }
@@ -312,7 +251,7 @@ impl Wake for Sleeper {
 
 /// The result of `future`. A [`Native`] host never makes it wait, but another thread that
 /// loads the same may.
-pub fn wait<T>(future: impl Future<Output = T>) -> T {
+fn wait<T>(future: impl Future<Output = T>) -> T {
     let mut future = pin!(future);
     let waker = Waker::from(Arc::new(Sleeper(thread::current())));
     let mut context = Context::from_waker(&waker);
@@ -328,17 +267,15 @@ pub fn wait<T>(future: impl Future<Output = T>) -> T {
 struct Shelf {
     library: Arc<Library>,
     member: usize,
-    list: Option<Box<List>>,
     /// Held while loading, for others to tell, and look at what is here meanwhile.
     loading: Mutex<()>,
 }
 
 impl Shelf {
-    fn new(library: Arc<Library>, member: usize, list: Option<Box<List>>) -> Self {
+    fn new(library: Arc<Library>, member: usize) -> Self {
         Self {
             library,
             member,
-            list,
             loading: Mutex::default(),
         }
     }
@@ -388,11 +325,11 @@ impl Shelf {
 
 impl Collection for Shelf {
     fn name(&self) -> &str {
-        &self.member().name
+        &self.member().archive.name
     }
 
     fn list(&self, folder: &str) -> io::Result<Vec<Entry>> {
-        if let Some(entries) = self.list.as_ref().and_then(|list| list(folder)) {
+        if let Some(entries) = self.member().archive.list(folder) {
             let mut entries = entries?;
             entries.retain(|entry| entry.kind == Kind::Folder || self.id(&entry.path).is_some());
             return Ok(entries);
@@ -445,7 +382,7 @@ impl Collection for Shelf {
         let tune = self.id(&entry.path).and_then(|id| self.catalog().tune(&id));
         let (author, about) = tune.map_or((None, None), |tune| (tune.author, tune.about));
         match (author, about) {
-            (Some(author), _) if self.member().shows_authors => {
+            (Some(author), _) if self.member().archive.shows_authors => {
                 format!("{} - {author}", entry.name)
             }
             (_, Some(about)) => format!("{} - {about}", without_extension(&entry.name)),
@@ -482,11 +419,12 @@ fn without_extension(name: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{KeptBy, add_folders};
     use super::*;
     use crate::browser::Browser;
     use crate::browser::testing::enter;
     use crate::collection::testing::{DEADLINE, TempFolder, collection_contract_tests, wait_until};
-    use retro_catalog::{File, Layout, Names, Platform, Verdict};
+    use retro_catalog::{File, Layout, Names, Platform, Source, Verdict};
     use std::fs;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -508,12 +446,11 @@ mod tests {
 
     type Library = (Vec<Box<dyn Collection>>, Box<dyn Finder>);
 
-    /// Folders of the user's own, with notes kept in `cache`.
-    fn library(folders: &[PathBuf], cache: Option<&TempFolder>) -> Library {
+    /// Folders of the user's own, with notes kept below `caches`.
+    fn library(folders: &[PathBuf], caches: Option<&TempFolder>) -> Library {
         let mut archives = vec![];
-        let cache = cache.map(TempFolder::path);
-        add_folders(&mut archives, folders, cache, &[]);
-        open(archives)
+        add_folders(&mut archives, folders, &[]);
+        open(archives, caches.map(TempFolder::path))
     }
 
     fn open_folder(folder: &TempFolder) -> Box<dyn Collection> {
@@ -540,30 +477,6 @@ mod tests {
     fn found(collection: &dyn Collection, query: &str) -> Vec<String> {
         let hits = collection.search(query).unwrap().hits;
         hits.into_iter().map(|entry| entry.path).collect()
-    }
-
-    // Invariant: names are only for the screen, and no two are the same.
-    #[test]
-    fn folders_with_the_same_name_are_numbered() {
-        let folders = [
-            "/a/Music",
-            "/b/Music/",
-            "/a/Music/",
-            "/c/HVSC",
-            "/d/Music",
-            "/",
-        ];
-        let mut archives = vec![];
-        add_folders(&mut archives, &folders.map(PathBuf::from), None, &["HVSC"]);
-        let names = archives.iter().map(|it| (&*it.name, &*it.root));
-        let expected = [
-            ("Music", "/a/Music"),
-            ("Music 2", "/b/Music"),
-            ("HVSC 2", "/c/HVSC"),
-            ("Music 3", "/d/Music"),
-            ("/", ""),
-        ];
-        assert_eq!(names.collect::<Vec<_>>(), expected);
     }
 
     #[test]
@@ -732,26 +645,26 @@ mod tests {
         folder.write("a.sid", sid("Delta", "", 1));
         let mut archives = vec![];
         let notes = cache.path().join("file");
-        add_folders(&mut archives, &[folder.path().into()], Some(&notes), &[]);
-        let collection = open(archives).0.remove(0);
+        add_folders(&mut archives, &[folder.path().into()], &[]);
+        let collection = open(archives, Some(&notes)).0.remove(0);
         let _ = collection.prepare(false);
         let entries = collection.list("").map_err(|why| why.to_string());
         assert_eq!(entries, Ok(vec![Entry::at("a.sid", Kind::Tune)]));
         assert_eq!(found(&*collection, "delta"), ["a.sid"]);
     }
 
-    /// An archive on a server that is gone, for which `cache` has a list.
-    fn offline(cache: &Cache, list: &str) -> Archive {
+    /// An archive on a server that is gone, for which `caches` have a list.
+    fn offline(caches: &Path, list: &str) -> Archive {
         const URL: &str = "http://127.0.0.1:9";
-        cache.put(&format!("{URL}/DOCUMENTS/Songlengths.md5"), list.as_bytes());
-        Archive {
-            name: "Archive".into(),
-            root: URL.into(),
-            source: Box::new(Source::hvsc),
-            cache: cache.clone(),
-            list: None,
-            shows_authors: true,
-        }
+        let archive = Archive::new("Archive", URL, Source::hvsc)
+            .kept_in("archive", KeptBy::Address)
+            .with_authors();
+        let address = format!("{URL}/DOCUMENTS/Songlengths.md5");
+        archive
+            .cache(Some(caches))
+            .keep(&address, list.as_bytes())
+            .unwrap();
+        archive
     }
 
     /// Lists `x.song`, which needs `x.samples`, and does not come to an end before `go`.
@@ -803,17 +716,11 @@ mod tests {
             started,
             go: Mutex::new(may_go),
         }));
-        let archive = Archive {
-            name: "Made up".into(),
-            root: root.into(),
-            source: Box::new(move |root| {
-                Source::archive(root, layout.lock().unwrap().take().unwrap())
-            }),
-            cache: Cache::new(None),
-            list: None,
-            shows_authors: true,
-        };
-        (open(vec![archive]), has_started, go)
+        let archive = Archive::new("Made up", root, move |root| {
+            Source::archive(root, layout.lock().unwrap().take().unwrap())
+        });
+        let library = open(vec![archive.with_authors()], None);
+        (library, has_started, go)
     }
 
     // Invariant: results come in the order of the collections, also where a search finds
@@ -826,17 +733,11 @@ mod tests {
             folder
         });
         let mut archives = vec![];
-        add_folders(&mut archives, &[folders[0].path().into()], None, &[]);
-        archives.push(Archive {
-            name: "Archives".into(),
-            root: "ftp://127.0.0.1:9".into(),
-            source: Box::new(|root| Source::unexotica(root, |_, _| Verdict::Music)),
-            cache: Cache::new(None),
-            list: None,
-            shows_authors: false,
-        });
-        add_folders(&mut archives, &[folders[1].path().into()], None, &[]);
-        let library = open(archives);
+        add_folders(&mut archives, &[folders[0].path().into()], &[]);
+        let everything = |root: &str| Source::unexotica(root, |_, _| Verdict::Music);
+        archives.push(Archive::new("Archives", "ftp://127.0.0.1:9", everything));
+        add_folders(&mut archives, &[folders[1].path().into()], &[]);
+        let library = open(archives, None);
         prepare(&library);
         let hits = library.1.search("monkey", usize::MAX).hits;
         assert!(hits.is_sorted_by_key(|hit| hit.collection));
@@ -933,9 +834,9 @@ mod tests {
         folder.write("mine/own.sid", sid("Own", "Tester", 2));
         let checksum = Md5::digest(&shared);
         let list = format!("; /MUSICIANS/T/Tester/Shared.sid\n{checksum:x}=1:00\n");
-        let mut archives = vec![offline(&Cache::new(Some(kept.path().into())), &list)];
-        add_folders(&mut archives, &[folder.path().into()], None, &[]);
-        let (collections, finder) = open(archives);
+        let mut archives = vec![offline(kept.path(), &list)];
+        add_folders(&mut archives, &[folder.path().into()], &[]);
+        let (collections, finder) = open(archives, Some(kept.path()));
         // It has no titles, as they were never kept.
         assert!(collections[0].prepare(false).is_err());
         collections[1].prepare(false).unwrap();
@@ -988,8 +889,8 @@ mod tests {
         folder.write("a.sid", "x");
         let root = folder.path().to_str().unwrap().to_string();
         let mut archives = vec![];
-        add_folders(&mut archives, &[folder.path().into()], None, &[]);
-        let native = Native(archives.iter().map(Root::of).collect());
+        add_folders(&mut archives, &[folder.path().into()], &[]);
+        let native = Native(archives.iter().map(|it| Root::of(it, None)).collect());
         let address = format!("{root}/a.sid");
         assert_eq!(wait(native.download(&address)).unwrap(), b"x");
         let (release, held) = std::sync::mpsc::channel::<()>();

@@ -1,57 +1,174 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! The High Voltage SID Collection, online or as a local copy. The catalog knows
-//! what is in it.
+//! What there is to browse, as the frontend and the user name it.
 
-use crate::collection::{Archive, Cache, Entry, Kind, local_path, read_folder};
+use super::{Cache, Entry, Kind, local_path, read_folder};
 use retro_catalog::Source;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::{fs, io};
 
-/// Default HVSC mirror.
-pub const DEFAULT_URL: &str = "https://hvsc.brona.dk/HVSC/C64Music";
+/// Where notes about the user's own folders go, below the caches.
+const MUSIC_CACHE: &str = "music";
 
-/// What users know the collection by.
-const NAME: &str = "HVSC";
-/// The folders with music; the rest of HVSC is documents and tools.
-const TOP_FOLDERS: [&str; 3] = ["MUSICIANS", "GAMES", "DEMOS"];
+/// Somewhere to get music from: all of it a frontend has to know. The catalog does
+/// the rest, with a disk and a network from here.
+///
+/// ```
+/// use crabsid_core::{Archive, KeptBy};
+/// use retro_catalog::Source;
+///
+/// let hvsc = Archive::new("HVSC", "https://example.com/C64Music", Source::hvsc)
+///     .kept_in("hvsc", KeptBy::RootAndAddress);
+/// ```
+pub struct Archive {
+    pub(super) name: String,
+    /// What the addresses of its tunes start with, without a `/` at the end.
+    pub(super) root: String,
+    source: Box<dyn Fn(&str) -> Source + Send + Sync>,
+    /// The folder for what comes from there.
+    kept: Option<(String, KeptBy)>,
+    top: Vec<String>,
+    is_as_on_disk: bool,
+    /// File names may say little alone.
+    pub(super) shows_authors: bool,
+}
 
-/// HVSC at an `http(s)://` or `file://` URL.
-pub fn archive(base_url: &str, cache: Cache) -> Archive {
-    let base_url = base_url.trim_end_matches('/');
-    let on_disk = local_path(base_url).map(PathBuf::from);
-    let cache = match on_disk {
-        // A local copy is as quick to read as the cache would be.
-        Some(_) => Cache::new(None),
-        None => cache.section(base_url),
-    };
-    Archive {
-        name: NAME.to_string(),
-        root: base_url.to_string(),
-        source: Box::new(Source::hvsc),
-        cache,
-        list: Some(Box::new(move |folder| list(on_disk.as_deref(), folder))),
-        shows_authors: false,
+/// What finds a download again. A change loses all that users have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptBy {
+    /// Its full address.
+    Address,
+    /// Its path below the root, which so may move to another server.
+    Path,
+    /// Its full address, in a folder for each root, as for mirrors.
+    RootAndAddress,
+}
+
+impl Archive {
+    /// Shown as `name`. The addresses of all its tunes start with `root`, which `source`
+    /// gets without any `/` at the end.
+    ///
+    /// Of several with one root, a session has only the first.
+    pub fn new(
+        name: &str,
+        root: &str,
+        source: impl Fn(&str) -> Source + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            root: root.trim_end_matches('/').into(),
+            source: Box::new(source),
+            kept: None,
+            top: vec![],
+            is_as_on_disk: false,
+            shows_authors: false,
+        }
+    }
+
+    /// Keeps downloads in this `folder` of [`Settings::caches`](crate::Settings::caches).
+    /// Otherwise nothing is kept.
+    #[must_use]
+    pub fn kept_in(self, folder: &str, by: KeptBy) -> Self {
+        let kept = Some((folder.into(), by));
+        Self { kept, ..self }
+    }
+
+    /// Shows these `folders` at the top, and no others. They need no index, so nobody
+    /// has to wait for it there.
+    #[must_use]
+    pub fn with_top(self, folders: &[&str]) -> Self {
+        let top = folders.iter().map(ToString::to_string).collect();
+        Self { top, ..self }
+    }
+
+    /// If the root is a `file://` URL, shows folders as they really are, which may be
+    /// less or more than the index says. Nothing is kept, as the disk is as quick.
+    #[must_use]
+    pub fn as_on_disk(self) -> Self {
+        Self {
+            is_as_on_disk: true,
+            ..self
+        }
+    }
+
+    /// Shows authors beside the names of files.
+    #[must_use]
+    pub fn with_authors(self) -> Self {
+        Self {
+            shows_authors: true,
+            ..self
+        }
+    }
+
+    /// What the catalog makes of the root.
+    pub(super) fn source(&self) -> Source {
+        (self.source)(&self.root)
+    }
+
+    /// For what comes from there, below `caches`.
+    pub(crate) fn cache(&self, caches: Option<&Path>) -> Cache {
+        let nothing = Cache::new(None);
+        if self.on_disk().is_some() {
+            return nothing;
+        }
+        let Some((folder, by)) = &self.kept else {
+            return nothing;
+        };
+        let cache = Cache::new(caches.map(|caches| caches.join(folder)));
+        match by {
+            KeptBy::Address => cache,
+            KeptBy::Path => cache.below(&self.root),
+            KeptBy::RootAndAddress => cache.section(&self.root),
+        }
+    }
+
+    /// Where to look for folders, instead of in the index.
+    fn on_disk(&self) -> Option<&Path> {
+        let path = local_path(&self.root).filter(|_| self.is_as_on_disk);
+        path.map(Path::new)
+    }
+
+    /// Lists a folder that is not shown as the catalog would.
+    pub(super) fn list(&self, folder: &str) -> Option<io::Result<Vec<Entry>>> {
+        if folder.is_empty() && !self.top.is_empty() {
+            let folders = self.top.iter();
+            let folders = folders.map(|name| Entry::new("", name, Kind::Folder));
+            return Some(Ok(folders.collect()));
+        }
+        let top = self.on_disk()?;
+        Some(read_folder(top, folder, |_| true))
     }
 }
 
-/// The top without the list of tunes, and folders of a local copy as they really are,
-/// which may be less or more than its list says.
-fn list(on_disk: Option<&Path>, folder: &str) -> Option<io::Result<Vec<Entry>>> {
-    if folder.is_empty() {
-        let folders = TOP_FOLDERS.map(|name| Entry::new("", name, Kind::Folder));
-        return Some(Ok(folders.into()));
+/// Adds the user's `folders`, each once. They are called what they are on disk, with a
+/// number if that name is `taken` or used before.
+pub fn add_folders(archives: &mut Vec<Archive>, folders: &[PathBuf], taken: &[&str]) {
+    for folder in folders {
+        let root = folder.to_string_lossy();
+        let root = root.trim_end_matches('/');
+        if archives.iter().any(|archive| archive.root == root) {
+            continue;
+        }
+        let name = folder.file_name().unwrap_or(folder.as_os_str());
+        let is_taken = |name: &str| {
+            taken.contains(&name) || archives.iter().any(|archive| archive.name == name)
+        };
+        let name = unique(&name.to_string_lossy(), is_taken);
+        let archive = Archive::new(&name, root, Source::files);
+        // Only notes: the music is here already.
+        archives.push(archive.kept_in(MUSIC_CACHE, KeptBy::Address));
     }
-    on_disk.map(|top| read_folder(top, folder, |_| true))
 }
 
-/// Earlier versions kept the databases straight in crabsid's cache folder, with
-/// accented letters garbled.
-pub fn remove_outdated_cache(folder: &Path) {
-    for name in ["STIL.txt", "Songlengths.md5"] {
-        let _ = fs::remove_file(folder.join(name));
+fn unique(name: &str, is_taken: impl Fn(&str) -> bool) -> String {
+    let mut candidate = name.to_string();
+    let mut number = 1;
+    while is_taken(&candidate) {
+        number += 1;
+        candidate = format!("{name} {number}");
     }
+    candidate
 }
 
 #[cfg(test)]
@@ -62,8 +179,8 @@ mod tests {
     use crate::engine::TuneInfo;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
-    use std::thread;
     use std::time::Duration;
+    use std::{fs, thread};
 
     const STIL: &str = "DOCUMENTS/STIL.txt";
     const SONGLENGTHS: &str = "DOCUMENTS/Songlengths.md5";
@@ -109,16 +226,19 @@ mod tests {
     }
 
     fn open(folder: &TempFolder) -> Box<dyn Collection> {
-        hvsc(
-            &format!("file://{}/", folder.path().display()),
-            Cache::new(None),
-        )
+        hvsc(&format!("file://{}/", folder.path().display()), None)
     }
 
-    fn hvsc(url: &str, cache: Cache) -> Box<dyn Collection> {
-        crate::collection::open(vec![archive(url, cache)])
-            .0
-            .remove(0)
+    fn archive(url: &str) -> Archive {
+        Archive::new("HVSC", url, Source::hvsc)
+            .kept_in("hvsc", KeptBy::RootAndAddress)
+            .with_top(&["MUSICIANS", "GAMES", "DEMOS"])
+            .as_on_disk()
+    }
+
+    fn hvsc(url: &str, caches: Option<&Path>) -> Box<dyn Collection> {
+        let archives = vec![archive(url)];
+        crate::collection::open(archives, caches).0.remove(0)
     }
 
     fn tune() -> Entry {
@@ -290,7 +410,7 @@ mod tests {
     }
 
     fn cached(url: &str, folder: &TempFolder) -> Box<dyn Collection> {
-        hvsc(url, Cache::new(Some(folder.path().to_path_buf())))
+        hvsc(url, Some(folder.path()))
     }
 
     #[test]
@@ -364,15 +484,93 @@ mod tests {
         assert_eq!(cached(&other, &folder).fetch(TUNE).unwrap().bytes, SID);
     }
 
+    // Invariant: names are only for the screen, and no two are the same.
     #[test]
-    fn only_the_outdated_cache_is_removed() {
-        let folder = TempFolder::new();
-        for name in ["STIL.txt", "Songlengths.md5", "hvsc/keep"] {
-            folder.write(name, "x");
+    fn folders_with_the_same_name_are_numbered() {
+        let folders = [
+            "/a/Music",
+            "/b/Music/",
+            "/a/Music/",
+            "/c/HVSC",
+            "/d/Music",
+            "/",
+        ];
+        let mut archives = vec![];
+        add_folders(&mut archives, &folders.map(PathBuf::from), &["HVSC"]);
+        let names = archives.iter().map(|it| (&*it.name, &*it.root));
+        let expected = [
+            ("Music", "/a/Music"),
+            ("Music 2", "/b/Music"),
+            ("HVSC 2", "/c/HVSC"),
+            ("Music 3", "/d/Music"),
+            ("/", ""),
+        ];
+        assert_eq!(names.collect::<Vec<_>>(), expected);
+    }
+
+    // Invariant: a change of version loses no downloads. By the MD5 of `http://a`, of
+    // `http://a/x` and of `x`.
+    macro_rules! place_tests {
+        ($($name:ident: $by:expr => $path:expr,)*) => {
+            $(
+                #[test]
+                fn $name() {
+                    let caches = TempFolder::new();
+                    let archive = Archive::new("", "http://a/", Source::hvsc).kept_in("in", $by);
+                    archive.cache(Some(caches.path())).keep("http://a/x", b"").unwrap();
+                    assert!(caches.path().join($path).is_file());
+                }
+            )*
+        };
+    }
+
+    place_tests! {
+        address_is_a_place: KeptBy::Address => "in/d84b21f2273fee2c45076e52451bc4a7",
+        path_is_a_place: KeptBy::Path => "in/9dd4e461268c8034f5c8564e155c67a6",
+        each_root_has_places:
+            KeptBy::RootAndAddress => "in/82795f11d2315ac2703b14c5f8020886/d84b21f2273fee2c45076e52451bc4a7",
+    }
+
+    #[test]
+    fn nothing_is_kept_without_a_place() {
+        const ADDRESS: &str = "http://a/x";
+        let caches = TempFolder::new();
+        let homeless = Archive::new("", "http://a", Source::hvsc);
+        for (archive, caches) in [
+            (homeless, Some(caches.path())),
+            (archive("http://a"), None),
+            (archive("file:///a"), Some(caches.path())),
+        ] {
+            let cache = archive.cache(caches);
+            cache.keep(ADDRESS, b"").unwrap();
+            assert_eq!(cache.kept(ADDRESS), None);
         }
-        remove_outdated_cache(folder.path());
-        let left: Vec<_> = fs::read_dir(folder.path()).unwrap().flatten().collect();
-        assert_eq!(left.len(), 1);
-        assert!(folder.path().join("hvsc/keep").exists());
+        assert_eq!(fs::read_dir(caches.path()).unwrap().count(), 0);
+    }
+
+    // Invariant: each root is there once, or a search would find its tunes in the wrong
+    // collection.
+    #[test]
+    fn repeated_roots_are_left_out() {
+        let folder = small_hvsc(b"Title");
+        let url = format!("file://{}", folder.path().display());
+        let named = |name, url: &str| Archive::new(name, url, Source::hvsc);
+        let archives = vec![
+            named("One", &url),
+            named("Again", &format!("{url}/")),
+            named("Other", "file:///nowhere"),
+        ];
+        let (collections, finder) = crate::collection::open(archives, None);
+        let names: Vec<_> = collections.iter().map(|it| it.name()).collect();
+        assert_eq!(names, ["One", "Other"]);
+        assert_eq!(finder.members(), 2);
+        collections[0].prepare(false).unwrap();
+        assert_eq!(finder.search("title", 9).hits[0].collection, 0);
+    }
+
+    #[test]
+    fn archives_can_change_threads() {
+        fn check<T: Send>() {}
+        check::<Archive>();
     }
 }

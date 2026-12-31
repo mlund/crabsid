@@ -8,7 +8,7 @@
 //! so that no frontend can get it wrong.
 
 use crate::browser::{Browser, News, View};
-use crate::collection::{self, Collection, Finder, Kind, LocalFiles};
+use crate::collection::{self, Archive, Collection, Finder, Kind, LocalFiles};
 use crate::engine::{EngineError, Frame, TuneInfo, Voices};
 use crate::platform;
 use crate::player::Player;
@@ -33,17 +33,19 @@ const WHILE_PLAYING: Duration = Duration::from_millis(200);
 /// Where the program keeps its files, below the user's folders.
 const FOLDER: &str = "crabsid";
 
-/// Where it keeps what it knows about the user's music, below its cache folder.
-const MUSIC_CACHE: &str = "music";
-
 /// What to play, and with what.
 pub struct Settings {
     /// Preferences for each kind of computer.
     pub platforms: platform::Settings,
     /// Of the audio output, which the caller provides.
     pub sample_rate: u32,
-    /// Loaded if it exists, and otherwise made up.
+    /// What to browse and search, in this order. Without any, there are only the user's
+    /// own files.
+    pub archives: Vec<Archive>,
+    /// Loaded if it exists, and otherwise made with the starter tunes.
     pub playlist: PathBuf,
+    /// Lines for a new playlist: addresses, with `@` and a number for a subsong.
+    pub starter_tunes: Vec<String>,
     /// Added to the playlist.
     pub files: Vec<PathBuf>,
     /// For tunes whose length is not known.
@@ -58,12 +60,14 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// The user's own playlist, home and cache.
+    /// The user's own playlist, home and cache, but no archives or starter tunes.
     pub fn new(platforms: platform::Settings, sample_rate: u32) -> Self {
         let config = dirs::config_dir().unwrap_or_else(|| PathBuf::from("."));
         Self {
             platforms,
             sample_rate,
+            archives: vec![],
+            starter_tunes: vec![],
             playlist: config.join(FOLDER).join("playlist.m3u"),
             files: vec![],
             default_length: DEFAULT_LENGTH,
@@ -193,8 +197,8 @@ impl Session {
     /// # Errors
     /// The playlist cannot be read, or a tune that has to play does not.
     pub fn open(settings: Settings, start: Start) -> Result<Self, OpenError> {
-        let kit = settings.platforms.install(settings.caches.as_deref());
-        let playlist = Playlist::load_or_create(&settings.playlist, &kit.starter_tunes);
+        let kit = settings.platforms.install();
+        let playlist = Playlist::load_or_create(&settings.playlist, &settings.starter_tunes);
         let mut playlist = playlist.map_err(OpenError::Playlist)?;
         let mut is_modified = false;
         for file in &settings.files {
@@ -202,18 +206,12 @@ impl Session {
         }
 
         let formats = Arc::new(kit.formats);
-        let mut archives = kit.archives;
+        let mut archives = settings.archives;
         // Some may be remembered from a build that could play them.
         if kit.plays_folders {
-            let cache = settings.caches.map(|caches| caches.join(MUSIC_CACHE));
-            collection::add_folders(
-                &mut archives,
-                &settings.music,
-                cache.as_deref(),
-                &[LocalFiles::NAME],
-            );
+            collection::add_folders(&mut archives, &settings.music, &[LocalFiles::NAME]);
         }
-        let (mut collections, finder) = collection::open(archives);
+        let (mut collections, finder) = collection::open(archives, settings.caches.as_deref());
         if let Some(home) = settings.home {
             collections.push(Box::new(LocalFiles::new(home, Arc::clone(&formats))));
         }

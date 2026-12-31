@@ -6,6 +6,7 @@ use super::*;
 use crate::collection::testing::{Gate, Shelf, TempFolder, wait_until};
 use crate::engine::Progress;
 use crate::engine::testing::{FakeEngine, SAMPLE_RATE};
+use retro_catalog::Source;
 use std::sync::Mutex;
 
 /// A playlist of tunes on a [`shelf`].
@@ -543,6 +544,7 @@ fn only_sessions_that_play_on_load_indexes() {
     ] {
         let home = Some(folder.path().to_path_buf());
         let settings = Settings {
+            archives: vec![gone("Archive")],
             home,
             ..settings(&folder)
         };
@@ -553,19 +555,66 @@ fn only_sessions_that_play_on_load_indexes() {
 
 /// Settings that keep away from the user's own files, and from the network.
 fn settings(folder: &TempFolder) -> Settings {
-    let platforms = platform::Settings {
-        #[cfg(feature = "c64")]
-        c64: platform::C64Settings {
-            hvsc_url: "file:///nowhere".into(),
-            ..Default::default()
-        },
-    };
     Settings {
         playlist: folder.path().join("list.m3u"),
         caches: None,
         home: None,
-        ..Settings::new(platforms, SAMPLE_RATE)
+        ..Settings::new(platform::Settings::default(), SAMPLE_RATE)
     }
+}
+
+fn names(session: &Session) -> Vec<String> {
+    let rows = session.view().rows.into_iter();
+    rows.map(|(name, _)| name).collect()
+}
+
+/// An archive that is not there.
+fn gone(name: &str) -> Archive {
+    Archive::new(name, "file:///nowhere", Source::hvsc)
+}
+
+// Invariant: what there is to browse is for the frontend to say, on any platform.
+#[test]
+fn only_given_archives_are_there() {
+    let folder = TempFolder::new();
+    let open = |archives, home| {
+        let settings = Settings {
+            archives,
+            home,
+            ..settings(&folder)
+        };
+        Session::open(settings, Start::Idle).unwrap()
+    };
+    let home = Some(folder.path().to_path_buf());
+    assert!(names(&open(vec![], None)).is_empty());
+    let one = names(&open(vec![gone("One")], home));
+    assert_eq!(one, ["One", "Local files"]);
+}
+
+#[test]
+fn new_playlists_have_the_starter_tunes() {
+    let folder = TempFolder::new();
+    let settings = || Settings {
+        starter_tunes: vec!["http://127.0.0.1:9/a.sid@2".into()],
+        ..settings(&folder)
+    };
+    let sources = |session: Session| {
+        let entries = session.playlist().entries.iter();
+        let entries = entries.map(|entry| (entry.source.clone(), entry.subsong));
+        entries.collect::<Vec<_>>()
+    };
+    let new = Session::open(settings(), Start::Idle).unwrap();
+    assert_eq!(sources(new), [("http://127.0.0.1:9/a.sid".into(), Some(2))]);
+    folder.write("list.m3u", "#EXTM3U");
+    let existing = Session::open(settings(), Start::Idle).unwrap();
+    assert_eq!(sources(existing), []);
+}
+
+// A frontend may open its session on another thread.
+#[test]
+fn settings_can_change_threads() {
+    fn check<T: Send>() {}
+    check::<Settings>();
 }
 
 #[cfg(feature = "c64")]
@@ -576,17 +625,23 @@ fn named_folders_are_collections_of_their_own() {
         music: vec![
             "/a/Music".into(),
             "/b/Music".into(),
+            "/b/Archive".into(),
             "/c/Local files".into(),
         ],
+        archives: vec![gone("Archive")],
         home: Some(folder.path().into()),
         ..settings(&folder)
     };
-    let session = Session::open(settings, Start::Idle).unwrap();
-    let rows = session.view().rows.into_iter().map(|(name, _)| name);
-    let mut names: Vec<_> = rows.collect();
-    // Those of the platforms depend on the build.
-    names.retain(|name| !["HVSC", "UnExoticA", "Modland"].contains(&&**name));
-    assert_eq!(names, ["Music", "Music 2", "Local files 2", "Local files"]);
+    let names = names(&Session::open(settings, Start::Idle).unwrap());
+    let expected = [
+        "Archive",
+        "Music",
+        "Music 2",
+        "Archive 2",
+        "Local files 2",
+        "Local files",
+    ];
+    assert_eq!(names, expected);
 }
 
 // Invariant: no tune is offered that cannot play. The folder may be remembered from

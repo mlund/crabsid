@@ -3,6 +3,7 @@
 
 //! The command line, and what it means for a session.
 
+use crate::archives;
 use clap::Parser;
 #[cfg(feature = "c64")]
 use crabsid_core::{C64Settings, Chip, Sampling};
@@ -70,7 +71,7 @@ struct C64Args {
     chip: Option<u16>,
 
     /// HVSC mirror base URL
-    #[arg(long, default_value_t = C64Settings::default().hvsc_url)]
+    #[arg(long, default_value = archives::HVSC)]
     hvsc_url: String,
 
     /// Audio resampling method: fast, interpolate, resample, resample-fast, two-pass
@@ -109,11 +110,17 @@ impl Args {
 
     /// The settings, for an audio output with this sample rate.
     pub fn settings(self, sample_rate: u32) -> Settings {
+        let archives = archives::all(
+            #[cfg(feature = "c64")]
+            &self.c64.hvsc_url,
+        );
         let platforms = PlatformSettings {
             #[cfg(feature = "c64")]
             c64: self.c64.settings(),
         };
         let mut settings = Settings::new(platforms, sample_rate);
+        settings.archives = archives;
+        settings.starter_tunes = archives::starter_tunes();
         settings.files = self.files;
         settings.music = self.music;
         settings.default_length = Duration::from_secs(self.playtime);
@@ -132,7 +139,6 @@ impl C64Args {
                 MODEL_8580 => Chip::Mos8580,
                 _ => Chip::Mos6581,
             }),
-            hvsc_url: self.hvsc_url,
             sampling: self.sampling,
             ekv: self.ekv,
         }
@@ -232,7 +238,6 @@ mod tests {
         chip_6581: ["-c", "6581"] => |it| it.chip = Some(Chip::Mos6581);
         any_other_chip: ["-c", "1"] => |it| it.chip = Some(Chip::Mos6581);
         ekv: ["--ekv"] => |it| it.ekv = true;
-        mirror: ["--hvsc-url", "file:///hvsc"] => |it| it.hvsc_url = "file:///hvsc".into();
         fast: ["--sampling", "fast"] => |it| it.sampling = Sampling::Fast;
         interpolate: ["--sampling", "Interpolate"] => |it| it.sampling = Sampling::Interpolate;
         resample: ["--sampling", "resample"] => |it| it.sampling = Sampling::Resample;

@@ -26,10 +26,10 @@ proptest = { version = "1", default-features = false, features = ["std"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]
-default = ["c64", "amiga"]
+default = ["c64", "amiga", "ftp"]
 # Platforms; nothing outside src/platform may need one.
 c64 = ["dep:mos6502", "dep:residfp"]
-amiga = ["dep:uade", "ftp"]
+amiga = ["dep:uade"]
 # Collections and playlists with `ftp://` addresses.
 ftp = ["dep:suppaftp"]
 # Sound through the system's default output, for those without one of their own.
@@ -39,4 +39,5 @@ testing = []
 
 [[example]]
 name = "play"
-required-features = ["cpal"]
+# Its only archive has C64 tunes.
+required-features = ["cpal", "c64"]
