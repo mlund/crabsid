@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! A whole player in one file: finds a tune, and plays from there.
+//! A whole player for C64 tunes in one file: finds one in HVSC, and plays from there.
 //!
 //! Give the way there, one name or beginning of a name at a time:
 //!

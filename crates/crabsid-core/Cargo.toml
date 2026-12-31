@@ -39,4 +39,5 @@ testing = []
 
 [[example]]
 name = "play"
-required-features = ["cpal"]
+# Its only archive has C64 tunes.
+required-features = ["cpal", "c64"]
