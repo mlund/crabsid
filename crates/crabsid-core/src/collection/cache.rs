@@ -14,7 +14,6 @@ const PARTIAL: &str = "partial";
 /// Downloaded files, exactly as they came.
 ///
 /// Problems with the disk are no errors where the file can be downloaded again.
-#[derive(Clone)]
 pub struct Cache {
     /// Where to keep files; without it, nothing is kept.
     folder: Option<PathBuf>,

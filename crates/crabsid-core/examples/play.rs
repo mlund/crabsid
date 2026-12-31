@@ -11,10 +11,15 @@
 //!
 //! Without a tune at the end, it lists what there is.
 
-use crabsid_core::{AudioOutput, Kind, PlatformSettings, Session, Settings, Start};
+use crabsid_core::{
+    Archive, AudioOutput, KeptBy, Kind, PlatformSettings, Session, Settings, Start,
+};
+use retro_catalog::Source;
 use std::error::Error;
 use std::thread;
 use std::time::Duration;
+
+const HVSC: &str = "https://hvsc.brona.dk/HVSC/C64Music";
 
 /// Loads and plays whatever is due, and says when to look again. Tells of
 /// problems, and carries on.
@@ -69,6 +74,9 @@ fn play(session: &mut Session) {
 fn main() -> Result<(), Box<dyn Error>> {
     let audio = AudioOutput::probe()?;
     let mut settings = Settings::new(PlatformSettings::default(), audio.sample_rate);
+    let hvsc = Archive::new("HVSC", HVSC, Source::hvsc);
+    // Where CrabSID has it, too, so that nobody downloads it twice.
+    settings.archives = vec![hvsc.kept_in("hvsc", KeptBy::RootAndAddress)];
     // Leaves the user's playlist alone: this one does not exist, nor is it saved.
     settings.playlist = "example.m3u".into();
     let mut session = Session::open(settings, Start::Idle)?;

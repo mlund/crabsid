@@ -5,6 +5,7 @@
 
 #![deny(missing_docs)]
 
+mod archives;
 mod cli;
 mod config;
 mod tui;
@@ -27,6 +28,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Probe the audio device first so engines render at the device rate.
     let audio = AudioOutput::probe()?;
     let settings = args.settings(audio.sample_rate);
+    #[cfg(feature = "c64")]
+    if let Some(caches) = &settings.caches {
+        archives::remove_outdated_cache(caches);
+    }
     let mut session = Session::open(settings, start).map_err(plain)?;
     if is_new {
         // Not only at the end, which closing the terminal would skip.

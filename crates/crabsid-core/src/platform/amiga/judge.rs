@@ -1,29 +1,21 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! `UnExoticA`, the archive of Amiga game and demo music. The catalog knows it, but not
-//! what is music in it.
+//! Tells the catalog what is music in an archive that has other files, too.
 
 use super::Uade;
-use crate::collection::{Archive, KeptBy};
 use crate::engine::{Format, LARGEST_FILE};
-use retro_catalog::{Source, Verdict};
+use retro_catalog::Verdict;
 
-const ROOT: &str = "ftp://ftp.exotica.org.uk/pub/exotica/media/audio/UnExoticA";
-
-pub fn archive() -> Archive {
-    archive_at(ROOT)
+/// Tells music for the Amiga by the name of a file and its contents, as
+/// [`Source::unexotica`](retro_catalog::Source::unexotica) wants it. Takes a moment to
+/// make.
+pub fn judge() -> impl Fn(&str, &[u8]) -> Verdict + Send + Sync + 'static {
+    let uade = Uade::new();
+    move |name, bytes| verdict(&uade, name, bytes)
 }
 
-fn archive_at(root: &str) -> Archive {
-    let source = |root: &str| {
-        let uade = Uade::new();
-        Source::unexotica(root, move |name, bytes| judge(&uade, name, bytes))
-    };
-    Archive::new("UnExoticA", root, source).kept_in("unexotica", KeptBy::Path)
-}
-
-fn judge(uade: &Uade, name: &str, bytes: &[u8]) -> Verdict {
+fn verdict(uade: &Uade, name: &str, bytes: &[u8]) -> Verdict {
     if bytes.len() as u64 > LARGEST_FILE {
         Verdict::No
     } else if uade.recognises(name, bytes) {
@@ -45,30 +37,37 @@ mod tests {
     use crate::browser::Browser;
     use crate::browser::testing::enter;
     use crate::collection::testing::TempFolder;
-    use crate::collection::{Collection, Finder, Kind, open};
+    use crate::collection::{Archive, Collection, Finder, KeptBy, Kind, open};
     use crate::engine::testing::{SAMPLE_RATE, render};
     use crate::engine::{Module, SILENCE};
+    use retro_catalog::Source;
     use std::sync::Arc;
     use uade::players::Players;
     use uade::{CompanionFiles, CompanionPath};
 
+    const ROOT: &str = "ftp://ftp.exotica.org.uk/pub/exotica/media/audio/UnExoticA";
     /// Nobody answers there.
     const OFFLINE: &str = "ftp://127.0.0.1:9/UnExoticA";
     /// In the catalog's index.
     const GOLF: &str = "Game/Fulton_Douglas/Will_Harveys_Zany_Golf.lha";
     const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
 
+    fn archive(root: &str) -> Archive {
+        let source = |root: &str| Source::unexotica(root, judge());
+        Archive::new("UnExoticA", root, source).kept_in("unexotica", KeptBy::Path)
+    }
+
     /// Folders for downloads, where an earlier version kept `golf`.
     fn kept(golf: &[u8]) -> TempFolder {
         let caches = TempFolder::new();
-        let cache = archive().cache(Some(caches.path()));
+        let cache = archive(ROOT).cache(Some(caches.path()));
         cache.keep(&format!("{ROOT}/{GOLF}"), golf).unwrap();
         caches
     }
 
     /// As after a start without a network.
     fn offline(caches: &TempFolder) -> (Box<dyn Collection>, Box<dyn Finder>) {
-        let (mut collections, finder) = open(vec![archive_at(OFFLINE)], Some(caches.path()));
+        let (mut collections, finder) = open(vec![archive(OFFLINE)], Some(caches.path()));
         (collections.remove(0), finder)
     }
 
@@ -187,7 +186,7 @@ mod tests {
             $(
                 #[test]
                 fn $name() {
-                    assert_eq!(judge(&Uade::new(), $file, $content), $expected);
+                    assert_eq!(judge()($file, $content), $expected);
                 }
             )*
         };
@@ -203,11 +202,11 @@ mod tests {
         largest_files_are: "fp.title", &vec![1; LARGEST_FILE as usize] => Verdict::Music,
     }
 
-    /// Asks the real server, so run it by hand with `--ignored`.
+    /// Asks the real server, so run it by hand with `--ignored`, and with FTP.
     #[test]
     #[ignore = "needs the network"]
     fn real_tune_in_two_files_plays() {
-        let collection = open(vec![archive()], None).0.remove(0);
+        let collection = open(vec![archive(ROOT)], None).0.remove(0);
         let entries = collection.list("Game/Huelsbeck_Chris/Monkey_Island.lha");
         let entries = entries.unwrap();
         assert_eq!(entries.len(), 1);

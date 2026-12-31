@@ -39,9 +39,13 @@
 //! # Ok::<(), crabsid_core::OpenError>(())
 //! ```
 //!
+//! It knows no archives on its own: give it those to browse as an [`Archive`] each, in
+//! [`Settings::archives`].
+//!
 //! # Features
 //!
 //! - `c64` and `amiga`, both on by default: the music to play.
+//! - `ftp`, on by default: archives and playlists with `ftp://` addresses.
 //! - `cpal`: `AudioOutput`, for those without a sound output of their own.
 //! - `testing`: sessions with fake tunes, for the tests of frontends.
 
@@ -75,6 +79,8 @@ pub use browser::View;
 pub use collection::{Archive, KeptBy, Kind};
 pub use engine::{EngineError, Frame, Trace, TuneInfo, Voice, Voices};
 pub use platform::Settings as PlatformSettings;
+#[cfg(feature = "amiga")]
+pub use platform::amiga_judge;
 #[cfg(feature = "c64")]
 pub use platform::{C64Settings, Chip, Sampling};
 pub use playlist::{Playlist, PlaylistEntry};

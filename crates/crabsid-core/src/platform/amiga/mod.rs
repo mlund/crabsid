@@ -5,41 +5,23 @@
 
 mod companions;
 mod engine;
+mod judge;
 mod resample;
 mod scopes;
 mod subsongs;
-mod unexotica;
 
 use super::Kit;
-use crate::collection::{Archive, KeptBy};
 use crate::engine::{Engine, EngineError, Format, LARGEST_FILE, Module};
 use companions::{Companions, file_name};
 use engine::UadeEngine;
-use retro_catalog::Source;
+pub use judge::judge;
 use std::sync::Arc;
 use uade::players::Players;
 use uade::{NotDetected, PlayerCatalog};
 
 /// Sets up the Amiga.
 pub fn install(kit: &mut Kit) {
-    kit.archives.push(modland(MODLAND));
-    kit.archives.push(unexotica::archive());
     kit.formats.add(Uade::new());
-}
-
-const SERVER: &str = "https://modland.com";
-/// Sessions load every index as they start, and no test should need the network.
-const MODLAND: &str = if cfg!(test) {
-    "file:///nowhere/modland"
-} else {
-    SERVER
-};
-
-fn modland(url: &str) -> Archive {
-    Archive::new("Modland", url, Source::modland)
-        .kept_in("modland", KeptBy::Address)
-        // Titles found by a search say little without.
-        .with_authors()
 }
 
 /// Enough of a file to tell most formats by.
@@ -186,9 +168,10 @@ mod tests {
     use crate::browser::Browser;
     use crate::browser::testing::enter;
     use crate::collection::testing::TempFolder;
-    use crate::collection::{Collection, Entry, open};
+    use crate::collection::{Archive, Collection, Entry, open};
     use crate::engine::testing::{SAMPLE_RATE, module_from};
     use crate::platform::Settings;
+    use retro_catalog::Source;
     use std::sync::Mutex;
 
     const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
@@ -228,10 +211,12 @@ mod tests {
         no_wave_files: "fp.wav", WAVE => false,
     }
 
+    const SERVER: &str = "https://modland.com";
+
     /// Modland at `url`, as after a start.
-    fn collection(url: &str, caches: Option<&TempFolder>) -> Box<dyn Collection> {
-        let caches = caches.map(TempFolder::path);
-        open(vec![modland(url)], caches).0.remove(0)
+    fn collection(url: &str) -> Box<dyn Collection> {
+        let modland = Archive::new("Modland", url, Source::modland).with_authors();
+        open(vec![modland], None).0.remove(0)
     }
 
     /// A copy of Modland on disk with one tune, and its URL.
@@ -249,7 +234,7 @@ mod tests {
     #[test]
     fn leads_from_the_top_to_a_playing_tune() {
         let (_folder, url) = mirror();
-        let mut browser = Browser::new(vec![collection(&url, None)]);
+        let mut browser = Browser::new(vec![collection(&url)]);
         for _ in ["Modland", "Protracker", "Me"] {
             assert!(enter(&mut browser).unwrap().is_none());
         }
@@ -264,7 +249,7 @@ mod tests {
     fn titles_like_a_subsong_survive_a_playlist() {
         let (_folder, url) = mirror();
         for subsong in [None, Some(2)] {
-            survives_a_playlist(collection(&url, None), "Protracker/Me/a@3.mod", subsong);
+            survives_a_playlist(collection(&url), "Protracker/Me/a@3.mod", subsong);
         }
     }
 
@@ -322,7 +307,7 @@ mod tests {
     #[test]
     #[ignore = "needs the network"]
     fn every_real_format_plays() {
-        let collection = collection(SERVER, None);
+        let collection = collection(SERVER);
         collection.prepare(false).unwrap();
         let formats = Mutex::new(samples(&*collection));
         let failed = Mutex::new(vec![]);
@@ -337,7 +322,7 @@ mod tests {
 
     #[test]
     fn is_among_the_platforms() {
-        let kit = Settings::default().install(None);
+        let kit = Settings::default().install();
         assert!(kit.formats.recognises("x", &tune()));
     }
 

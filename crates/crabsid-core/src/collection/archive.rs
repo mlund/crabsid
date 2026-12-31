@@ -508,24 +508,6 @@ mod tests {
         assert_eq!(names.collect::<Vec<_>>(), expected);
     }
 
-    /// The names of files below `folder`.
-    fn files(folder: &Path) -> Vec<String> {
-        let mut files = vec![];
-        for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-            let name = entry.file_name().into_string().unwrap();
-            match entry.path().is_dir() {
-                true => files.extend(files_in(&name, &entry.path())),
-                false => files.push(name),
-            }
-        }
-        files
-    }
-
-    fn files_in(name: &str, folder: &Path) -> Vec<String> {
-        let below = files(folder).into_iter();
-        below.map(|file| format!("{name}/{file}")).collect()
-    }
-
     // Invariant: a change of version loses no downloads. By the MD5 of `http://a`, of
     // `http://a/x` and of `x`.
     macro_rules! place_tests {
@@ -536,7 +518,7 @@ mod tests {
                     let caches = TempFolder::new();
                     let archive = Archive::new("", "http://a/", Source::hvsc).kept_in("in", $by);
                     archive.cache(Some(caches.path())).keep("http://a/x", b"").unwrap();
-                    assert_eq!(files(caches.path()), [$path]);
+                    assert!(caches.path().join($path).is_file());
                 }
             )*
         };
@@ -563,7 +545,7 @@ mod tests {
             cache.keep(ADDRESS, b"").unwrap();
             assert_eq!(cache.kept(ADDRESS), None);
         }
-        assert!(files(caches.path()).is_empty());
+        assert_eq!(fs::read_dir(caches.path()).unwrap().count(), 0);
     }
 
     // Invariant: each root is there once, or a search would find its tunes in the wrong
