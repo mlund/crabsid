@@ -33,9 +33,6 @@ const WHILE_PLAYING: Duration = Duration::from_millis(200);
 /// Where the program keeps its files, below the user's folders.
 const FOLDER: &str = "crabsid";
 
-/// Where it keeps what it knows about the user's music, below its cache folder.
-const MUSIC_CACHE: &str = "music";
-
 /// What to play, and with what.
 pub struct Settings {
     /// Preferences for each kind of computer.
@@ -205,15 +202,9 @@ impl Session {
         let mut archives = kit.archives;
         // Some may be remembered from a build that could play them.
         if kit.plays_folders {
-            let cache = settings.caches.map(|caches| caches.join(MUSIC_CACHE));
-            collection::add_folders(
-                &mut archives,
-                &settings.music,
-                cache.as_deref(),
-                &[LocalFiles::NAME],
-            );
+            collection::add_folders(&mut archives, &settings.music, &[LocalFiles::NAME]);
         }
-        let (mut collections, finder) = collection::open(archives);
+        let (mut collections, finder) = collection::open(archives, settings.caches.as_deref());
         if let Some(home) = settings.home {
             collections.push(Box::new(LocalFiles::new(home, Arc::clone(&formats))));
         }

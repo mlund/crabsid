@@ -72,7 +72,7 @@ mod task;
 #[cfg(feature = "cpal")]
 pub use audio::{AudioOutput, AudioStream};
 pub use browser::View;
-pub use collection::Kind;
+pub use collection::{Archive, KeptBy, Kind};
 pub use engine::{EngineError, Frame, Trace, TuneInfo, Voice, Voices};
 pub use platform::Settings as PlatformSettings;
 #[cfg(feature = "c64")]

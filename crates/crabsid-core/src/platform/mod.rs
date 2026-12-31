@@ -46,7 +46,7 @@ impl Settings {
         self.c64.install(caches, &mut kit);
         // After the C64, whose files always show what they are.
         #[cfg(feature = "amiga")]
-        amiga::install(caches, &mut kit);
+        amiga::install(&mut kit);
         kit
     }
 }
@@ -54,6 +54,8 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::Settings;
+    #[cfg(feature = "amiga")]
+    use crate::collection::open;
     use crate::engine::EngineError;
     use crate::engine::testing::{SAMPLE_RATE, module};
 
@@ -61,7 +63,8 @@ mod tests {
     #[test]
     fn amiga_builds_have_its_archives() {
         let kit = Settings::default().install(None);
-        let names: Vec<_> = kit.archives.iter().map(|it| &*it.name).collect();
+        let collections = open(kit.archives, None).0;
+        let names: Vec<_> = collections.iter().map(|it| it.name()).collect();
         assert!(names.ends_with(&["Modland", "UnExoticA"]), "{names:?}");
     }
 

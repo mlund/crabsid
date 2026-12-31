@@ -5,31 +5,22 @@
 //! what is music in it.
 
 use super::Uade;
-use crate::collection::{Archive, Cache};
+use crate::collection::{Archive, KeptBy};
 use crate::engine::{Format, LARGEST_FILE};
 use retro_catalog::{Source, Verdict};
-use std::path::Path;
 
 const ROOT: &str = "ftp://ftp.exotica.org.uk/pub/exotica/media/audio/UnExoticA";
 
-/// Downloads are kept below `caches`, if given.
-pub fn archive(caches: Option<&Path>) -> Archive {
-    archive_at(ROOT, caches)
+pub fn archive() -> Archive {
+    archive_at(ROOT)
 }
 
-fn archive_at(root: &str, caches: Option<&Path>) -> Archive {
-    let cache = Cache::new(caches.map(|folder| folder.join("unexotica")));
-    Archive {
-        name: "UnExoticA".into(),
-        root: root.into(),
-        source: Box::new(|root| {
-            let uade = Uade::new();
-            Source::unexotica(root, move |name, bytes| judge(&uade, name, bytes))
-        }),
-        cache: cache.below(root),
-        list: None,
-        shows_authors: false,
-    }
+fn archive_at(root: &str) -> Archive {
+    let source = |root: &str| {
+        let uade = Uade::new();
+        Source::unexotica(root, move |name, bytes| judge(&uade, name, bytes))
+    };
+    Archive::new("UnExoticA", root, source).kept_in("unexotica", KeptBy::Path)
 }
 
 fn judge(uade: &Uade, name: &str, bytes: &[u8]) -> Verdict {
@@ -70,14 +61,14 @@ mod tests {
     /// Folders for downloads, where an earlier version kept `golf`.
     fn kept(golf: &[u8]) -> TempFolder {
         let caches = TempFolder::new();
-        let cache = Cache::new(Some(caches.path().join("unexotica")));
-        cache.keep(GOLF, golf).unwrap();
+        let cache = archive().cache(Some(caches.path()));
+        cache.keep(&format!("{ROOT}/{GOLF}"), golf).unwrap();
         caches
     }
 
     /// As after a start without a network.
     fn offline(caches: &TempFolder) -> (Box<dyn Collection>, Box<dyn Finder>) {
-        let (mut collections, finder) = open(vec![archive_at(OFFLINE, Some(caches.path()))]);
+        let (mut collections, finder) = open(vec![archive_at(OFFLINE)], Some(caches.path()));
         (collections.remove(0), finder)
     }
 
@@ -148,8 +139,6 @@ mod tests {
     #[test]
     fn opened_archives_stay_across_versions_restarts_and_refreshes() {
         let caches = kept(&lha(&[("fp.a", TEXT)]));
-        let real = archive(Some(caches.path()));
-        assert!(real.cache.has(&format!("{ROOT}/{GOLF}")));
         for _ in ["update", "restart"] {
             let (collection, _) = offline(&caches);
             assert_eq!(collection.list(GOLF).unwrap().len(), 1);
@@ -218,7 +207,7 @@ mod tests {
     #[test]
     #[ignore = "needs the network"]
     fn real_tune_in_two_files_plays() {
-        let collection = open(vec![archive(None)]).0.remove(0);
+        let collection = open(vec![archive()], None).0.remove(0);
         let entries = collection.list("Game/Huelsbeck_Chris/Monkey_Island.lha");
         let entries = entries.unwrap();
         assert_eq!(entries.len(), 1);

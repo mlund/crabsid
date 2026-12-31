@@ -46,24 +46,8 @@ impl Cache {
         fs::read(self.path(url)?).ok()
     }
 
-    /// Whether there is anything for `url`.
-    pub fn has(&self, url: &str) -> bool {
-        self.path(url).is_some_and(|path| path.is_file())
-    }
-
-    /// Forgets the contents of `url`.
-    pub fn remove(&self, url: &str) {
-        // Only a loss of space.
-        let _ = self.path(url).map(fs::remove_file);
-    }
-
-    /// Keeps `bytes` as the contents of `url`.
-    pub fn put(&self, url: &str, bytes: &[u8]) {
-        // Only a loss of speed: the next start downloads again.
-        let _ = self.keep(url, bytes);
-    }
-
-    /// As [`put`](Self::put), for what cannot be had again.
+    /// Keeps `bytes` as the contents of `url`. A failure is only a loss of speed if they
+    /// can be downloaded again.
     ///
     /// # Errors
     /// If there is a folder, but it does not have `bytes` now.
@@ -120,7 +104,7 @@ mod tests {
     fn files_stay_across_restarts() {
         let folder = TempFolder::new();
         assert_eq!(cache_in(&folder).kept(URL), None);
-        cache_in(&folder).put(URL, BYTES);
+        cache_in(&folder).keep(URL, BYTES).unwrap();
         assert_eq!(cache_in(&folder).kept(URL).as_deref(), Some(BYTES));
     }
 
@@ -130,14 +114,14 @@ mod tests {
         const ROOT: &str = "ftp://example.com/music";
         let folder = TempFolder::new();
         let (old, new) = (cache_in(&folder), cache_in(&folder).below(ROOT));
-        old.put("Game/a.lha", BYTES);
+        old.keep("Game/a.lha", BYTES).unwrap();
         let address = format!("{ROOT}/Game/a.lha");
         assert_eq!(new.kept(&address).as_deref(), Some(BYTES));
-        new.put(&address, b"new");
+        new.keep(&address, b"new").unwrap();
         assert_eq!(old.kept("Game/a.lha").as_deref(), Some(&b"new"[..]));
         // Of somewhere else.
         for other in ["ftp://example.com/musical/a", "ftp://example.com/music"] {
-            new.put(other, b"other");
+            new.keep(other, b"other").unwrap();
             assert_eq!(old.kept(other).as_deref(), Some(&b"other"[..]));
         }
     }
@@ -146,8 +130,8 @@ mod tests {
     fn urls_differing_only_in_case_stay_apart() {
         let folder = TempFolder::new();
         let cache = cache_in(&folder);
-        cache.put(URL, BYTES);
-        cache.put(&URL.to_uppercase(), b"other");
+        cache.keep(URL, BYTES).unwrap();
+        cache.keep(&URL.to_uppercase(), b"other").unwrap();
         assert_eq!(cache.kept(URL).as_deref(), Some(BYTES));
     }
 
@@ -172,7 +156,7 @@ mod tests {
             std::thread::scope(|scope| {
                 for (letter, length) in (b'a'..).zip(LENGTHS) {
                     let cache = &cache;
-                    scope.spawn(move || cache.put(URL, &vec![letter; length]));
+                    scope.spawn(move || cache.keep(URL, &vec![letter; length]));
                 }
             });
             let kept = fs::read(cache.path(URL).unwrap()).unwrap();
@@ -187,7 +171,7 @@ mod tests {
         let cache = cache_in(&folder);
         // In the way, so that the last step fails.
         fs::create_dir_all(cache.path(URL).unwrap().join("x")).unwrap();
-        cache.put(URL, BYTES);
+        assert!(cache.keep(URL, BYTES).is_err());
         let left = fs::read_dir(cache.path(URL).unwrap().parent().unwrap()).unwrap();
         assert_eq!(left.count(), 1);
     }
@@ -200,7 +184,7 @@ mod tests {
                     let folder = TempFolder::new();
                     fs::write(folder.path().join("file"), "").unwrap();
                     let cache: Cache = $cache(&folder);
-                    cache.put(URL, BYTES);
+                    let _ = cache.keep(URL, BYTES);
                     assert_eq!(cache.kept(URL), None);
                 }
             )*

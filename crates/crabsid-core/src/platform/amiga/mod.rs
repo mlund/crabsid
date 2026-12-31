@@ -5,27 +5,25 @@
 
 mod companions;
 mod engine;
-mod old_cache;
 mod resample;
 mod scopes;
 mod subsongs;
 mod unexotica;
 
 use super::Kit;
-use crate::collection::{Archive, Cache};
+use crate::collection::{Archive, KeptBy};
 use crate::engine::{Engine, EngineError, Format, LARGEST_FILE, Module};
 use companions::{Companions, file_name};
 use engine::UadeEngine;
 use retro_catalog::Source;
-use std::path::Path;
 use std::sync::Arc;
 use uade::players::Players;
 use uade::{NotDetected, PlayerCatalog};
 
-/// Sets up the Amiga. Downloads are kept below `caches`, if given.
-pub fn install(caches: Option<&Path>, kit: &mut Kit) {
-    kit.archives.push(modland(MODLAND, caches));
-    kit.archives.push(unexotica::archive(caches));
+/// Sets up the Amiga.
+pub fn install(kit: &mut Kit) {
+    kit.archives.push(modland(MODLAND));
+    kit.archives.push(unexotica::archive());
     kit.formats.add(Uade::new());
 }
 
@@ -37,18 +35,11 @@ const MODLAND: &str = if cfg!(test) {
     SERVER
 };
 
-fn modland(url: &str, caches: Option<&Path>) -> Archive {
-    let cache = Cache::new(caches.map(|folder| folder.join("modland")));
-    old_cache::convert(&cache, url);
-    Archive {
-        name: "Modland".into(),
-        root: url.into(),
-        source: Box::new(Source::modland),
-        cache,
-        list: None,
+fn modland(url: &str) -> Archive {
+    Archive::new("Modland", url, Source::modland)
+        .kept_in("modland", KeptBy::Address)
         // Titles found by a search say little without.
-        shows_authors: true,
-    }
+        .with_authors()
 }
 
 /// Enough of a file to tell most formats by.
@@ -240,7 +231,7 @@ mod tests {
     /// Modland at `url`, as after a start.
     fn collection(url: &str, caches: Option<&TempFolder>) -> Box<dyn Collection> {
         let caches = caches.map(TempFolder::path);
-        open(vec![modland(url, caches)]).0.remove(0)
+        open(vec![modland(url)], caches).0.remove(0)
     }
 
     /// A copy of Modland on disk with one tune, and its URL.
