@@ -156,8 +156,19 @@ fn nothing_is_found_in_no_sources() {
 #[test]
 fn lengths_come_with_the_tune() {
     let host = world();
-    let sources = Sources::prepared(&host);
-    let lengths = |text| sources.search(&Query::new(text)).tunes.remove(0).lengths;
+    let mut catalog = Catalog::new(&host);
+    // First, although only the other one tells.
+    let music = catalog.add(Source::files(MUSIC));
+    let hvsc = catalog.add(Source::hvsc(URL));
+    for source in [&music, &hvsc] {
+        now(catalog.prepare(source, false)).unwrap();
+    }
+    let lengths = |text| {
+        let mut query = Query::new(text);
+        query.sources = Some(vec![music.clone()]);
+        let mut found = catalog.search(&query, 9).unwrap();
+        found.tunes.remove(0).lengths
+    };
     assert_eq!(lengths("mine"), [Duration::from_secs(10)]);
     assert_eq!(lengths("own"), []);
 }
