@@ -155,8 +155,9 @@ pub struct Catalog<H> {
 pub struct Query {
     /// Words that must all be there.
     pub text: String,
-    /// Only what is in this one, although the words may be from elsewhere.
-    pub source: Option<SourceId>,
+    /// Only what is in these, although the words may be from elsewhere. `None` is all
+    /// sources.
+    pub sources: Option<Vec<SourceId>>,
     /// Only music for this one.
     pub platform: Option<Platform>,
     /// Only files of this kind, as in [`Tune::format`].
@@ -170,6 +171,11 @@ impl Query {
             text: text.into(),
             ..Self::default()
         }
+    }
+
+    fn wants(&self, source: &Source) -> bool {
+        let sources = self.sources.as_ref();
+        sources.is_none_or(|those| those.contains(source.id()))
     }
 }
 
@@ -228,6 +234,8 @@ pub struct Tune {
     pub format: Option<&'static str>,
     /// What it was made for.
     pub platform: Platform,
+    /// How long each subsong lasts, if any copy tells; otherwise empty.
+    pub lengths: Vec<Duration>,
     /// Of its file, if the source tells. Without one, copies elsewhere are other tunes.
     pub checksum: Option<Checksum>,
     /// Everywhere it is, in the order in which the sources were added.
@@ -327,8 +335,8 @@ impl<H: Host> Catalog<H> {
 
     /// Tunes with every word of the query in the path or names of any of their copies,
     /// or in what they cover; at most `limit` of each source, as one with many must not
-    /// hide the others. Sorted by source, then by path. `None` until there is something
-    /// to search.
+    /// hide the others. Sorted by source, then by path. `None` if there is nothing to
+    /// search, such as before any source is here.
     pub fn search(&self, query: &Query, limit: usize) -> Option<Found> {
         self.index().search(query, limit)
     }

@@ -214,6 +214,7 @@ fn tune(id: &SourceId, path: &str) -> Entry {
         about: None,
         format: None,
         platform: Platform::Amiga,
+        lengths: vec![],
         checksum: None,
         locations: vec![location],
     };

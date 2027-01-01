@@ -10,6 +10,7 @@ use host::{Fake, MUSIC, now, songlengths};
 use proptest::prelude::*;
 use retro_catalog::{Catalog, Entry, Found, Query, Source, SourceId, TuneId};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 const URL: &str = "https://example.org/C64Music";
 const SONGLENGTHS: &str = "https://example.org/C64Music/DOCUMENTS/Songlengths.md5";
@@ -68,10 +69,10 @@ impl<'a> Sources<'a> {
         self.catalog.search(query, usize::MAX).unwrap()
     }
 
-    /// The titles of what matches `text`, in `source` or anywhere.
-    fn titles(&self, text: &str, source: Option<&SourceId>) -> Vec<String> {
+    /// The titles of what matches `text`, in `sources` or anywhere.
+    fn titles(&self, text: &str, sources: Option<&[&SourceId]>) -> Vec<String> {
         let mut query = Query::new(text);
-        query.source = source.cloned();
+        query.sources = sources.map(|those| those.iter().map(|&it| it.clone()).collect());
         let tunes = self.search(&query).tunes;
         tunes.into_iter().map(|tune| tune.title).collect()
     }
@@ -124,8 +125,10 @@ macro_rules! word_tests {
                 let sources = Sources::prepared(&host);
                 let (all, hvsc, music): (&[&str], &[&str], &[&str]) = (&$all, &$hvsc, &$music);
                 assert_eq!(sources.titles($text, None), all);
-                assert_eq!(sources.titles($text, Some(&sources.hvsc)), hvsc);
-                assert_eq!(sources.titles($text, Some(&sources.music)), music);
+                assert_eq!(sources.titles($text, Some(&[&sources.hvsc])), hvsc);
+                assert_eq!(sources.titles($text, Some(&[&sources.music])), music);
+                let both = [&sources.music, &sources.hvsc];
+                assert_eq!(sources.titles($text, Some(&both)), all);
             }
         )*
     };
@@ -140,6 +143,25 @@ word_tests! {
     nothing_is_everything: "" => ["a", "Delta", "Own"], ["a", "Delta"], ["Own", "Delta"],
 }
 
+// Invariant: no sources are not the same as all of them.
+#[test]
+fn nothing_is_found_in_no_sources() {
+    let host = world();
+    let mut query = Query::new("");
+    query.sources = Some(vec![]);
+    assert_eq!(Sources::prepared(&host).catalog.search(&query, 9), None);
+}
+
+// Invariant: a tune has the lengths that any copy tells, wherever it is found.
+#[test]
+fn lengths_come_with_the_tune() {
+    let host = world();
+    let sources = Sources::prepared(&host);
+    let lengths = |text| sources.search(&Query::new(text)).tunes.remove(0).lengths;
+    assert_eq!(lengths("mine"), [Duration::from_secs(10)]);
+    assert_eq!(lengths("own"), []);
+}
+
 #[test]
 fn only_a_prepared_source_can_be_searched() {
     let host = world();
@@ -147,7 +169,7 @@ fn only_a_prepared_source_can_be_searched() {
     now(sources.catalog.prepare(&sources.music, false)).unwrap();
     let here = |source: &SourceId| {
         let mut query = Query::new("");
-        query.source = Some(source.clone());
+        query.sources = Some(vec![source.clone()]);
         sources.catalog.search(&query, 1).is_some()
     };
     assert!(here(&sources.music) && !here(&sources.hvsc));
@@ -380,7 +402,7 @@ proptest! {
     // written in the simplest way.
     #[test]
     fn searching_is_complete(folders in folders(), words in prop::sample::subsequence(
-        vec!["red", "green", "blue", "one", "x/"], 0..3)
+        vec!["red", "green", "blue", "one", "x/"], 0..3), is_wanted in any::<[bool; 3]>()
     ) {
         let host = Fake::default();
         let mut catalog = Catalog::new(&host);
@@ -398,9 +420,9 @@ proptest! {
             now(catalog.prepare(&source, false)).unwrap();
             sources.push(source);
         }
-        let titles = |source: Option<SourceId>| {
+        let titles = |sources: Option<Vec<SourceId>>| {
             let mut query = Query::new(words.join(" "));
-            query.source = source;
+            query.sources = sources;
             let found = catalog.search(&query, usize::MAX).unwrap();
             assert_eq!(found.total, found.tunes.len());
             let titles = found.tunes.into_iter().map(|tune| tune.title);
@@ -413,8 +435,16 @@ proptest! {
             tunes.filter(|tune| matches(tune)).map(|&tune| TITLES[tune].to_string()).collect()
         };
         prop_assert_eq!(titles(None), expected(&mut words_of.keys()));
+        let wanted = folders.iter().zip(&sources).zip(is_wanted);
+        let (files, some): (Vec<_>, Vec<_>) =
+            wanted.filter_map(|(it, is_wanted)| is_wanted.then_some(it)).unzip();
+        if !some.is_empty() {
+            let some = some.into_iter().cloned().collect();
+            let mut tunes = files.into_iter().flat_map(BTreeMap::values);
+            prop_assert_eq!(titles(Some(some)), expected(&mut tunes));
+        }
         for (files, source) in folders.iter().zip(sources) {
-            prop_assert_eq!(titles(Some(source.clone())), expected(&mut files.values()));
+            prop_assert_eq!(titles(Some(vec![source.clone()])), expected(&mut files.values()));
             prop_assert_eq!(count(&catalog, &source, ""), files.len());
         }
     }
