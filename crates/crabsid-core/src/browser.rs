@@ -32,6 +32,8 @@ pub struct Browser {
     /// The folder or results to show next, apart from the tune: looking around must
     /// not affect the music.
     opening: Option<Loading<Place, (Results, Sorting)>>,
+    /// Whether the user asked for the last search, rather than a tick.
+    is_asked: bool,
     tune: Option<Loading<Track, Module>>,
     /// The order that the user wants things in.
     order: Option<Order>,
@@ -114,6 +116,7 @@ impl Browser {
             sources,
             finder: None,
             opening: None,
+            is_asked: false,
             tune: None,
             order: None,
             sorted: None,
@@ -147,7 +150,7 @@ impl Browser {
             }
             Some(Place::Results { query, .. }) => {
                 let query = query.clone();
-                self.search(&query);
+                self.start_search(&query);
             }
             _ => {}
         }
@@ -163,19 +166,18 @@ impl Browser {
         self.show_top();
     }
 
-    /// Takes in what is at the top now.
+    /// Takes in what is at the top now. Sorting it may be slow, so that comes later.
     fn show_top(&mut self) {
-        let sorting = self.sorting();
-        let list = arrange(self.sources.collections(), &self.sources.top(), sorting);
-        self.trail[0].replace(list, sorting);
+        self.trail[0].replace(self.sources.top(), None);
+        self.keep_sorted();
     }
 
-    /// Goes to the top if the folder on screen is no longer wanted.
+    /// Goes back to where the user came from if the folder on screen is no longer wanted.
     fn leave_unticked(&mut self) {
-        if let Place::Folder { collection, .. } = self.here().list.place()
+        while let Place::Folder { collection, .. } = self.here().list.place()
             && !self.sources.is_ticked(*collection)
         {
-            self.trail.truncate(1);
+            self.trail.pop();
         }
     }
 
@@ -184,7 +186,8 @@ impl Browser {
         if self.opening.is_none()
             && let Some(query) = self.outdated_query()
         {
-            self.search(&query);
+            self.is_asked = false;
+            self.start_search(&query);
         }
     }
 
@@ -247,11 +250,13 @@ impl Browser {
     pub fn enter(&mut self) -> Option<(List, usize)> {
         let here = self.here();
         let row = here.selected_row()?;
-        let item = here.list.item(row)?;
+        let (list, item) = (here.list.clone(), here.list.item(row)?.clone());
+        // It stays there, whatever arrives above.
+        self.select(row);
         if item.entry.kind == Kind::Tune {
-            return Some((here.list.clone(), row));
+            return Some((list, row));
         }
-        self.open_folder(item.clone());
+        self.open_folder(item);
         None
     }
 
@@ -328,13 +333,26 @@ impl Browser {
     /// Stops waiting for what [`loading`](Self::loading) names, and tells what
     /// that was.
     pub fn cancel(&mut self) -> Option<Kind> {
-        let opening = self.opening.take().map(|_| Kind::Folder);
-        opening.or_else(|| self.tune.take().map(|_| Kind::Tune))
+        let Some(opening) = self.opening.take() else {
+            return self.tune.take().map(|_| Kind::Tune);
+        };
+        // Results of what was ticked before would only be searched again.
+        if matches!(opening.what, Place::Results { .. }) && self.outdated_query().is_some() {
+            self.close_search();
+        }
+        Some(Kind::Folder)
     }
 
     /// Stops waiting for a tune, but not for a folder.
     pub fn forget_tune(&mut self) {
         self.tune = None;
+    }
+
+    /// As if the user had opened an empty folder here.
+    #[cfg(test)]
+    pub fn show_folder(&mut self, place: Place) {
+        let list = List::new(place, vec![]);
+        self.trail.push(Listing::new(list, None, None));
     }
 
     #[cfg(test)]
@@ -446,8 +464,8 @@ impl Browser {
             left_out,
         } = results;
         // New results take the place of old ones.
-        if self.outdated_query().is_some_and(|it| list.is_of(&it)) {
-            // The user did not ask again, so it is no news.
+        if !self.is_asked && self.is_repeat(list.place()) {
+            // It is no news then.
             let left_out = left_out.map(|it| format!("Not searched: {it}"));
             let here = self.here_mut();
             here.note = left_out.or(note);
@@ -461,13 +479,17 @@ impl Browser {
         left_out
     }
 
+    /// Whether `place` has results for what is on screen already.
+    fn is_repeat(&self, place: &Place) -> bool {
+        matches!(place, Place::Results { .. }) && self.here().list.place().is_like(place)
+    }
+
     /// Tells why there is nothing to search in. What was found in other sources goes.
     fn show_none(&mut self, place: Place, why: &io::Error) -> Option<String> {
-        let list = List::new(place, vec![]);
-        if self.outdated_query().is_some_and(|it| list.is_of(&it)) {
+        if !self.is_asked && self.is_repeat(&place) {
             let here = self.here_mut();
             here.note = Some(format!("Not searched: {why}"));
-            here.replace(list, None);
+            here.replace(List::new(place, vec![]), None);
             return None;
         }
         Some(format!("Search is not available: {why}"))
@@ -489,6 +511,11 @@ impl Browser {
     /// out is [news](News::Problem), and what is searched in part only noted in the
     /// [`view`](Self::view).
     pub fn search(&mut self, query: &str) {
+        self.is_asked = true;
+        self.start_search(query);
+    }
+
+    fn start_search(&mut self, query: &str) {
         let search = Search {
             collections: Arc::clone(self.sources.collections()),
             finder: self.finder.clone(),

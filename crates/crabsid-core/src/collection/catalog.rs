@@ -902,4 +902,54 @@ mod tests {
         drop(release);
         wait_until(|| wait(native.list(&root)).is_ok());
     }
+
+    // Invariant: the cursor stays on its tune, wherever that is found now.
+    #[test]
+    fn cursor_stays_on_a_shared_tune() {
+        let (one, two) = (TempFolder::new(), TempFolder::new());
+        one.write("z.sid", sid("Shared", "", 1));
+        two.write("a.sid", sid("Own", "", 2));
+        two.write("z.sid", sid("Shared", "", 1));
+        let library = library(&[one.path().into(), two.path().into()], None);
+        prepare(&library);
+        let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
+        assert_eq!(search(&mut browser, "sid"), None);
+        let titles = |browser: &Browser| {
+            let rows = browser.rows(0..9).into_iter();
+            rows.map(|row| row.title).collect::<Vec<_>>()
+        };
+        let selected =
+            |browser: &Browser| titles(browser)[browser.view().selected.unwrap()].clone();
+        let row = titles(&browser).iter().position(|it| it == "Shared");
+        browser.select(row.unwrap());
+        browser.tick(0, false);
+        crate::browser::testing::arrival(&mut browser).unwrap();
+        assert_eq!(titles(&browser), ["Own", "Shared"]);
+        assert_eq!(selected(&browser), "Shared");
+    }
+
+    #[test]
+    fn source_that_is_back_has_no_problem() {
+        let folder = TempFolder::new();
+        let root = folder.path().join("drive");
+        let library = library(&[root], None);
+        let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
+        browser.prepare(false);
+        wait_until(|| {
+            browser.poll();
+            !browser.is_busy()
+        });
+        assert!(browser.sources()[0].note.is_some());
+        folder.write("drive/a.sid", sid("Delta", "", 1));
+        browser.tick(0, false);
+        browser.tick(0, true);
+        wait_until(|| {
+            browser.poll();
+            !browser.is_busy()
+        });
+        assert_eq!(browser.view().len, 1);
+        assert_eq!(search(&mut browser, "delta"), None);
+        assert_eq!(browser.view().len, 1);
+        assert_eq!(browser.sources()[0].note, None);
+    }
 }

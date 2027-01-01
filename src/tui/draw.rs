@@ -924,7 +924,10 @@ mod tests {
                 "{screen}"
             );
         }
-        assert!(screen(&mut app).contains("[ ] Two"));
+        assert!(screen(&mut app).contains("  [ ] Two"));
+        app.browser_focus = BrowserFocus::Sources;
+        app.browser_next();
+        assert!(screen(&mut app).contains("> [ ] Two"));
     }
 
     macro_rules! source_row_tests {

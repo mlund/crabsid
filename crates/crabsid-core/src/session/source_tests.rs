@@ -106,9 +106,9 @@ fn sorting_keeps_sources_together() {
     settle(&mut session);
     let sorted = ["b", "0 c*", "0 a*", "a", "stuck", "0 b*", "0 d"];
     assert_eq!(names(&session), sorted);
-    session.tick(0, false);
+    tick(&mut session, 0, false);
     assert_eq!(names(&session), sorted[3..]);
-    session.tick(0, true);
+    tick(&mut session, 0, true);
     assert_eq!(names(&session), sorted);
 }
 
@@ -283,7 +283,11 @@ fn search_on_its_way_follows_the_ticks() {
     let mut session = open();
     session.search("0");
     session.tick(1, false);
-    settle(&mut session);
+    // Not even for a moment does it show others.
+    wait_until(|| {
+        session.update();
+        !session.view().is_top
+    });
     assert_eq!(found_in(&session), ["Shelf"]);
 }
 
@@ -395,7 +399,7 @@ impl Collection for Failing {
 }
 
 /// Has another tune each time it is asked.
-struct Growing(std::sync::atomic::AtomicUsize);
+struct Growing(std::sync::atomic::AtomicUsize, io::Result<()>);
 
 impl Collection for Growing {
     fn name(&self) -> &'static str {
@@ -414,14 +418,14 @@ impl Collection for Growing {
     }
     fn prepare(&self, _: bool) -> io::Result<()> {
         self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
+        self.1.as_ref().copied().map_err(|why| why.kind().into())
     }
 }
 
 #[test]
 fn refresh_shows_what_is_new_at_the_top() {
     for is_ticked in [true, false] {
-        let mut session = started(vec![Box::new(Growing(0.into()))], &[]);
+        let mut session = started(vec![Box::new(Growing(0.into(), Ok(())))], &[]);
         settle(&mut session);
         assert_eq!(names(&session), ["0"]);
         session.tick(0, is_ticked);
@@ -440,4 +444,208 @@ fn unknown_source_is_harmless() {
     assert_eq!(names(&session).len(), 7);
     session.tick_only(9);
     assert_eq!(ticked(&session), [false; 3]);
+}
+
+// Invariant: the cursor stays on its item, however quick the user is.
+#[test]
+fn cursor_survives_untick_and_tick_during_search() {
+    let mut session = open();
+    search(&mut session, "0");
+    select(&mut session, "0 b*");
+    session.tick(0, false);
+    session.tick(0, true);
+    settle(&mut session);
+    assert_eq!(selected(&session).as_deref(), Some("0 b*"));
+}
+
+/// Finds things only once the test lets it, after the first time.
+struct SlowSearch(Box<dyn Collection>, Gate, std::sync::atomic::AtomicUsize);
+
+impl Collection for SlowSearch {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn list(&self, folder: &str) -> io::Result<Vec<collection::Entry>> {
+        self.0.list(folder)
+    }
+    fn fetch(&self, path: &str) -> io::Result<crate::engine::Module> {
+        self.0.fetch(path)
+    }
+    fn locate(&self, source: &str) -> Option<String> {
+        self.0.locate(source)
+    }
+    fn prepare(&self, refresh: bool) -> io::Result<()> {
+        self.0.prepare(refresh)
+    }
+    fn search(&self, query: &str) -> Option<collection::Found> {
+        if self.2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+            self.1.pass("stuck");
+        }
+        self.0.search(query)
+    }
+}
+
+#[test]
+fn cancel_reaches_the_tune_behind_a_repeated_search() {
+    let gate = Gate::default();
+    let slow = SlowSearch(Shelf::with_index("Slow", &["0 a"]), gate.clone(), 0.into());
+    let others = Shelf::gated("Ape", &["0 stuck"], &gate);
+    let mut session = started(
+        vec![Box::new(slow), others, Shelf::plain("Files", &[])],
+        &[],
+    );
+    settle(&mut session);
+    search(&mut session, "0");
+    select(&mut session, "0 stuck*");
+    session.open_selected();
+    session.update();
+    session.tick(2, false);
+    session.update();
+    for loading in ["results for 0", "0 stuck*"] {
+        assert_eq!(session.loading(), Some(loading));
+        assert!(session.cancel());
+        session.update();
+    }
+    assert_eq!(session.loading(), None);
+    gate.open();
+    // What was there was no longer from ticked sources only.
+    assert!(session.view().is_top);
+}
+
+#[test]
+fn music_from_results_follows_the_sort_after_a_tick() {
+    let mut session = started(
+        vec![
+            Shelf::with_index("Shelf", &["0 a", "0 b", "0 c"]),
+            Shelf::with_index("Ape", &["0 x"]),
+        ],
+        &[],
+    );
+    settle(&mut session);
+    search(&mut session, "0");
+    enter(&mut session, "0 b*");
+    tick(&mut session, 1, false);
+    session.sort(Some(Order {
+        by: Column::Title,
+        is_reversed: true,
+    }));
+    settle(&mut session);
+    assert_eq!(names(&session), ["0 c*", "0 b*", "0 a*"]);
+    play_on(&mut session);
+    assert_eq!(playing_name(&session), "0 a");
+}
+
+#[test]
+fn opened_row_keeps_the_cursor() {
+    let gate = Gate::default();
+    let late = Late(Shelf::plain("Late", &["0 a"]), gate.clone());
+    let mut session = started(vec![Box::new(late), Shelf::plain("Here", &["0 b"])], &[]);
+    wait_until(|| {
+        session.update();
+        session.view().len == 1
+    });
+    session.open_selected();
+    gate.open();
+    settle(&mut session);
+    assert_eq!(names(&session), ["0 a", "0 b"]);
+    assert_eq!(selected(&session).as_deref(), Some("0 b"));
+}
+
+#[test]
+fn failure_of_a_source_left_behind_is_no_news() {
+    let gate = Gate::default();
+    let late = Late(Box::new(Failing), gate.clone());
+    let mut session = started(vec![Box::new(late), Shelf::plain("Ape", &["0 a"])], &[]);
+    session.tick_only(0);
+    session.tick_only(1);
+    gate.open();
+    settle(&mut session);
+    assert_eq!(session.take_notice(), None);
+    assert_eq!(session.sources()[0].note.as_deref(), Some("no answer"));
+}
+
+// Invariant: what the user asks for is told, even if ticks made it start again.
+#[test]
+fn search_asked_for_tells_what_it_left_out() {
+    let broken = Shelf::with_index("broken", &["0 a"]);
+    let shelves = vec![
+        broken,
+        Shelf::with_index("Ape", &["0 b"]),
+        Shelf::plain("Files", &[]),
+    ];
+    let mut session = started(shelves, &[]);
+    settle(&mut session);
+    let notice = Some("Not searched: broken: broken");
+    search(&mut session, "0");
+    assert_eq!(session.take_notice().as_deref(), notice);
+    session.dismiss_notice();
+    tick(&mut session, 2, false);
+    assert_eq!(session.take_notice(), None);
+    assert_eq!(session.view().note.as_deref(), notice);
+    session.search("0");
+    session.tick(2, true);
+    settle(&mut session);
+    assert_eq!(session.take_notice().as_deref(), notice);
+}
+
+// As when one file of a folder cannot be read.
+#[test]
+fn partly_failed_index_still_shows_what_is_new() {
+    let failed = Err(io::ErrorKind::PermissionDenied.into());
+    let mut session = started(vec![Box::new(Growing(0.into(), failed))], &[]);
+    settle(&mut session);
+    let before = names(&session).len();
+    session.refresh();
+    settle(&mut session);
+    assert!(names(&session).len() > before);
+    assert!(session.sources()[0].note.is_some());
+}
+
+/// Its first index fails, but not the next.
+struct Flaky(std::sync::atomic::AtomicUsize);
+
+impl Collection for Flaky {
+    fn name(&self) -> &'static str {
+        "Flaky"
+    }
+    fn list(&self, _: &str) -> io::Result<Vec<collection::Entry>> {
+        Ok(vec![collection::Entry::at("0 a", Kind::Tune)])
+    }
+    fn fetch(&self, _: &str) -> io::Result<crate::engine::Module> {
+        Err(io::ErrorKind::NotFound.into())
+    }
+    fn locate(&self, _: &str) -> Option<String> {
+        None
+    }
+    fn prepare(&self, _: bool) -> io::Result<()> {
+        match self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 => Err(io::Error::other("no answer")),
+            _ => Ok(()),
+        }
+    }
+}
+
+// Invariant: a source that works has no old error beside it.
+#[test]
+fn index_that_works_after_all_has_no_problem() {
+    let mut session = started(vec![Box::new(Flaky(0.into()))], &[]);
+    settle(&mut session);
+    assert_eq!(names(&session), ["0 a"]);
+    assert_eq!(session.sources()[0].note, None);
+}
+
+#[test]
+fn folder_from_the_results_leads_back_to_them() {
+    let mut session = open();
+    search(&mut session, "0");
+    // As an archive among them would.
+    let place = crate::list::Place::Folder {
+        collection: 1,
+        path: "a".into(),
+    };
+    session.browser.show_folder(place);
+    assert_eq!(session.view().title, "Ape: a");
+    tick(&mut session, 1, false);
+    assert_eq!(session.view().title, "Search: 0 (3 found)");
+    assert_eq!(found_in(&session), ["Shelf"]);
 }

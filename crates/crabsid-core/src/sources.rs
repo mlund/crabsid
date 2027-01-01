@@ -49,6 +49,8 @@ struct Index {
     problem: Option<String>,
     /// Whether it has been loaded.
     is_here: bool,
+    /// Whether this was tried again by itself, which is done only once.
+    is_retry: bool,
 }
 
 /// What is at the top of a collection.
@@ -205,7 +207,8 @@ impl Sources {
     pub fn tick(&mut self, source: usize, is_ticked: bool) {
         if let Some(it) = self.all.get_mut(source) {
             it.is_ticked = is_ticked;
-            self.list_missing(source);
+            it.top.is_asked &= is_ticked;
+            self.try_again(source);
         }
     }
 
@@ -213,12 +216,19 @@ impl Sources {
     pub fn tick_only(&mut self, source: usize) {
         for (i, it) in self.all.iter_mut().enumerate() {
             it.is_ticked = i == source;
+            it.top.is_asked = false;
         }
         let Some(it) = self.all.get_mut(source) else {
             return;
         };
         it.top.is_asked = it.top.entries.is_none();
-        if it.index.loading.is_none() && it.index.problem.is_some() {
+        self.try_again(source);
+    }
+
+    /// Starts loading whatever is missing of `source` if it is ticked.
+    fn try_again(&mut self, source: usize) {
+        let it = &self.all[source];
+        if it.is_ticked && it.index.loading.is_none() && it.index.problem.is_some() {
             self.load_index(source, false);
         }
         self.list_missing(source);
@@ -250,6 +260,7 @@ impl Sources {
             let result = self.all[source].top.poll();
             if was_loading && self.all[source].top.loading.is_none() {
                 self.opened(source);
+                self.retry_index(source);
             }
             match result {
                 Ok(is_other) => is_new |= is_other,
@@ -269,14 +280,22 @@ impl Sources {
         if is_over {
             // Even a failed one may have brought something.
             self.edition += 1;
-        }
-        if arrived.as_ref().is_ok_and(|has| *has) {
             self.list_again(source);
         }
         if is_over && refresh_next {
             self.load_index(source, true);
         }
         arrived.err().flatten()
+    }
+
+    /// The top may be here because the index could be loaded after all.
+    fn retry_index(&mut self, source: usize) {
+        let it = &self.all[source];
+        let is_wrong = it.index.problem.is_some() && it.top.problem.is_none();
+        if is_wrong && it.index.loading.is_none() && !it.index.is_retry {
+            self.load_index(source, false);
+            self.all[source].index.is_retry = true;
+        }
     }
 
     /// Something was opened in `source`, which may have loaded its index to look in.
@@ -290,6 +309,7 @@ impl Sources {
         let collections = Arc::clone(&self.collections);
         let index = &mut self.all[source].index;
         index.is_refresh = refresh;
+        index.is_retry = false;
         index.refresh_next = false;
         index.loading = Some(Task::start(move || collections[source].prepare(refresh)));
     }
@@ -302,7 +322,7 @@ impl Sources {
         }
     }
 
-    /// A new index may have something else at the top. What is not on screen can wait.
+    /// An index may have something else at the top, even if only part of it came. What is not on screen can wait.
     fn list_again(&mut self, source: usize) {
         if self.is_ticked(source) {
             self.list(source);
