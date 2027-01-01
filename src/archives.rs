@@ -120,8 +120,8 @@ mod tests {
         caches.write("list.m3u", "#EXTM3U");
         // Any other start would load the real indexes.
         let session = open(&[], &caches, Start::Only { song: None }).unwrap();
-        let rows = session.rows(0..usize::MAX).into_iter();
-        let names: Vec<_> = rows.map(|row| row.title).collect();
+        let sources = session.sources().into_iter();
+        let names: Vec<_> = sources.map(|it| it.name).collect();
         let expected: &[&str] = &[
             #[cfg(feature = "c64")]
             "HVSC",

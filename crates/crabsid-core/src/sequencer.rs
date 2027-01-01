@@ -203,7 +203,7 @@ impl Queue {
         let Self::Listing { list: old, row } = self else {
             return;
         };
-        if old.place() != list.place() || old.is(list) {
+        if !old.place().is_like(list.place()) || old.is(list) {
             return;
         }
         if let Some(moved) = old.track(*row).and_then(|track| list.row_of(&track)) {

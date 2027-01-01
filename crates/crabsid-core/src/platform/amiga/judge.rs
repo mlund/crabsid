@@ -35,7 +35,7 @@ mod tests {
     use super::lha::{archive as lha, joined, latin1_archive};
     use super::*;
     use crate::browser::Browser;
-    use crate::browser::testing::{enter, rows, search};
+    use crate::browser::testing::{enter, go_to, rows, search};
     use crate::collection::testing::TempFolder;
     use crate::collection::{Archive, Collection, Finder, KeptBy, Kind, open};
     use crate::engine::testing::{SAMPLE_RATE, render};
@@ -73,7 +73,7 @@ mod tests {
 
     fn browser(caches: &TempFolder) -> Browser {
         let (collection, finder) = offline(caches);
-        Browser::new(vec![collection]).with_finder(finder)
+        Browser::new(vec![collection], &[]).with_finder(finder)
     }
 
     fn title(module: &Module) -> String {
@@ -97,8 +97,8 @@ mod tests {
         ]);
         let caches = kept(&golf);
         let mut browser = browser(&caches);
+        go_to(&mut browser, 0);
         for folder in [
-            "UnExoticA",
             "Game",
             "Fulton Douglas",
             "Will Harveys Zany Golf - Fulton Douglas",
@@ -115,6 +115,7 @@ mod tests {
     fn found_archives_open() {
         let caches = kept(&lha(&[("Golf/fp.a", TEXT)]));
         let mut browser = browser(&caches);
+        go_to(&mut browser, 0);
         for is_at_top in [true, false] {
             assert_eq!(search(&mut browser, "fulton golf"), None);
             let expected = (
@@ -129,7 +130,7 @@ mod tests {
             browser.close_search();
             assert_eq!(browser.view().is_top, is_at_top);
             if is_at_top {
-                choose(&mut browser, "UnExoticA");
+                choose(&mut browser, "Game");
             }
         }
     }

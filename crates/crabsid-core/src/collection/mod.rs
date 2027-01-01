@@ -76,8 +76,9 @@ pub trait Finder: Send + Sync {
     /// How many it searches: the first ones of the browser.
     fn members(&self) -> usize;
 
-    /// What matches `query`, in the order of the members. May be slow.
-    fn search(&self, query: &str) -> Found<Hit>;
+    /// What matches `query` in these `members`, in their order. Words about it may be from
+    /// any. May be slow.
+    fn search(&self, query: &str, members: &[usize]) -> Found<Hit>;
 
     /// Loads exactly this tune, from any place that still has it, or else whatever is at
     /// `path` of a member now. May be slow.
@@ -87,7 +88,7 @@ pub trait Finder: Send + Sync {
 /// A tune that a [`Finder`] found, or an archive of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
-    /// The first member that has it.
+    /// The first of the members asked for that has it.
     pub collection: usize,
     /// Where it is there.
     pub entry: Entry,
@@ -149,15 +150,6 @@ pub enum Kind {
 }
 
 impl Entry {
-    /// The way into the collection called `name`.
-    pub fn top(name: &str) -> Self {
-        Self {
-            path: String::new(),
-            name: name.to_string(),
-            kind: Kind::Folder,
-        }
-    }
-
     pub fn new(folder: &str, name: &str, kind: Kind) -> Self {
         Self {
             path: join(folder, name),
@@ -382,7 +374,8 @@ pub mod testing {
             wait_until(|| self.guests() >= count);
         }
 
-        fn pass(&self, name: &str) {
+        /// Waits if `name` is stuck.
+        pub fn pass(&self, name: &str) {
             if name.contains("stuck") {
                 self.1.fetch_add(1, Ordering::SeqCst);
                 let (is_open, opened) = &*self.0;

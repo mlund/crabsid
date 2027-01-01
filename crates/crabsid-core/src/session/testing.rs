@@ -82,15 +82,24 @@ fn open(module: &Module, subsong: Option<u16>) -> Result<Box<dyn Engine>, Engine
 
 /// A session that plays on, with fake tunes.
 pub fn session(playlist: Playlist, collections: Vec<Box<dyn Collection>>, start: Start) -> Session {
-    Session::assemble(Parts {
+    Session::assemble(parts(playlist, collections, start))
+}
+
+pub(super) fn parts(
+    playlist: Playlist,
+    collections: Vec<Box<dyn Collection>>,
+    start: Start,
+) -> Parts {
+    Parts {
         player: Player::new(Box::new(open)),
         collections,
         finder: None,
+        unticked: vec![],
         playlist,
         default_length: FALLBACK,
         start,
         plays_on: true,
-    })
+    }
 }
 
 /// A session with a single tune of this `kind`, after which nothing follows.
@@ -102,6 +111,7 @@ pub fn only(kind: u8) -> Session {
         player,
         collections: vec![],
         finder: None,
+        unticked: vec![],
         playlist: Playlist::default(),
         default_length: FALLBACK,
         start: Start::Playing(0),

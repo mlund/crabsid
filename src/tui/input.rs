@@ -35,6 +35,7 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyCode::Char('r') => app.refresh_collections(),
         KeyCode::Tab => app.toggle_browser_focus(),
         KeyCode::Char('/') => app.start_search(),
+        KeyCode::Char('x') => app.toggle_source(),
         KeyCode::Char('o') => app.sort_by_next_column(),
         KeyCode::Char('O') => app.reverse_order(),
 

@@ -74,6 +74,7 @@ mod playlist;
 mod search;
 mod sequencer;
 mod session;
+mod sources;
 mod task;
 
 pub use arrangement::{Column, Order, Row};
@@ -89,6 +90,7 @@ pub use platform::amiga_judge;
 pub use platform::{C64Settings, Chip, Sampling};
 pub use playlist::{Playlist, PlaylistEntry};
 pub use session::{OpenError, Session, Settings, Start, Update};
+pub use sources::SourceState;
 pub use task::keep_crashes_quiet;
 
 /// Sessions without files, networks or sound cards, for the tests of frontends.

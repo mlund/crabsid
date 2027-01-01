@@ -166,7 +166,7 @@ mod tests {
     use super::testing::{NORMAL, listing, survives_a_playlist, tracker_module};
     use super::*;
     use crate::browser::Browser;
-    use crate::browser::testing::enter;
+    use crate::browser::testing::{enter, go_to};
     use crate::collection::testing::TempFolder;
     use crate::collection::{Archive, Collection, Entry, open};
     use crate::engine::testing::{SAMPLE_RATE, module_from};
@@ -234,8 +234,9 @@ mod tests {
     #[test]
     fn leads_from_the_top_to_a_playing_tune() {
         let (_folder, url) = mirror();
-        let mut browser = Browser::new(vec![collection(&url)]);
-        for _ in ["Modland", "Protracker", "Me"] {
+        let mut browser = Browser::new(vec![collection(&url)], &[]);
+        go_to(&mut browser, 0);
+        for _ in ["Protracker", "Me"] {
             assert!(enter(&mut browser).unwrap().is_none());
         }
         let row = browser.rows(0..1).remove(0);

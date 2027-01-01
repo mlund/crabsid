@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! Searching some or all collections, and telling what had to be left out.
+//! Searching any set of collections, and telling what had to be left out.
 
 use crate::collection::{Collection, Entry, Finder, Found, Gap, Hit};
 use crate::list::{Item, List, Place};
@@ -16,8 +16,8 @@ pub struct Search {
     /// arrives meanwhile may still be left out.
     pub problems: Vec<Option<String>>,
     pub query: String,
-    /// The only collection to search, or else all.
-    pub scope: Option<usize>,
+    /// The collections to search, in this order.
+    pub sources: Vec<usize>,
 }
 
 pub struct Results {
@@ -44,13 +44,9 @@ impl Search {
     /// Why there is nothing to search in.
     pub fn run(self) -> io::Result<Results> {
         let mut matches = Matches::default();
-        match self.scope {
-            Some(collection) => self.search_one(&mut matches, collection),
-            None => self.search_all(&mut matches),
-        }
-        // Of any other collection, only words about what is in this one are missing.
-        let is_left_out =
-            |gap: &Gap| gap.is_empty && self.scope.is_none_or(|scope| scope == gap.collection);
+        self.search_all(&mut matches);
+        // Of any other collection, only words about what is in these are missing.
+        let is_left_out = |gap: &Gap| gap.is_empty && self.sources.contains(&gap.collection);
         let (left_out, partial): (Vec<_>, Vec<_>) =
             matches.gaps.iter().partition(|it| is_left_out(it));
         if !matches.is_searched {
@@ -72,16 +68,20 @@ impl Search {
     pub fn place(&self) -> Place {
         Place::Results {
             query: self.query.clone(),
-            scope: self.scope,
+            sources: self.sources.clone(),
         }
     }
 
     fn search_all(&self, matches: &mut Matches) {
-        let members = self.finder.as_ref().map_or(0, |finder| {
-            matches.add_members(finder.members(), finder.search(&self.query));
-            finder.members()
-        });
-        for collection in members..self.collections.len() {
+        let sources = self.sources.iter().copied();
+        let count = self.finder.as_ref().map_or(0, |it| it.members());
+        let (members, others): (Vec<_>, Vec<_>) = sources.partition(|it| *it < count);
+        if let Some(finder) = &self.finder
+            && !members.is_empty()
+        {
+            matches.add_members(&members, finder.search(&self.query, &members));
+        }
+        for collection in others {
             self.search_one(matches, collection);
         }
     }
@@ -126,10 +126,13 @@ impl Matches {
         self.gaps.extend(found.gaps);
     }
 
-    /// Adds what is in the first `members` collections.
-    fn add_members(&mut self, members: usize, found: Found<Hit>) {
-        let left_out = found.gaps.iter().filter(|gap| gap.is_empty).count();
-        self.is_searched |= left_out < members;
+    /// Adds what is in the `members` that were searched as one.
+    fn add_members(&mut self, members: &[usize], found: Found<Hit>) {
+        let is_left_out = |member: &usize| {
+            let mut gaps = found.gaps.iter();
+            gaps.any(|gap| gap.is_empty && gap.collection == *member)
+        };
+        self.is_searched |= !members.iter().all(is_left_out);
         self.items.extend(found.hits.into_iter().map(Item::from));
         self.gaps.extend(found.gaps);
     }

@@ -39,12 +39,15 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | Key | Action |
 | --- | --- |
 | `Tab`, `↑` / `↓`, `Enter` | Switch panels, move, and open the selection |
-| `/` | Search collections by path, title, or artist |
+| `/` | Search all ticked sources by path, title, or artist |
 | `Esc` | Stop waiting for a download or close search |
+| `x`, `Enter` | In the sources panel: tick or untick a source, or show only that one |
 | `o`, `O` | Sort by title, author, format, length, or source, or turn the order around |
 | `Space`, `+` / `-` | Pause or resume, or change subsong |
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
+
+Tick the sources you want to browse and search, such as HVSC and Modland. What is at the top of each shows side by side. The music plays on whatever you tick, and CrabSID remembers your choice when you quit. *Local files* can be browsed, but not searched.
 
 Sorting applies to the panel you are in, and the music goes on in the order you see. After the last choice, `o` brings back the original order. A saved playlist always keeps its own order.
 

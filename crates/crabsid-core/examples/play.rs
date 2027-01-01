@@ -6,7 +6,7 @@
 //! Give the way there, one name or beginning of a name at a time:
 //!
 //! ```sh
-//! cargo run -p crabsid-core --example play --features cpal -- HVSC DEMOS A-F
+//! cargo run -p crabsid-core --example play --features cpal -- DEMOS A-F
 //! ```
 //!
 //! Without a tune at the end, it lists what there is.
@@ -34,6 +34,16 @@ fn wait(session: &mut Session) -> Option<Duration> {
         return Some(Duration::ZERO);
     }
     again_in
+}
+
+/// Waits until the list of tunes is there.
+fn load(session: &mut Session) {
+    while session.sources().iter().any(|source| source.is_loading) {
+        let Some(again_in) = wait(session) else {
+            return;
+        };
+        thread::sleep(again_in);
+    }
 }
 
 /// Opens the row that begins with `name`, and waits until it is there.
@@ -81,6 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut session = Session::open(settings, Start::Idle)?;
     let _sound = audio.start(session.audio_source())?;
 
+    load(&mut session);
     for name in std::env::args().skip(1) {
         open(&mut session, &name)?;
     }

@@ -86,11 +86,13 @@ impl Library {
         content.is_some()
     }
 
-    /// A tune, shown as what is at its first place.
-    fn hit(&self, tune: Tune) -> Option<Hit> {
-        let place = tune.locations.first()?;
+    /// A tune, shown as what is at its first place in one of these `members`.
+    fn hit(&self, tune: Tune, members: &[usize]) -> Option<Hit> {
+        let places = tune.locations.iter();
+        let mut places = places.filter_map(|it| Some((self.position(&it.source)?, it)));
+        let (collection, place) = places.find(|(member, _)| members.contains(member))?;
         Some(Hit {
-            collection: self.position(&place.source)?,
+            collection,
             entry: Entry::at(&place.path, Kind::Tune),
             tune: Some(tune.id),
         })
@@ -148,18 +150,24 @@ impl Finder for Arc<Library> {
         self.members.len()
     }
 
-    fn search(&self, query: &str) -> Found<Hit> {
-        let Some(found) = self.catalog.search(&Query::new(query), usize::MAX) else {
+    fn search(&self, query: &str, members: &[usize]) -> Found<Hit> {
+        let sources = members.iter().map(|it| self.members[*it].source.clone());
+        let mut query = Query::new(query);
+        query.sources = Some(sources.collect());
+        let Some(found) = self.catalog.search(&query, usize::MAX) else {
             let nothing = |collection| Gap {
                 collection,
                 is_empty: true,
             };
             return Found {
                 hits: vec![],
-                gaps: (0..self.members.len()).map(nothing).collect(),
+                gaps: members.iter().copied().map(nothing).collect(),
             };
         };
-        let tunes = found.tunes.into_iter().filter_map(|tune| self.hit(tune));
+        let tunes = found
+            .tunes
+            .into_iter()
+            .filter_map(|tune| self.hit(tune, members));
         let folders = found.folders.into_iter();
         let folders = folders.filter_map(|folder| self.folder_hit(folder));
         let mut hits: Vec<_> = tunes.chain(folders).collect();
@@ -357,21 +365,11 @@ impl Collection for Shelf {
     }
 
     fn search(&self, query: &str) -> Option<Found> {
-        let source = &self.member().source;
-        let mut query = Query::new(query);
-        query.sources = Some(vec![source.clone()]);
-        let found = self.catalog().search(&query, usize::MAX)?;
-        // All that are here, even if they are the same.
-        let places = found.tunes.iter().flat_map(|tune| &tune.locations);
-        let places = places.filter(|place| place.source == *source);
-        let tunes = places.map(|it| Entry::at(&it.path, Kind::Tune));
-        let folders = found.folders.into_iter();
-        let folders = folders.map(|it| folder_entry(it.path, it.name));
-        let hits: Vec<_> = tunes.chain(folders).collect();
-        Some(Found {
-            gaps: self.library.gaps(&found.incomplete),
-            ..hits.into()
-        })
+        let found = self.library.search(query, &[self.member]);
+        let hits = found.hits.into_iter().map(|hit| hit.entry).collect();
+        let gaps = found.gaps;
+        let has_any = self.library.has_any(self.member());
+        has_any.then_some(Found { hits, gaps })
     }
 
     fn describe(&self, path: &str) -> Option<Details> {
@@ -413,7 +411,7 @@ mod tests {
     use super::super::{KeptBy, add_folders};
     use super::*;
     use crate::browser::Browser;
-    use crate::browser::testing::{enter, search};
+    use crate::browser::testing::{enter, go_to, search, settle};
     use crate::collection::testing::{DEADLINE, TempFolder, collection_contract_tests, wait_until};
     use retro_catalog::{File, Layout, Names, Platform, Source, Verdict};
     use std::fs;
@@ -458,9 +456,14 @@ mod tests {
         }
     }
 
+    fn search_all(finder: &dyn Finder, query: &str) -> Found<Hit> {
+        let members: Vec<_> = (0..finder.members()).collect();
+        finder.search(query, &members)
+    }
+
     /// The member and path of each tune that `finder` finds.
     fn places(finder: &dyn Finder, query: &str) -> Vec<(usize, String)> {
-        let hits = finder.search(query).hits.into_iter();
+        let hits = search_all(finder, query).hits.into_iter();
         hits.map(|hit| (hit.collection, hit.entry.path)).collect()
     }
 
@@ -514,7 +517,7 @@ mod tests {
 
     // Invariant: merging hides nothing.
     #[test]
-    fn shared_tunes_are_found_once_at_the_top_and_in_each_folder() {
+    fn shared_tunes_are_found_once_whatever_is_searched() {
         let (one, two) = (TempFolder::new(), TempFolder::new());
         for name in ["one/x.sid", "one/y.sid"] {
             one.write(name, sid("Shared", "", 1));
@@ -531,14 +534,19 @@ mod tests {
             ("z.sid", 0, "one/x.sid"),
             ("own", 1, "two/own.sid"),
         ] {
-            assert_eq!(finder.search(query).gaps, []);
+            assert_eq!(search_all(&**finder, query).gaps, []);
             assert_eq!(places(&**finder, query), [(member, path.into())], "{query}");
         }
-        assert_eq!(
-            found(&*collections[0], "shared"),
-            ["one/x.sid", "one/y.sid"]
-        );
-        assert_eq!(found(&*collections[1], "shared"), ["two/z.sid"]);
+        assert_eq!(found(&*collections[0], "shared"), ["one/x.sid"]);
+        // Even by words that only the other has.
+        for query in ["shared", "x.sid"] {
+            let hits = finder.search(query, &[1]).hits;
+            let places: Vec<_> = hits
+                .iter()
+                .map(|it| (it.collection, &*it.entry.path))
+                .collect();
+            assert_eq!(places, [(1, "two/z.sid")], "{query}");
+        }
     }
 
     /// What plays when the only match for `query` is chosen, if the files are
@@ -547,7 +555,7 @@ mod tests {
         let folders: Vec<_> = folders.iter().map(|it| it.path().into()).collect();
         let library = library(&folders, None);
         prepare(&library);
-        let mut browser = Browser::new(library.0).with_finder(library.1);
+        let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
         assert_eq!(search(&mut browser, query), None);
         assert_eq!(browser.view().len, 1);
         change();
@@ -580,22 +588,21 @@ mod tests {
         let (here, away) = (TempFolder::new(), PathBuf::from("/nowhere/Away"));
         here.write("a.sid", sid("Delta", "", 1));
         let library = library(&[here.path().into(), away], None);
-        assert_eq!(library.1.search("delta").gaps.len(), 2);
+        assert_eq!(search_all(&*library.1, "delta").gaps.len(), 2);
         library.0[0].prepare(false).unwrap();
         let gap = Gap {
             collection: 1,
             is_empty: true,
         };
-        assert_eq!(library.1.search("delta").gaps, [gap]);
+        assert_eq!(search_all(&*library.1, "delta").gaps, [gap]);
         assert_eq!(places(&*library.1, "delta"), [(0, "a.sid".into())]);
         // The other might know more words about what is here.
         assert_eq!(library.0[0].search("delta").unwrap().gaps, [gap]);
         let (collections, finder) = library;
-        let mut browser = Browser::new(collections).with_finder(finder);
+        let mut browser = Browser::new(collections, &[]).with_finder(finder);
         let left_out = search(&mut browser, "delta");
         assert_eq!(left_out.as_deref(), Some("Not searched: Away"));
-        browser.close_search();
-        enter(&mut browser).unwrap();
+        go_to(&mut browser, 0);
         assert_eq!(search(&mut browser, "delta"), None);
         let note = browser.view().note;
         assert_eq!(note.as_deref(), Some("Partly searched: Away"));
@@ -730,7 +737,7 @@ mod tests {
         add_folders(&mut archives, &[folders[1].path().into()], &[]);
         let library = open(archives, None);
         prepare(&library);
-        let hits = library.1.search("monkey").hits;
+        let hits = search_all(&*library.1, "monkey").hits;
         assert!(hits.is_sorted_by_key(|hit| hit.collection));
         let kinds = hits.iter().map(|hit| (hit.collection, hit.entry.kind));
         let kinds: std::collections::BTreeSet<_> = kinds.collect();
@@ -756,10 +763,9 @@ mod tests {
         let folder = mirror();
         let ((collections, finder), _, go) = made_up(folder.path().to_str().unwrap());
         drop(go);
-        let mut browser = Browser::new(collections).with_finder(finder);
-        for _ in ["Made up", "Me"] {
-            assert!(enter(&mut browser).unwrap().is_none());
-        }
+        let mut browser = Browser::new(collections, &[]).with_finder(finder);
+        go_to(&mut browser, 0);
+        assert!(enter(&mut browser).unwrap().is_none());
         for _ in ["browsed to", "found"] {
             let row = browser.rows(0..1).remove(0);
             assert_eq!(
@@ -863,12 +869,9 @@ mod tests {
             return;
         }
         let (collections, finder) = library(&[folder.path().join("Music")], None);
-        let mut browser = Browser::new(collections).with_finder(finder);
+        let mut browser = Browser::new(collections, &[]).with_finder(finder);
         browser.prepare(false);
-        wait_until(|| {
-            browser.poll();
-            !browser.is_busy()
-        });
+        settle(&mut browser);
         assert_eq!(search(&mut browser, "delta"), None);
         let view = browser.view();
         assert_eq!(view.len, 1);
@@ -895,5 +898,49 @@ mod tests {
         assert!(wait(native.list(&root)).is_err());
         drop(release);
         wait_until(|| wait(native.list(&root)).is_ok());
+    }
+
+    // Invariant: the cursor stays on its tune, wherever that is found now.
+    #[test]
+    fn cursor_stays_on_a_shared_tune() {
+        let (one, two) = (TempFolder::new(), TempFolder::new());
+        one.write("z.sid", sid("Shared", "", 1));
+        two.write("a.sid", sid("Own", "", 2));
+        two.write("z.sid", sid("Shared", "", 1));
+        let library = library(&[one.path().into(), two.path().into()], None);
+        prepare(&library);
+        let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
+        assert_eq!(search(&mut browser, "sid"), None);
+        let titles = |browser: &Browser| {
+            let rows = browser.rows(0..9).into_iter();
+            rows.map(|row| row.title).collect::<Vec<_>>()
+        };
+        let selected =
+            |browser: &Browser| titles(browser)[browser.view().selected.unwrap()].clone();
+        let row = titles(&browser).iter().position(|it| it == "Shared");
+        browser.select(row.unwrap());
+        browser.tick(0, false);
+        crate::browser::testing::arrival(&mut browser).unwrap();
+        assert_eq!(titles(&browser), ["Own", "Shared"]);
+        assert_eq!(selected(&browser), "Shared");
+    }
+
+    #[test]
+    fn source_that_is_back_has_no_problem() {
+        let folder = TempFolder::new();
+        let root = folder.path().join("drive");
+        let library = library(&[root], None);
+        let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
+        browser.prepare(false);
+        settle(&mut browser);
+        assert!(browser.sources()[0].note.is_some());
+        folder.write("drive/a.sid", sid("Delta", "", 1));
+        browser.tick(0, false);
+        browser.tick(0, true);
+        settle(&mut browser);
+        assert_eq!(browser.view().len, 1);
+        assert_eq!(search(&mut browser, "delta"), None);
+        assert_eq!(browser.view().len, 1);
+        assert_eq!(browser.sources()[0].note, None);
     }
 }

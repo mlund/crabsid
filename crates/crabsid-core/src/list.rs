@@ -92,9 +92,19 @@ pub enum Place {
     },
     Results {
         query: String,
-        /// The collection that was searched, if not all.
-        scope: Option<usize>,
+        /// The collections that were searched.
+        sources: Vec<usize>,
     },
+}
+
+impl Place {
+    /// Whether the user would say so, whatever is ticked by now.
+    pub fn is_like(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Results { query, .. }, Self::Results { query: it, .. }) => query == it,
+            _ => self == other,
+        }
+    }
 }
 
 /// Something in a list.
@@ -210,15 +220,30 @@ impl List {
         self.items.iter().position(|item| item.has(track))
     }
 
+    /// Which item is the same as `other` of another list, or a copy of it elsewhere.
+    pub fn find(&self, other: &Item) -> Option<usize> {
+        let other = other.track();
+        self.position(&other).or_else(|| self.copy_of(&other))
+    }
+
+    fn copy_of(&self, track: &Track) -> Option<usize> {
+        let Id::Entry { tune, .. } = &track.id else {
+            return None;
+        };
+        let is_copy = |item: &Item| tune.is_some() && item.tune == *tune;
+        self.items.iter().position(is_copy)
+    }
+
     /// The tune in `row`, unless there is a folder.
     pub fn track(&self, row: usize) -> Option<Track> {
         let item = self.item(row)?;
         (item.entry.kind == Kind::Tune).then(|| item.track())
     }
 
-    /// Where exactly this tune is.
+    /// Where exactly this tune is, or a copy of it.
     pub fn row_of(&self, track: &Track) -> Option<usize> {
-        let item = self.items.iter().position(|item| item.is(track))?;
+        let item = self.items.iter().position(|item| item.is(track));
+        let item = item.or_else(|| self.copy_of(track))?;
         self.arrangement.row_of(item)
     }
 

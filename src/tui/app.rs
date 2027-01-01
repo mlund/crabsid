@@ -13,6 +13,7 @@ use super::widgets::{VoiceScopes, VuMeter};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrowserFocus {
     Playlist,
+    Sources,
     Collections,
 }
 
@@ -47,6 +48,8 @@ pub struct App {
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
     pub browser_focus: BrowserFocus,
+    /// The selected one of the sources.
+    pub source: usize,
     pub popup: Popup,
     pub color_scheme: usize,
 }
@@ -64,6 +67,7 @@ impl App {
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
             session,
             browser_focus,
+            source: 0,
             popup: Popup::None,
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
         }
@@ -111,7 +115,8 @@ impl App {
 
     pub fn toggle_browser_focus(&mut self) {
         self.browser_focus = match self.browser_focus {
-            BrowserFocus::Playlist => BrowserFocus::Collections,
+            BrowserFocus::Playlist => BrowserFocus::Sources,
+            BrowserFocus::Sources => BrowserFocus::Collections,
             BrowserFocus::Collections => BrowserFocus::Playlist,
         };
     }
@@ -121,6 +126,7 @@ impl App {
         let row = match self.browser_focus {
             BrowserFocus::Playlist => self.session.selected_entry(),
             BrowserFocus::Collections => self.session.view().selected,
+            BrowserFocus::Sources => Some(self.source),
         };
         row.unwrap_or(0)
     }
@@ -129,6 +135,10 @@ impl App {
         match self.browser_focus {
             BrowserFocus::Playlist => self.session.select_entry(row),
             BrowserFocus::Collections => self.session.select(row),
+            BrowserFocus::Sources => {
+                let last = self.session.sources().len().saturating_sub(1);
+                self.source = row.min(last);
+            }
         }
     }
 
@@ -161,18 +171,18 @@ impl App {
         self.sort(self.order().map(reversed));
     }
 
-    /// That of the panel in use.
+    /// That of the panel in use. Sources have their own, but what is in them has not.
     fn order(&self) -> Option<Order> {
         match self.browser_focus {
             BrowserFocus::Playlist => self.session.playlist_order(),
-            BrowserFocus::Collections => self.session.view().order,
+            BrowserFocus::Collections | BrowserFocus::Sources => self.session.view().order,
         }
     }
 
     fn sort(&mut self, order: Option<Order>) {
         match self.browser_focus {
             BrowserFocus::Playlist => self.session.sort_playlist(order),
-            BrowserFocus::Collections => self.session.sort(order),
+            BrowserFocus::Collections | BrowserFocus::Sources => self.session.sort(order),
         }
     }
 
@@ -193,6 +203,19 @@ impl App {
         match self.browser_focus {
             BrowserFocus::Playlist => self.session.play_entry(self.row()),
             BrowserFocus::Collections => self.session.open_selected(),
+            BrowserFocus::Sources => {
+                self.session.tick_only(self.source);
+                self.browser_focus = BrowserFocus::Collections;
+            }
+        }
+    }
+
+    /// Browses and searches the selected source, or leaves it out.
+    pub fn toggle_source(&mut self) {
+        if self.browser_focus == BrowserFocus::Sources
+            && let Some(source) = self.session.sources().get(self.source)
+        {
+            self.session.tick(self.source, !source.is_ticked);
         }
     }
 
@@ -219,7 +242,7 @@ impl App {
     }
 
     pub fn start_search(&mut self) {
-        if self.browser_focus == BrowserFocus::Collections {
+        if self.browser_focus != BrowserFocus::Playlist {
             self.popup = Popup::Search(String::new());
         }
     }
@@ -278,11 +301,11 @@ mod tests {
     use super::super::draw::order_name;
     use super::super::input::handle_key;
     use super::*;
-    use crabsid_core::Playlist;
     use crabsid_core::testing::{
         CRASHES, Collection, ENDS, ENDS_TWICE, FALLBACK, First, Gate, STEADY, Shelf, WILL_NOT_OPEN,
         session, wait_until,
     };
+    use crabsid_core::{Playlist, SourceState};
     use crossterm::event::KeyCode;
     use std::time::Duration;
 
@@ -327,7 +350,7 @@ mod tests {
         }
     }
 
-    /// An app in a folder with `tunes`, named after what they make the engine
+    /// An app in a collection with `tunes`, named after what they make the engine
     /// do. The other collection cannot be searched.
     fn app_browsing(tunes: &[&'static str]) -> App {
         let shelves = vec![
@@ -335,14 +358,18 @@ mod tests {
             Shelf::plain("Plain", &["0"]),
         ];
         let mut app = app_with_index(shelves);
-        press(&mut app, &[KeyCode::Enter]);
+        app.session.tick_only(0);
         app
     }
 
     /// An app whose collections are ready, with one of them having an index.
     fn app_with_index(shelves: Vec<Box<dyn Collection>>) -> App {
         let mut app = App::new(config(Playlist::default(), shelves));
-        update_until(&mut app, |app| app.song_length() == Shelf::LENGTH);
+        let is_loading = |it: &SourceState| it.is_loading;
+        update_until(&mut app, |app| {
+            !app.session.sources().iter().any(is_loading)
+        });
+        assert_eq!(app.song_length(), Shelf::LENGTH);
         app
     }
 
@@ -572,10 +599,9 @@ mod tests {
         let gate = Gate::default();
         let shelf = Shelf::gated("stuck", &["0 a"], &gate);
         let mut app = App::new(config(Playlist::default(), vec![shelf]));
-        press(
-            &mut app,
-            &[KeyCode::Char('r'), KeyCode::Enter, KeyCode::Enter],
-        );
+        press(&mut app, &[KeyCode::Char('r')]);
+        update_until(&mut app, |app| !titles(app).is_empty());
+        press(&mut app, &[KeyCode::Enter]);
         assert_playing!(app, STEADY);
         assert_eq!(app.song_length(), FALLBACK);
         gate.open();
@@ -613,7 +639,6 @@ mod tests {
         let gate = Gate::default();
         let shelf = Shelf::gated("Shelf", &["0 steady", "1 stuck"], &gate);
         let mut app = app_with_index(vec![shelf]);
-        press(&mut app, &[KeyCode::Enter]);
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter]);
         for key in "sh?c+-1r".chars().map(KeyCode::Char) {
             press_at_once(&mut app, &[key, KeyCode::Esc]);
@@ -638,7 +663,7 @@ mod tests {
         press(&mut app, &[KeyCode::Esc]);
         assert_eq!(
             app.browser_title(&app.session.view()),
-            "Collections (/ to search)"
+            "Shelf (/ to search)"
         );
     }
 
@@ -647,7 +672,6 @@ mod tests {
     fn app_behind(gate: &Gate, tunes: &[&'static str]) -> App {
         let shelf = Shelf::gated("Shelf", tunes, gate);
         let mut app = app_with_index(vec![shelf]);
-        press(&mut app, &[KeyCode::Enter]);
         choose(&mut app, &format!("{}*", tunes[0]));
         app
     }
@@ -772,14 +796,15 @@ mod tests {
         playlist_goes_on_wherever_the_cursor_is:
             [KeyCode::Tab, KeyCode::Enter, KeyCode::Down, KeyCode::Down] => "0 b";
         folder_goes_on_wherever_the_cursor_is: [KeyCode::Down, KeyCode::Down] => "0 b";
-        folder_goes_on_after_the_user_left_it: [KeyCode::Left] => "0 b";
+        folder_goes_on_after_its_source_was_left_out:
+            [KeyCode::Tab, KeyCode::Tab, KeyCode::Char('x')] => "0 b";
         playlist_continues_after_tab:
             [KeyCode::Tab, KeyCode::Down, KeyCode::Enter, KeyCode::Tab] => "0 c";
         folder_continues_after_tab:
             [KeyCode::Down, KeyCode::Enter, KeyCode::Tab] => "0 c";
         folder_continues_after_the_playlist_played:
-            [KeyCode::Tab, KeyCode::Enter, KeyCode::Tab, KeyCode::Down, KeyCode::Enter,
-             KeyCode::Tab] => "0 c";
+            [KeyCode::Tab, KeyCode::Enter, KeyCode::Tab, KeyCode::Tab, KeyCode::Down,
+             KeyCode::Enter, KeyCode::Tab] => "0 c";
     }
 
     #[test]
@@ -1027,7 +1052,10 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["1 a", "folder/0 b"]);
         app.session.add("Shelf://2 stuck broken", None);
-        press_at_once(&mut app, &[KeyCode::Tab, KeyCode::Enter, KeyCode::Tab]);
+        press_at_once(
+            &mut app,
+            &[KeyCode::Tab, KeyCode::Enter, KeyCode::Tab, KeyCode::Tab],
+        );
         press_at_once(&mut app, &[KeyCode::Up, KeyCode::Enter]);
         play_buffer(&app);
         gate.open();
@@ -1121,6 +1149,40 @@ mod tests {
         let wanted = titles(app).iter().position(|title| title == label).unwrap();
         press(app, &vec![KeyCode::Down; wanted]);
         press(app, &[KeyCode::Enter]);
+    }
+
+    #[test]
+    fn keys_tick_and_visit_sources() {
+        let shelves = ["One", "Two"].map(|name| Shelf::with_index(name, &["0 a"]));
+        let mut app = app_with_index(shelves.into());
+        let ticked = |app: &App| {
+            let sources = app.session.sources().into_iter();
+            sources.map(|it| it.is_ticked).collect::<Vec<_>>()
+        };
+        // Only in their own panel.
+        press(&mut app, &[KeyCode::Char('x')]);
+        assert_eq!(ticked(&app), [true, true]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Char('x')]);
+        assert_eq!(ticked(&app), [false, true]);
+        press(&mut app, &[KeyCode::Char('x'), KeyCode::Up]);
+        assert_eq!(ticked(&app), [true, true]);
+        // There are only two.
+        press(&mut app, &[KeyCode::Down; 3]);
+        press(&mut app, &[KeyCode::Up, KeyCode::Down, KeyCode::Enter]);
+        assert_eq!(ticked(&app), [false, true]);
+        assert_eq!(app.session.view().title, "Two");
+        assert_eq!(app.browser_focus, BrowserFocus::Collections);
+    }
+
+    #[test]
+    fn app_without_sources_has_none_to_tick() {
+        let mut app = App::new(config(Playlist::default(), vec![]));
+        app.browser_focus = BrowserFocus::Sources;
+        press(
+            &mut app,
+            &[KeyCode::Down, KeyCode::Char('x'), KeyCode::Enter],
+        );
+        assert!(app.session.sources().is_empty());
     }
 
     #[test]
@@ -1223,8 +1285,9 @@ mod tests {
         let mut app = app_browsing(&["0 x"]);
         press(
             &mut app,
-            &[KeyCode::Enter, KeyCode::Left, KeyCode::Down, KeyCode::Enter],
+            &[KeyCode::Enter, KeyCode::Tab, KeyCode::Tab, KeyCode::Down],
         );
+        press(&mut app, &[KeyCode::Enter]);
         search(&mut app, "0");
         assert!(matches!(app.popup, Popup::Error(_)));
         assert!(!app.session.is_paused());

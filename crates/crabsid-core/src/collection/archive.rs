@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(names, ["One", "Other"]);
         assert_eq!(finder.members(), 2);
         collections[0].prepare(false).unwrap();
-        assert_eq!(finder.search("title").hits[0].collection, 0);
+        assert_eq!(finder.search("title", &[0, 1]).hits[0].collection, 0);
     }
 
     #[test]
