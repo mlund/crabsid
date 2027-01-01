@@ -17,10 +17,13 @@ use ratatui::{
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use crabsid_core::{Column, Kind, Order, Row, Trace};
+use crabsid_core::{Column, Kind, Order, Row, SourceState, Trace};
 
 use super::app::{App, BrowserFocus, Popup};
 use super::theme::{ColorScheme, SCHEMES, c64};
+
+/// Above and below a panel.
+const BORDERS: u16 = 2;
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let full_area = frame.area();
@@ -34,11 +37,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     let [browser_area, player_area] =
         Layout::horizontal([Constraint::Length(32), Constraint::Min(60)]).areas(full_area);
 
-    let [playlist_area, browser_area] =
-        Layout::vertical([Constraint::Ratio(1, 2), Constraint::Ratio(1, 2)]).areas(browser_area);
+    let sources = app.session.sources();
+    let [playlist_area, sources_area, browser_area] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(sources_height(sources.len())),
+        Constraint::Fill(1),
+    ])
+    .areas(browser_area);
 
     draw_playlist_browser(frame, playlist_area, app);
-    draw_browser(frame, browser_area, app);
+    draw_sources(frame, sources_area, app, &sources);
+    draw_browser(frame, browser_area, app, &sources);
 
     let [header_area, main_area, footer_area] = Layout::vertical([
         Constraint::Length(6),
@@ -69,7 +78,7 @@ fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
     panel.draw(frame, area, app.scheme(), &rows);
 }
 
-fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
+fn draw_browser(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
     let view = app.session.view();
     let panel = ListPanel {
         title: &app.browser_title(&view),
@@ -78,8 +87,42 @@ fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
         selected: view.selected,
         is_focused: app.browser_focus == BrowserFocus::Collections,
     };
-    let rows = app.session.rows(panel.window(area));
+    let mut rows = app.session.rows(panel.window(area));
+    if view.is_top && sources.iter().filter(|it| it.is_ticked).count() > 1 {
+        // They may have folders of the same name.
+        for row in &mut rows {
+            row.about = row.source.take();
+        }
+    }
     panel.draw(frame, area, app.scheme(), &rows);
+}
+
+/// Enough for all of them, unless there are very many.
+fn sources_height(count: usize) -> u16 {
+    const MOST: usize = 6;
+    u16::try_from(count.min(MOST)).unwrap_or(0) + BORDERS
+}
+
+fn draw_sources(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
+    let panel = ListPanel {
+        title: "Sources",
+        note: None,
+        order: None,
+        selected: (!sources.is_empty()).then_some(app.source),
+        is_focused: app.browser_focus == BrowserFocus::Sources,
+    };
+    let rows = panel.window(area).map_while(|row| sources.get(row));
+    let rows: Vec<_> = rows.map(source_row).collect();
+    panel.draw(frame, area, app.scheme(), &rows);
+}
+
+/// A tick box with what may be wrong.
+fn source_row(source: &SourceState) -> Row {
+    let tick = if source.is_ticked { 'x' } else { ' ' };
+    Row {
+        about: source.note.clone(),
+        ..Row::new(&format!("[{tick}] {}", source.name), Kind::Tune)
+    }
 }
 
 /// What a row says on its single line: the title, and what best tells it from others.
@@ -125,7 +168,6 @@ impl ListPanel<'_> {
     /// The rows that fit in `area`. Keeps the selection in the middle, with context on
     /// both sides.
     fn window(&self, area: Rect) -> Range<usize> {
-        const BORDERS: u16 = 2;
         let height = usize::from(area.height.saturating_sub(BORDERS));
         let first = self.selected.unwrap_or(0).saturating_sub(height / 2);
         first..first + height
@@ -686,6 +728,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("c", "Colors", "Tab", "Switch panel"),
         row!("a", "Add to list", "BS", "Remove item"),
         row!("r", "Refresh", "o/O", "Sort/reverse"),
+        row!("", "", "x", "Tick source"),
         row!("", "", "Esc", "Stop loading"),
         Line::from("─────────────────┴────────────────"),
         Line::from(vec![
@@ -814,7 +857,7 @@ mod tests {
         }
     }
 
-    /// The screen of an app in a folder, with both panels sorted by author.
+    /// The screen of an app in a source, with both panels sorted by author.
     fn sorted_screen() -> String {
         const TUNES: [&str; 3] = ["0 one by Zed", "0 two by Ann", "0 three"];
         let mut playlist = Playlist::default();
@@ -830,16 +873,19 @@ mod tests {
             by: Column::Author,
             is_reversed: false,
         });
-        app.session.open_selected();
         app.session.sort(order);
         app.session.sort_playlist(order);
         wait_until(|| {
             app.update();
             let first = app.session.rows(0..1);
-            !app.session.view().is_top && first[0].title.contains("Ann")
+            first.iter().any(|row| row.title.contains("Ann"))
         });
+        screen(&mut app)
+    }
+
+    fn screen(app: &mut App) -> String {
         let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
-        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
         terminal.backend().to_string()
     }
 
@@ -848,12 +894,62 @@ mod tests {
         let screen = sorted_screen();
         let panel = |line: &str| line.chars().skip(1).take(32).collect::<String>();
         let lines: Vec<_> = screen.lines().map(panel).collect();
-        for top in [1, 11] {
+        for top in [1, 13] {
             assert!(lines[top].contains("0 two by Ann* - Ann"), "{screen}");
             assert!(lines[top + 1].contains("0 one by Zed* - Zed"), "{screen}");
             assert!(lines[top + 2].contains("0 three*"), "{screen}");
-            assert!(lines[top + 8].ends_with(" by author ┘"), "{screen}");
         }
+        let orders = lines.iter().filter(|it| it.ends_with(" by author ┘"));
+        assert_eq!(orders.count(), 2, "{screen}");
+        assert!(screen.contains("[x] Shelf"), "{screen}");
+    }
+
+    #[test]
+    fn rows_name_their_source_only_among_several() {
+        let shelves = ["One", "Two"].map(|name| Shelf::with_index(name, &["0 a by Ann"]));
+        let mut app = App::new(TuiConfig {
+            session: session(Playlist::default(), shelves.into(), First::Idle),
+            color_scheme: 0,
+        });
+        for (is_ticked, more) in [(true, "One"), (false, "Ann")] {
+            app.session.tick(1, is_ticked);
+            wait_until(|| {
+                app.update();
+                let rows = app.session.rows(0..9);
+                rows.len() == 1 + usize::from(is_ticked) && rows[0].title.contains('*')
+            });
+            let screen = screen(&mut app);
+            assert!(
+                screen.contains(&format!("0 a by Ann* - {more}")),
+                "{screen}"
+            );
+        }
+        assert!(screen(&mut app).contains("[ ] Two"));
+    }
+
+    macro_rules! source_row_tests {
+        ($($name:ident: $is_ticked:expr, $note:expr => $label:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let note: Option<&str> = $note;
+                let source = SourceState {
+                    name: "HVSC".into(),
+                    is_ticked: $is_ticked,
+                    note: note.map(Into::into),
+                };
+                assert_eq!(label(&source_row(&source)), $label);
+            }
+        )*};
+    }
+
+    source_row_tests! {
+        ticked_source: true, None => "[x] HVSC";
+        source_with_a_problem: false, Some("no answer") => "[ ] HVSC - no answer";
+    }
+
+    #[test]
+    fn many_sources_leave_room_for_the_rest() {
+        assert_eq!([0, 3, 50].map(sources_height), [2, 5, 8]);
     }
 
     #[test]
@@ -877,10 +973,11 @@ mod tests {
     }
 
     #[test]
-    fn help_names_the_keys_for_sorting() {
+    fn help_names_the_keys_for_sorting_and_sources() {
         let lines = help_text(&SCHEMES[0]);
         let has = |text: &str| lines.iter().any(|line| line.to_string().contains(text));
         assert!(has("o/O") && has("Sort/reverse"));
+        assert!(has("Tick source"));
     }
 
     #[test]

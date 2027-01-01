@@ -21,7 +21,7 @@ use ratatui::DefaultTerminal;
 use std::io::{self, stdout};
 use std::time::{Duration, Instant};
 
-use crabsid_core::Session;
+use crabsid_core::{Session, SourceState};
 
 const TARGET_FPS: u64 = 30;
 
@@ -31,8 +31,14 @@ pub struct TuiConfig {
     pub color_scheme: usize,
 }
 
-/// Main entry point for the TUI. Returns the final color scheme index.
-pub fn run_tui(config: TuiConfig) -> io::Result<usize> {
+/// What to remember for the next time.
+pub struct Choices {
+    pub color_scheme: usize,
+    pub sources: Vec<SourceState>,
+}
+
+/// Main entry point for the TUI.
+pub fn run_tui(config: TuiConfig) -> io::Result<Choices> {
     stdout().execute(EnterAlternateScreen)?;
     enable_raw_mode()?;
 
@@ -47,7 +53,7 @@ pub fn run_tui(config: TuiConfig) -> io::Result<usize> {
     result
 }
 
-fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<usize> {
+fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<Choices> {
     let frame_duration = Duration::from_millis(1000 / TARGET_FPS);
 
     loop {
@@ -65,7 +71,10 @@ fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<usize> {
             && let Some(action) = handle_key(&mut app, key.code)
         {
             action?;
-            return Ok(app.color_scheme);
+            return Ok(Choices {
+                color_scheme: app.color_scheme,
+                sources: app.session.sources(),
+            });
         }
     }
 }

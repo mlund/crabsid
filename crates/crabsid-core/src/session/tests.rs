@@ -63,6 +63,11 @@ pub fn names(session: &Session) -> Vec<String> {
     rows.map(|row| row.title).collect()
 }
 
+fn source_names(session: &Session) -> Vec<String> {
+    let sources = session.sources().into_iter();
+    sources.map(|it| it.name).collect()
+}
+
 /// Takes the notice there must be, and reads it.
 fn read_notice(session: &mut Session) -> String {
     let notice = session.take_notice().expect("a notice");
@@ -86,8 +91,6 @@ fn update_tells_where_the_playlist_is() {
     settle(&mut session);
     assert_eq!(session.queue_row(), Some(1));
     // A folder has no entries.
-    session.open_selected();
-    settle(&mut session);
     session.open_selected();
     settle(&mut session);
     assert_eq!(session.queue_row(), None);
@@ -276,8 +279,6 @@ fn rare_updates_change_nothing() {
 fn one_update_takes_in_all_that_arrived() {
     let gate = Gate::default();
     let mut session = playing(&gate, &["0 a", "0 stuck", "stuck/0 b"]);
-    session.open_selected();
-    settle(&mut session);
     let row = names(&session).iter().position(|name| name == "stuck");
     session.select(row.unwrap());
     session.open_selected();
@@ -515,7 +516,7 @@ fn changes_count_until_they_are_saved() {
 
 #[test]
 fn commands_reach_what_they_are_for() {
-    let mut session = playing(&Gate::default(), &["4 a", "0 b"]);
+    let mut session = playing(&Gate::default(), &["4/a", "0 b"]);
     let title = |session: &Session| session.view().title;
     assert!(!session.is_paused());
 
@@ -526,11 +527,11 @@ fn commands_reach_what_they_are_for() {
     search(&mut session, "0");
     assert_eq!(title(&session), "Search: 0 (1 found)");
     session.close_search();
-    assert_eq!(title(&session), "Shelf");
+    assert_eq!(title(&session), "Shelf: 4");
     session.close_search();
-    assert_eq!(title(&session), "Shelf");
+    assert_eq!(title(&session), "Shelf: 4");
     session.go_back();
-    assert_eq!(title(&session), "Collections");
+    assert_eq!(title(&session), "Shelf");
     assert!(!session.browser.is_busy());
     session.refresh();
     assert!(session.browser.is_busy());
@@ -594,8 +595,8 @@ fn only_given_archives_are_there() {
         Session::open(settings, Start::Idle).unwrap()
     };
     let home = Some(folder.path().to_path_buf());
-    assert!(names(&open(vec![], None)).is_empty());
-    let one = names(&open(vec![gone("One")], home));
+    assert!(source_names(&open(vec![], None)).is_empty());
+    let one = source_names(&open(vec![gone("One")], home));
     assert_eq!(one, ["One", "Local files"]);
 }
 
@@ -640,7 +641,7 @@ fn named_folders_are_collections_of_their_own() {
         home: Some(folder.path().into()),
         ..settings(&folder)
     };
-    let names = names(&Session::open(settings, Start::Idle).unwrap());
+    let names = source_names(&Session::open(settings, Start::Idle).unwrap());
     let expected = [
         "Archive",
         "Music",
@@ -836,7 +837,7 @@ fn any_order(dice: &mut Dice) -> Option<Order> {
 
 fn do_anything(session: &mut Session, dice: &mut Dice, list: &Path) {
     let row = usize::try_from(dice.roll(5)).unwrap();
-    match dice.roll(17) {
+    match dice.roll(19) {
         0 => session.play_entry(row),
         1 => session.remove_entry(row),
         2 => session.select(row),
@@ -853,6 +854,8 @@ fn do_anything(session: &mut Session, dice: &mut Dice, list: &Path) {
         13 => session.open_playlist(list).unwrap(),
         14 => session.sort(any_order(dice)),
         15 => session.sort_playlist(any_order(dice)),
+        16 => session.tick(row, dice.roll(3) > 0),
+        17 => session.tick_only(row % 2),
         _ => play_buffer(session),
     }
 }
@@ -876,6 +879,15 @@ fn seen(session: &Session) -> String {
     )
 }
 
+/// Invariant: everything on screen is from a ticked source.
+fn shows_only_ticked(session: &Session, at: &str) {
+    let sources = session.sources();
+    for row in session.rows(0..usize::MAX) {
+        let is_ticked = |it: &SourceState| it.is_ticked && Some(&it.name) == row.source.as_ref();
+        assert!(sources.iter().any(is_ticked), "{at}: {row:?}");
+    }
+}
+
 // Invariants: a track that the sequencer waits for is on its way, or else the
 // music would stop for good; and a session that wants no update needs none.
 #[test]
@@ -886,7 +898,10 @@ fn no_order_of_events_strands_the_session() {
     list(&TUNES[1..4]).save(&path).unwrap();
     for seed in 1..=150 {
         let mut dice = Dice(seed);
-        let mut session = playing(&Gate::default(), &TUNES);
+        let shelves = ["Shelf", "Ape"].map(|name| Shelf::with_index(name, &TUNES));
+        let start = sequencer::Start::Playlist(None);
+        let mut session = session(list(&TUNES), shelves.into(), start);
+        settle(&mut session);
         for step in 0..60 {
             do_anything(&mut session, &mut dice, &path);
             let at = format!("seed {seed}, step {step}");
@@ -901,6 +916,9 @@ fn no_order_of_events_strands_the_session() {
                 session.browser.has_tune(),
                 "{at}"
             );
+            if !session.browser.is_busy() {
+                shows_only_ticked(&session, &at);
+            }
             if again_in.is_none() {
                 let before = seen(&session);
                 // The sound card goes on meanwhile.

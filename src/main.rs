@@ -27,7 +27,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (start, no_tui) = (args.start(), args.no_tui);
     // Probe the audio device first so engines render at the device rate.
     let audio = AudioOutput::probe()?;
-    let settings = args.settings(audio.sample_rate);
+    let mut settings = args.settings(audio.sample_rate);
+    settings.unticked.clone_from(&user_config.unticked);
     #[cfg(feature = "c64")]
     if let Some(caches) = &settings.caches {
         archives::remove_outdated_cache(caches);
@@ -44,13 +45,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if no_tui {
         run_simple(&mut session)?;
     } else {
-        let color_scheme = tui::run_tui(tui::TuiConfig {
+        let choices = tui::run_tui(tui::TuiConfig {
             session,
             color_scheme: user_config.color_scheme,
         })?;
         // Another CrabSID may have remembered other folders meanwhile.
         user_config = Config::load();
-        user_config.color_scheme = color_scheme;
+        user_config.color_scheme = choices.color_scheme;
+        user_config.remember_ticks(&choices.sources);
         user_config.save();
     }
 

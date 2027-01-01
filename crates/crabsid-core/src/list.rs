@@ -92,8 +92,8 @@ pub enum Place {
     },
     Results {
         query: String,
-        /// The collection that was searched, if not all.
-        scope: Option<usize>,
+        /// The collections that were searched.
+        sources: Vec<usize>,
     },
 }
 
@@ -208,6 +208,18 @@ impl List {
     /// Which item `track` is, wherever it is on screen.
     pub fn position(&self, track: &Track) -> Option<usize> {
         self.items.iter().position(|item| item.has(track))
+    }
+
+    /// Which item is the same as `other` of another list.
+    pub fn find(&self, other: &Item) -> Option<usize> {
+        let is_same =
+            |it: &Item| (it.collection, &it.entry.path) == (other.collection, &other.entry.path);
+        self.items.iter().position(is_same)
+    }
+
+    /// Whether these are results for `query`.
+    pub fn is_of(&self, query: &str) -> bool {
+        matches!(&self.place, Place::Results { query: it, .. } if it == query)
     }
 
     /// The tune in `row`, unless there is a folder.

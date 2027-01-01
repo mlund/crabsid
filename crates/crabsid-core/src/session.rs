@@ -15,6 +15,7 @@ use crate::platform;
 use crate::player::Player;
 use crate::playlist::{Playlist, PlaylistEntry};
 use crate::sequencer::{self, Choice, Cue, Sequencer, Step, Trouble};
+use crate::sources::SourceState;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -56,6 +57,8 @@ pub struct Settings {
     pub caches: Option<PathBuf>,
     /// The folder to browse for the user's own files, if any.
     pub home: Option<PathBuf>,
+    /// The names of sources that are not [ticked](Session::tick) at first.
+    pub unticked: Vec<String>,
     /// Folders to search for SID tunes, by their full paths. Left out by builds that
     /// cannot play those.
     pub music: Vec<PathBuf>,
@@ -75,6 +78,7 @@ impl Settings {
             default_length: DEFAULT_LENGTH,
             caches: dirs::cache_dir().map(|caches| caches.join(FOLDER)),
             home: dirs::home_dir(),
+            unticked: vec![],
             music: vec![],
         }
     }
@@ -186,6 +190,7 @@ struct Parts {
     collections: Vec<Box<dyn Collection>>,
     /// Searches the first of them as one.
     finder: Option<Box<dyn Finder>>,
+    unticked: Vec<String>,
     playlist: Playlist,
     default_length: Duration,
     start: sequencer::Start,
@@ -234,6 +239,7 @@ impl Session {
             player,
             collections,
             finder: Some(finder),
+            unticked: settings.unticked,
             playlist,
             default_length: settings.default_length,
             start: first,
@@ -245,7 +251,7 @@ impl Session {
     }
 
     fn assemble(parts: Parts) -> Self {
-        let mut browser = Browser::new(parts.collections);
+        let mut browser = Browser::new(parts.collections, &parts.unticked);
         if let Some(finder) = parts.finder {
             browser = browser.with_finder(finder);
         }
@@ -523,6 +529,22 @@ impl Session {
         self.added(is_new)
     }
 
+    /// All there is to browse and search.
+    pub fn sources(&self) -> Vec<SourceState> {
+        self.browser.sources()
+    }
+
+    /// Browses and searches a source, by its number among the [`sources`](Self::sources),
+    /// or leaves it out. Results on screen are searched again. The music plays on.
+    pub fn tick(&mut self, source: usize, is_ticked: bool) {
+        self.browser.tick(source, is_ticked);
+    }
+
+    /// Ticks no other source, and goes to its top.
+    pub fn tick_only(&mut self, source: usize) {
+        self.browser.tick_only(source);
+    }
+
     /// The folder or search results to choose from.
     pub fn view(&self) -> View {
         self.browser.view()
@@ -560,8 +582,7 @@ impl Session {
         self.browser.up();
     }
 
-    /// Starts looking for what matches `query`, in the current collection or from the
-    /// top in all of them. What cannot be searched is told as a notice; what could be
+    /// Starts looking for what matches `query` in all ticked sources. What cannot be searched is told as a notice; what could be
     /// searched in part, in the view.
     pub fn search(&mut self, query: &str) {
         self.browser.search(query);
@@ -693,6 +714,8 @@ fn start_first(
 
 #[cfg(test)]
 mod sorting_tests;
+#[cfg(test)]
+mod source_tests;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 #[cfg(test)]

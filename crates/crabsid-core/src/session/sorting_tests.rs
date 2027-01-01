@@ -37,8 +37,6 @@ fn browsing(gate: &Gate, tunes: &[&'static str], entries: &[&str]) -> Session {
     let shelf = Shelf::gated("Shelf", tunes, gate);
     let mut session = session(list(entries), vec![shelf], sequencer::Start::Idle);
     settle(&mut session);
-    session.open_selected();
-    settle(&mut session);
     session
 }
 
@@ -143,11 +141,13 @@ fn folders_go_by_name_whatever_the_order() {
 
 #[test]
 fn order_that_comes_too_late_changes_nothing() {
-    let mut session = in_folder(&["0 a", "0 b"]);
+    let mut session = in_folder(&["x/0 a", "x/0 b"]);
+    session.open_selected();
+    settle(&mut session);
     session.sort(down(Column::Title));
     session.go_back();
     settle(&mut session);
-    assert_eq!(names(&session), ["Shelf"]);
+    assert_eq!(names(&session), ["x"]);
 }
 
 #[test]
@@ -156,8 +156,6 @@ fn results_are_sorted_by_their_source() {
     let mut session = session(list(&[]), shelves.into(), sequencer::Start::Idle);
     settle(&mut session);
     sort(&mut session, by(Column::Source));
-    // Collections are where the user put them.
-    assert_eq!(names(&session), ["Zoo", "Ape"]);
     search(&mut session, "0");
     let sources = session
         .rows(0..4)
@@ -453,8 +451,7 @@ fn late_details_sort_again() {
         entries.add(&format!("stuck://{tune}"), None);
     }
     let mut session = session(entries, vec![shelf], sequencer::Start::Idle);
-    session.open_selected();
-    while session.view().is_top {
+    while session.view().len == 0 {
         session.update();
     }
     session.sort(by(Column::Author));
@@ -488,6 +485,7 @@ fn index_that_comes_with_a_folder_sorts_again() {
         player: Player::new(Box::new(|_, _| Err(EngineError::UnknownFormat))),
         collections,
         finder: Some(finder),
+        unticked: vec![],
         playlist: entries,
         default_length: Duration::from_secs(1),
         start: sequencer::Start::Idle,
@@ -495,7 +493,7 @@ fn index_that_comes_with_a_folder_sorts_again() {
     });
     session.sort_playlist(by(Column::Author));
     assert_eq!(playlist(&session), ["1.sid", "2.sid"]);
-    session.open_selected();
+    session.tick_only(0);
     settle(&mut session);
     let rows = session.playlist_rows(0..2).into_iter();
     let known: Vec<_> = rows.map(|row| (row.author.unwrap(), row.about)).collect();

@@ -3,6 +3,7 @@
 
 //! User configuration persistence.
 
+use crabsid_core::SourceState;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
@@ -21,6 +22,9 @@ pub struct Config {
     /// Folders to search for tunes, as last given on the command line
     #[serde(default)]
     pub music: Vec<PathBuf>,
+    /// The names of sources to leave out, so that any new one is there
+    #[serde(default)]
+    pub unticked: Vec<String>,
 }
 
 impl Default for Config {
@@ -28,6 +32,7 @@ impl Default for Config {
         Self {
             color_scheme: default_color_scheme(),
             music: vec![],
+            unticked: vec![],
         }
     }
 }
@@ -49,6 +54,15 @@ impl Config {
         }
         self.music.clone_from(music);
         true
+    }
+
+    /// Remembers which `sources` are not ticked. Those that are not there this time, as
+    /// other folders were named, stay as they were.
+    pub fn remember_ticks(&mut self, sources: &[SourceState]) {
+        let is_here = |name: &String| sources.iter().any(|it| it.name == *name);
+        self.unticked.retain(|name| !is_here(name));
+        let unticked = sources.iter().filter(|it| !it.is_ticked);
+        self.unticked.extend(unticked.map(|it| it.name.clone()));
     }
 
     /// Saves config to file (best-effort, errors ignored).
@@ -75,6 +89,22 @@ mod tests {
     fn earlier_files_still_load() {
         let config: Config = toml::from_str("color_scheme = 3").unwrap();
         assert_eq!((config.color_scheme, config.music), (3, vec![]));
+        assert!(config.unticked.is_empty());
+    }
+
+    #[test]
+    fn ticks_of_absent_sources_stay() {
+        let source = |name: &str, is_ticked| SourceState {
+            name: name.into(),
+            is_ticked,
+            note: None,
+        };
+        let mut config = Config {
+            unticked: vec!["Away".into(), "HVSC".into()],
+            ..Config::default()
+        };
+        config.remember_ticks(&[source("HVSC", true), source("Modland", false)]);
+        assert_eq!(config.unticked, ["Away", "Modland"]);
     }
 
     #[test]
@@ -97,14 +127,16 @@ mod tests {
     }
 
     #[test]
-    fn folders_are_remembered() {
+    fn folders_and_ticks_are_remembered() {
         let config = Config {
             color_scheme: 3,
             music: vec!["/a/My \"best\" Music".into(), r"C:\Music".into()],
+            unticked: vec!["Modland".into()],
         };
         let text = toml::to_string_pretty(&config).unwrap();
         let again: Config = toml::from_str(&text).unwrap();
         assert_eq!(again.color_scheme, config.color_scheme);
         assert_eq!(again.music, config.music);
+        assert_eq!(again.unticked, config.unticked);
     }
 }
