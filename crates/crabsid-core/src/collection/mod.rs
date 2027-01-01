@@ -401,8 +401,6 @@ pub mod testing {
         has_index: bool,
         ready: AtomicBool,
         gate: Gate,
-        /// How often anyone asked what is known about a tune.
-        lookups: Arc<AtomicUsize>,
     }
 
     impl Shelf {
@@ -444,7 +442,6 @@ pub mod testing {
                 has_index,
                 ready: AtomicBool::new(false),
                 gate: gate.clone(),
-                lookups: Arc::clone(&gate.2),
             })
         }
     }
@@ -499,7 +496,7 @@ pub mod testing {
         fn describe(&self, path: &str) -> Option<Details> {
             let name = Entry::at(path, Kind::Tune).name;
             let after = |mark| name.split_once(mark).map(|(_, rest)| rest.to_string());
-            self.lookups.fetch_add(1, Ordering::SeqCst);
+            self.gate.2.fetch_add(1, Ordering::SeqCst);
             self.is_ready().then(|| Details {
                 title: format!("{name}*"),
                 author: after(" by "),

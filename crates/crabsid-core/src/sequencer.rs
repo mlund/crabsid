@@ -981,6 +981,14 @@ mod tests {
     }
 
     #[test]
+    fn first_entry_is_passed_once_given_up() {
+        let mut desk = Desk::with(&["a", "b"], Start::Playlist(None));
+        desk.choose(0);
+        desk.cancel();
+        assert_eq!(desk.next(), "b");
+    }
+
+    #[test]
     fn broken_last_entry_is_not_tried_after_it_was_chosen() {
         let mut desk = Desk::starting(&["a", "lost"]);
         desk.choose(1);
@@ -1161,6 +1169,15 @@ mod tests {
         assert!(!desk.sequencer.paused());
         desk.arrive().unwrap();
         assert!(!desk.sequencer.paused());
+    }
+
+    #[test]
+    fn added_entry_is_the_last_row() {
+        let mut desk = Desk::starting(&["a", "b"]);
+        assert!(desk.sequencer.add("c", None));
+        desk.choose(2);
+        desk.arrive().unwrap();
+        assert_eq!(desk.playing(), "c");
     }
 
     // Such as for an error.

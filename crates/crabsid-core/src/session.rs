@@ -168,7 +168,6 @@ pub struct Session {
     browser: Browser,
     /// The selected playlist entry, wherever it is on screen.
     selected: usize,
-    playlist_order: Option<Order>,
     /// How the playlist is sorted now.
     playlist_sorting: Sorting,
     playlist_path: PathBuf,
@@ -261,7 +260,6 @@ impl Session {
         );
         Self {
             selected: sequencer.queue_row().unwrap_or(0),
-            playlist_order: None,
             playlist_sorting: None,
             sequencer,
             browser,
@@ -320,7 +318,7 @@ impl Session {
 
     /// Sorts by what is known now, and plays on as shown.
     fn keep_order(&mut self) {
-        let sorting = self.browser.sorting_by(self.playlist_order);
+        let sorting = self.browser.sorting_by(self.playlist_order());
         if self.playlist_sorting != sorting {
             self.arrange_playlist(sorting);
         }
@@ -331,10 +329,7 @@ impl Session {
         self.playlist_sorting = sorting;
         let entries = &self.playlist().entries;
         let rows = entries.iter().map(|entry| self.browser.describe(entry));
-        let arrangement = match sorting {
-            Some((order, _)) => Arrangement::sorted(rows, order),
-            None => Arrangement::plain(entries.len()),
-        };
+        let arrangement = Arrangement::sorted(rows, self.playlist_order());
         self.sequencer.arrange(arrangement);
     }
 
@@ -422,13 +417,12 @@ impl Session {
     /// Shows the playlist in another order, and plays on in it. What is saved keeps its
     /// own, which is back with `None` or another playlist.
     pub fn sort_playlist(&mut self, order: Option<Order>) {
-        self.playlist_order = order;
-        self.keep_order();
+        self.arrange_playlist(self.browser.sorting_by(order));
     }
 
     /// The order of the playlist on screen, if not its own.
-    pub const fn playlist_order(&self) -> Option<Order> {
-        self.playlist_order
+    pub fn playlist_order(&self) -> Option<Order> {
+        self.playlist_sorting.map(|(order, _)| order)
     }
 
     /// The selected row of the playlist, if there are any.
@@ -438,8 +432,7 @@ impl Session {
 
     /// Selects a row of the playlist, or its last one if there are fewer.
     pub fn select_entry(&mut self, row: usize) {
-        let row = row.min(self.playlist().len().saturating_sub(1));
-        self.selected = self.sequencer.arrangement().item(row).unwrap_or(0);
+        self.selected = self.sequencer.arrangement().nearest(row);
     }
 
     /// The row of the playlist entry whose turn came last, if the playlist is what plays
@@ -462,7 +455,7 @@ impl Session {
         }
         self.playlist_path = path.to_path_buf();
         self.is_modified = false;
-        (self.playlist_order, self.playlist_sorting) = (None, None);
+        self.playlist_sorting = None;
         self.select_entry(0);
         Ok(())
     }

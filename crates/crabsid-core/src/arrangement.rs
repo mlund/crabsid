@@ -44,8 +44,11 @@ impl Row {
         }
     }
 
-    /// Adds what a collection knows.
-    pub(crate) fn with(self, details: Details) -> Self {
+    /// Adds what a collection knows, if anything.
+    pub(crate) fn with(self, details: Option<Details>) -> Self {
+        let Some(details) = details else {
+            return self;
+        };
         let subsong = usize::from(self.subsong.unwrap_or(1));
         let length = subsong
             .checked_sub(1)
@@ -97,8 +100,12 @@ impl Arrangement {
         Self((0..count).collect())
     }
 
-    /// `rows` in this `order`; those that are equal stay as they come.
-    pub fn sorted(rows: impl Iterator<Item = Row>, order: Order) -> Self {
+    /// `rows` in this `order`; those that are equal stay as they come. Without one, no row
+    /// is looked at.
+    pub fn sorted(rows: impl ExactSizeIterator<Item = Row>, order: Option<Order>) -> Self {
+        let Some(order) = order else {
+            return Self::plain(rows.len());
+        };
         let keys: Vec<_> = rows.map(|row| Key::of(row, order.by)).collect();
         let mut items: Vec<_> = (0..keys.len()).collect();
         items.sort_by(|a, b| keys[*a].compare(&keys[*b], order.is_reversed));
@@ -128,6 +135,11 @@ impl Arrangement {
 
     pub fn item(&self, row: usize) -> Option<usize> {
         self.0.get(row).copied()
+    }
+
+    /// What is in `row`, or in the last one if there are fewer.
+    pub fn nearest(&self, row: usize) -> usize {
+        self.item(row).or(self.0.last().copied()).unwrap_or(0)
     }
 
     pub fn row_of(&self, item: usize) -> Option<usize> {

@@ -179,7 +179,7 @@ impl List {
     }
 
     /// What is here, in the order that it has by itself.
-    pub fn items(&self) -> impl Iterator<Item = &Item> {
+    pub fn items(&self) -> impl ExactSizeIterator<Item = &Item> {
         self.items.iter()
     }
 

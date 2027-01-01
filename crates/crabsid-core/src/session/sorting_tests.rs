@@ -131,6 +131,25 @@ order_tests! {
         ["a/0", "b/0", "0 c", "0 d"], down(Column::Title) => ["a", "b", "0 d", "0 c"];
 }
 
+// As archives among the results.
+#[test]
+fn folders_go_by_name_whatever_the_order() {
+    let folders = ["b", "a"].map(|name| Row::new(name, Kind::Folder));
+    for order in [by(Column::Author), down(Column::Title)] {
+        let arrangement = Arrangement::sorted(folders.clone().into_iter(), order);
+        assert_eq!(arrangement.item(0), Some(1));
+    }
+}
+
+#[test]
+fn order_that_comes_too_late_changes_nothing() {
+    let mut session = in_folder(&["0 a", "0 b"]);
+    session.sort(down(Column::Title));
+    session.go_back();
+    settle(&mut session);
+    assert_eq!(names(&session), ["Shelf"]);
+}
+
 #[test]
 fn results_are_sorted_by_their_source() {
     let shelves = ["Zoo", "Ape"].map(|name| Shelf::with_index(name, &["0 x", "0 y"]));
@@ -253,6 +272,16 @@ fn sorting_another_place_changes_nothing() {
     session.go_back();
     settle(&mut session);
     assert_eq!(next(&mut session, 1), ["0 a"]);
+}
+
+#[test]
+fn results_play_on_although_the_folder_has_the_same_tune() {
+    let mut session = in_folder(&["0 a x", "0 b", "0 c x"]);
+    search(&mut session, "x");
+    play(&mut session, "0 a x");
+    session.close_search();
+    settle(&mut session);
+    assert_eq!(next(&mut session, 1), ["0 c x"]);
 }
 
 #[test]
@@ -428,7 +457,8 @@ fn late_details_sort_again() {
 fn index_that_comes_with_a_folder_sorts_again() {
     let folder = TempFolder::new();
     folder.write("DOCUMENTS/Songlengths.md5", SONGLENGTHS);
-    folder.write("DOCUMENTS/STIL.txt", "");
+    let stil = "/MUSICIANS/X/Ann/2.sid\n  TITLE: Zoolook\n";
+    folder.write("DOCUMENTS/STIL.txt", stil);
     let root = format!("file://{}", folder.path().display());
     let tunes = ["Zed/1.sid", "Ann/2.sid"];
     let mut entries = Playlist::default();
@@ -450,14 +480,10 @@ fn index_that_comes_with_a_folder_sorts_again() {
     assert_eq!(playlist(&session), ["1.sid", "2.sid"]);
     session.open_selected();
     settle(&mut session);
-    let authors = session
-        .playlist_rows(0..2)
-        .into_iter()
-        .map(|row| row.author);
-    assert_eq!(
-        authors.collect::<Vec<_>>(),
-        [Some("Ann".into()), Some("Zed".into())]
-    );
+    let rows = session.playlist_rows(0..2).into_iter();
+    let known: Vec<_> = rows.map(|row| (row.author.unwrap(), row.about)).collect();
+    let expected = [("Ann".into(), Some("Zoolook".into())), ("Zed".into(), None)];
+    assert_eq!(known, expected);
 }
 
 // Invariant: a frame costs only the rows on screen.

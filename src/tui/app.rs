@@ -885,16 +885,12 @@ mod tests {
         add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 d"]);
         for focus in [BrowserFocus::Collections, BrowserFocus::Playlist] {
             app.browser_focus = focus;
-            let row = |app: &App| match focus {
-                BrowserFocus::Collections => app.session.view().selected.unwrap(),
-                BrowserFocus::Playlist => app.session.selected_entry().unwrap(),
-            };
             press(&mut app, &[KeyCode::Enter]);
             play_on(&mut app);
-            assert_eq!(row(&app), 1);
+            assert_eq!(app.row(), 1);
             press(&mut app, &[KeyCode::Down, KeyCode::Down]);
             play_on(&mut app);
-            assert_eq!(row(&app), 3);
+            assert_eq!(app.row(), 3);
             assert_eq!(app.session.source(), Some("Shelf://0 c"));
         }
     }

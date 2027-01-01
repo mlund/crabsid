@@ -61,15 +61,19 @@ impl Search {
         }
         let note = self.name_all(&partial, " (", ")");
         let left_out = self.name_all(&left_out, ": ", "");
-        let place = Place::Results {
-            query: self.query,
-            scope: self.scope,
-        };
         Ok(Results {
-            list: List::new(place, matches.items),
+            list: List::new(self.place(), matches.items),
             note: note.map(|names| format!("Partly searched: {names}")),
             left_out,
         })
+    }
+
+    /// Where the results are.
+    pub fn place(&self) -> Place {
+        Place::Results {
+            query: self.query.clone(),
+            scope: self.scope,
+        }
     }
 
     fn search_all(&self, matches: &mut Matches) {

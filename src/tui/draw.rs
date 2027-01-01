@@ -857,6 +857,33 @@ mod tests {
     }
 
     #[test]
+    fn selection_is_marked_far_down_a_list() {
+        let area = Rect::new(0, 0, 20, 5);
+        let panel = ListPanel {
+            title: "",
+            note: None,
+            order: None,
+            selected: Some(1000),
+            is_focused: true,
+        };
+        let rows = panel.window(area).map(|row| tune(&row.to_string()));
+        let rows: Vec<_> = rows.collect();
+        let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+        terminal
+            .draw(|frame| panel.draw(frame, area, &SCHEMES[0], &rows))
+            .unwrap();
+        let screen = terminal.backend().to_string();
+        assert!(screen.contains("> 1000"), "{screen}");
+    }
+
+    #[test]
+    fn help_names_the_keys_for_sorting() {
+        let lines = help_text(&SCHEMES[0]);
+        let has = |text: &str| lines.iter().any(|line| line.to_string().contains(text));
+        assert!(has("o/O") && has("Sort/reverse"));
+    }
+
+    #[test]
     fn meters_fit_their_panel() {
         const PANEL: usize = 38;
         for voices in 1..=19 {

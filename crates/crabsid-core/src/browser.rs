@@ -324,10 +324,7 @@ impl Browser {
         let known = track
             .place()
             .and_then(|(collection, path)| self.collections[collection].describe(path));
-        match known {
-            Some(details) => row.with(details).title,
-            None => row.title,
-        }
+        row.with(known).title
     }
 
     /// Moves the selection along with the music, unless the user has moved it, or
@@ -479,7 +476,6 @@ impl Browser {
     /// them from the top level. What has to be left out is [news](News::Problem), and what
     /// is searched in part only noted in the [`view`](Self::view).
     pub fn search(&mut self, query: &str) {
-        let scope = self.search_scope();
         let problems = self.indexes.iter();
         let problems = problems.map(|index| index.why_missing().map(Into::into));
         let search = Search {
@@ -487,13 +483,11 @@ impl Browser {
             finder: self.finder.clone(),
             problems: problems.collect(),
             query: query.to_string(),
-            scope,
+            scope: self.search_scope(),
         };
-        let place = Place::Results {
-            query: query.to_string(),
-            scope,
-        };
-        self.open(place, format!("results for {query}"), || search.run());
+        self.open(search.place(), format!("results for {query}"), || {
+            search.run()
+        });
     }
 
     /// Returns to the folder the search began in.
@@ -544,10 +538,7 @@ impl Browser {
             source: source.map(|it| it.name().into()),
             ..Row::new(&entry.display_name, Kind::Tune)
         };
-        match known {
-            Some((_, details)) => row.with(details),
-            None => row,
-        }
+        row.with(known.map(|(_, details)| details))
     }
 
     fn title(&self) -> String {
@@ -599,8 +590,7 @@ impl Listing {
     }
 
     fn select(&mut self, row: usize) {
-        let row = row.min(self.list.len().saturating_sub(1));
-        self.selected = self.list.arrangement().item(row).unwrap_or(0);
+        self.selected = self.list.arrangement().nearest(row);
     }
 
     fn selected_row(&self) -> Option<usize> {
@@ -611,10 +601,7 @@ impl Listing {
 /// `list` in another order. May be slow, as it looks up every item.
 fn arrange(collections: &[Box<dyn Collection>], list: &List, sorting: Sorting) -> List {
     let rows = list.items().map(|item| describe(collections, item));
-    list.arranged(match sorting {
-        Some((order, _)) => Arrangement::sorted(rows, order),
-        None => Arrangement::plain(list.len()),
-    })
+    list.arranged(Arrangement::sorted(rows, sorting.map(|(order, _)| order)))
 }
 
 /// What to show for `item`.
@@ -630,10 +617,7 @@ fn describe(collections: &[Box<dyn Collection>], item: &Item) -> Row {
         Kind::Tune => collection.describe(path),
         Kind::Folder => None,
     };
-    match details {
-        Some(details) => row.with(details),
-        None => row,
-    }
+    row.with(details)
 }
 
 #[cfg(test)]
@@ -783,7 +767,8 @@ mod tests {
         let mut browser = browser();
         open(&mut browser, "Games");
         choose(&mut browser, "broken");
-        assert!(enter(&mut browser).is_err());
+        let why = enter(&mut browser).err();
+        assert_eq!(why.as_deref(), Some("Could not open: broken"));
         assert_screen!(browser, "Games", ["a", "broken", "zeta"], Some(1));
     }
 
