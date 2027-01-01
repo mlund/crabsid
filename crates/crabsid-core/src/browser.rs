@@ -560,15 +560,22 @@ impl Browser {
     }
 
     /// Those of `rows` that there are, with what is known about them by now. `playing` is
-    /// the current tune.
-    pub fn rows(&self, rows: Range<usize>, playing: Option<&Track>) -> Vec<Row> {
+    /// the current tune, and the file or URL it came from.
+    pub fn rows(&self, rows: Range<usize>, playing: Option<(&Track, &str)>) -> Vec<Row> {
         let list = &self.here().list;
-        let places = playing.map_or_else(Vec::new, |track| self.places(track));
+        let places = playing.map_or_else(Vec::new, |(track, _)| self.places(track));
+        // Results show one of several copies, perhaps not the one that plays.
+        let finder = self.finder.as_ref();
+        let tune = playing.and_then(|(_, source)| finder?.identify(source));
+        let is_copy = |item: &Item| {
+            let is_found = playing.is_some_and(|(track, _)| item.is_copy(track));
+            is_found || (tune.is_some() && item.tune == tune)
+        };
         let is_there = |item: &Item| {
             let is_it = |(collection, path): &(usize, String)| {
                 (*collection, path) == (item.collection, &item.entry.path)
             };
-            places.iter().any(is_it) || playing.is_some_and(|track| item.is_copy(track))
+            places.iter().any(is_it) || is_copy(item)
         };
         let items = rows.map_while(|row| list.item(row));
         items
@@ -716,11 +723,18 @@ fn crumbs(name: &str, path: &str) -> String {
 
 /// The folder of a file on any system, or of a URL.
 fn folder_of(source: &str) -> Option<&str> {
-    let query = source.contains("://").then(|| source.find(['?', '#']));
-    let path = &source[..query.flatten().unwrap_or(source.len())];
-    let end = path.rfind(['/', '\\'])?;
-    // The top has no other name.
-    Some(&path[..end.max(1)])
+    const SCHEME_END: &str = "://";
+    let Some(scheme) = source.find(SCHEME_END) else {
+        let end = source.rfind(['/', '\\'])?;
+        // The top has no other name.
+        return Some(&source[..end.max(1)]);
+    };
+    let host = scheme + SCHEME_END.len();
+    let address = &source[host..];
+    let address = &address[..address.find(['?', '#']).unwrap_or(address.len())];
+    // Without a path, all of it is the host.
+    let end = address.rfind('/').map_or(address.len(), |end| end.max(1));
+    Some(&source[..host + end])
 }
 
 /// What to show for `item`.
@@ -1272,6 +1286,10 @@ mod tests {
                 hits: hits.collect(),
                 gaps: self.gaps.clone(),
             }
+        }
+
+        fn identify(&self, _: &str) -> Option<TuneId> {
+            None
         }
 
         fn fetch(&self, _: &TuneId, collection: usize, path: &str) -> io::Result<Module> {

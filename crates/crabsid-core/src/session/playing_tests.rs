@@ -7,7 +7,9 @@ use super::testing::session;
 use super::tests::{list, names, playing_name, search, settle};
 use super::*;
 use crate::arrangement::Column;
-use crate::collection::testing::{Gate, Shelf};
+use crate::collection::testing::{Gate, Shelf, TempFolder};
+use crate::engine::Formats;
+use crate::engine::testing::FakeFormat;
 
 const TUNES: [&str; 5] = ["0 a", "b/0 x", "b/0 y", "stuck/0 z", "3 bad"];
 
@@ -102,6 +104,74 @@ fn only_the_entry_that_plays_is_marked_among_copies() {
     session.play_entry(3);
     settle(&mut session);
     assert_eq!(marks(&session).1, [3]);
+}
+
+/// A SID file, told from others by its `code`.
+fn sid(code: u8) -> Vec<u8> {
+    const HEADER: &[u8] = b"PSID\0\x02\0\x7C";
+    const CODE: usize = 0x7C;
+    let mut file = vec![0; CODE + 4];
+    file[..HEADER.len()].copy_from_slice(HEADER);
+    file[CODE + 2] = code;
+    file
+}
+
+/// With `folder` as a collection, and once more as *Local files*. Its `a.sid` and `b.sid`
+/// are the same tune, and the playlist has the latter.
+fn with_copies(folder: &TempFolder) -> Session {
+    for (name, code) in [("a.sid", 1), ("b.sid", 1), ("c.sid", 2)] {
+        folder.write(name, sid(code));
+    }
+    let mut archives = vec![];
+    collection::add_folders(&mut archives, &[folder.path().into()], &[]);
+    let (mut collections, finder) = collection::open(archives, None);
+    let mut formats = Formats::default();
+    formats.add(FakeFormat("PSID"));
+    let files = LocalFiles::new(folder.path().into(), Arc::new(formats));
+    collections.push(Box::new(files));
+    let mut playlist = Playlist::default();
+    playlist.add(&folder.path().join("b.sid").to_string_lossy(), None);
+    let parts = super::testing::parts(playlist, collections, sequencer::Start::Idle);
+    let finder = Some(finder);
+    let mut session = Session::assemble(Parts { finder, ..parts });
+    settle(&mut session);
+    session
+}
+
+/// Plays the second tune of a source.
+fn play_copy(session: &mut Session, source: usize) {
+    session.tick_only(source);
+    settle(session);
+    session.select(1);
+    session.open_selected();
+}
+
+macro_rules! copy_tests {
+    ($($name:ident: $play:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            let folder = TempFolder::new();
+            let mut session = with_copies(&folder);
+            let play: fn(&mut Session) = $play;
+            play(&mut session);
+            settle(&mut session);
+            let played = session.source().unwrap();
+            assert!(played.ends_with("b.sid"), "{played}");
+            session.tick_only(0);
+            search(&mut session, "sid");
+            settle(&mut session);
+            // The copies are one result, by the name of the first.
+            assert_eq!(names(&session), ["a", "c"]);
+            assert_eq!(marks(&session).0, [0]);
+        }
+    )*};
+}
+
+// Invariant: a result is marked if it is the tune that plays, wherever that was chosen.
+copy_tests! {
+    copy_from_its_folder_marks_the_result: |it| play_copy(it, 0);
+    copy_from_local_files_marks_the_result: |it| play_copy(it, 1);
+    copy_from_the_playlist_marks_the_result: |it| it.play_entry(0);
 }
 
 // Invariant: a mark is where the music comes from, not where it may come from soon.
@@ -202,6 +272,10 @@ fn origin_outside_any_collection_is_a_folder() {
         ("https://a.b/c/d.sid?from=x/y", Some("https://a.b/c")),
         ("/a?/d.sid", Some("/a?")),
         ("/d.sid", Some("/")),
+        ("https://a.b?from=x/y", Some("https://a.b")),
+        ("https://a.b", Some("https://a.b")),
+        ("https://a.b/d.sid", Some("https://a.b")),
+        ("file:///d.sid", Some("file:///")),
         ("d.sid", None),
         ("", None),
     ] {

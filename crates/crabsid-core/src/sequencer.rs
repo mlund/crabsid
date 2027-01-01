@@ -751,6 +751,11 @@ impl Sequencer {
         self.current.as_ref().map(|it| &it.track)
     }
 
+    /// As [`track`](Self::track), with its [`source`](Self::source).
+    pub fn playing(&self) -> Option<(&Track, &str)> {
+        self.track().zip(self.source())
+    }
+
     /// The row of the playlist that the current tune is from, if it is. Unlike
     /// [`queue_row`](Self::queue_row), this never is an entry yet to arrive.
     pub fn playing_row(&self) -> Option<usize> {

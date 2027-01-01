@@ -179,6 +179,11 @@ impl Finder for Arc<Library> {
         }
     }
 
+    fn identify(&self, source: &str) -> Option<TuneId> {
+        let place = self.catalog.find(source)?;
+        Some(self.catalog.tune(&place)?.id)
+    }
+
     fn fetch(&self, tune: &TuneId, collection: usize, path: &str) -> io::Result<Module> {
         self.load(tune).or_else(|why| {
             // Edited files, and those newer than their list, are no longer what was
@@ -924,7 +929,9 @@ mod tests {
         browser.tick(0, false);
         crate::browser::testing::arrival(&mut browser).unwrap();
         assert_eq!(titles(&browser), ["Own", "Shared"]);
-        let rows = browser.rows(0..9, playing.as_ref()).into_iter();
+        let rows = browser
+            .rows(0..9, playing.as_ref().map(|it| (it, "")))
+            .into_iter();
         let marks: Vec<_> = rows.map(|row| row.is_playing).collect();
         assert_eq!(marks, [false, true]);
         assert_eq!(selected(&browser), "Shared");

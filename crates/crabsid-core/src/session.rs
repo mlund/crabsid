@@ -559,7 +559,7 @@ impl Session {
     /// Those of `rows` that the [`view`](Self::view) has. Titles and the like may be
     /// there only later, so ask each time.
     pub fn rows(&self, rows: Range<usize>) -> Vec<Row> {
-        self.browser.rows(rows, self.sequencer.track())
+        self.browser.rows(rows, self.sequencer.playing())
     }
 
     /// Sorts what is on screen, and the folders and results that follow; `None` is the
