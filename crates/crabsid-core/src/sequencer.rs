@@ -74,7 +74,8 @@ enum Queue {
     Playlist {
         /// The entry whose turn came last, unless it has been removed since.
         last: Option<usize>,
-        /// The entry to play next; past the end once the last has played.
+        /// The entry to play next, which is never a passed one; past the end once the last
+        /// has played.
         next: usize,
         /// Entries whose turn was over although they never played, as the user gave them
         /// up.
@@ -132,14 +133,33 @@ impl Queue {
         }
     }
 
+    /// It is the turn of the playlist entry in `row`. Those passed over stay so.
+    fn turn_to(&mut self, row: usize) {
+        let Self::Playlist { last, next, passed } = self else {
+            *self = Self::from(row);
+            return;
+        };
+        passed.retain(|it| *it != row);
+        (*last, *next) = (Some(row), row + 1);
+        self.skip_passed();
+    }
+
+    fn skip_passed(&mut self) {
+        if let Self::Playlist { next, passed, .. } = self {
+            while passed.contains(next) {
+                *next += 1;
+            }
+        }
+    }
+
     /// Passes over `row` if it is next.
     fn pass(&mut self, row: usize) {
         if self.next() != Some(row) {
             return;
         }
-        if let Self::Playlist { next, passed, .. } = self {
-            *next += 1;
+        if let Self::Playlist { passed, .. } = self {
             passed.push(row);
+            self.skip_passed();
             return;
         }
         *self = Self::Playlist {
@@ -158,6 +178,7 @@ impl Queue {
         *next -= usize::from(row < *next);
         *last = last.and_then(moved);
         *passed = passed.iter().filter_map(|it| moved(*it)).collect();
+        self.skip_passed();
     }
 
     /// Goes on after the same entry of the playlist when its rows have moved from `old` to
@@ -171,11 +192,10 @@ impl Queue {
         *passed = passed.iter().filter_map(|it| moved(*it)).collect();
         *next = match *last {
             Some(last) => last + 1,
-            None => moved((*next).min(old.len().saturating_sub(1))).unwrap_or(0),
+            // Past the end stays there.
+            None => moved(*next).unwrap_or(new.len()),
         };
-        while passed.contains(next) {
-            *next += 1;
-        }
+        self.skip_passed();
     }
 
     /// Goes on in `list` if that is where the music comes from and still has the tune.
@@ -372,11 +392,12 @@ impl Sequencer {
             let cue = Cue::After(track.clone());
             return Some(Step { track, cue });
         }
+        let upcoming = self.upcoming();
         let (pending, cue) = match self.active.as_mut()? {
-            Queue::Unplayed | Queue::Playlist { .. } => {
-                let row = self.upcoming()?;
+            queue @ (Queue::Unplayed | Queue::Playlist { .. }) => {
+                let row = upcoming?;
+                queue.turn_to(row);
                 let pending = Pending::entry(self.entry(row)?);
-                self.active = Some(Queue::from(row));
                 (pending, Cue::Entry(row))
             }
             Queue::Listing { list, row } => {

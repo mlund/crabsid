@@ -92,12 +92,32 @@ pub struct Order {
 
 /// Which item is in which row. Items stay where they are, whatever the order on screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Arrangement(Arc<[usize]>);
+pub struct Arrangement {
+    items: Arc<[usize]>,
+    /// The row of each item, as the cursor is looked up in every frame.
+    rows: Arc<[usize]>,
+}
 
 impl Arrangement {
     /// The order that `count` items are in by themselves.
     pub fn plain(count: usize) -> Self {
-        Self((0..count).collect())
+        let rows: Arc<[usize]> = (0..count).collect();
+        Self {
+            items: Arc::clone(&rows),
+            rows,
+        }
+    }
+
+    /// `items` has each one once.
+    fn of(items: Vec<usize>) -> Self {
+        let mut rows = vec![0; items.len()];
+        for (row, item) in items.iter().enumerate() {
+            rows[*item] = row;
+        }
+        Self {
+            items: items.into(),
+            rows: rows.into(),
+        }
     }
 
     /// `rows` in this `order`; those that are equal stay as they come. Without one, no row
@@ -109,13 +129,13 @@ impl Arrangement {
         let keys: Vec<_> = rows.map(|row| Key::of(row, order.by)).collect();
         let mut items: Vec<_> = (0..keys.len()).collect();
         items.sort_by(|a, b| keys[*a].compare(&keys[*b], order.is_reversed));
-        Self(items.into())
+        Self::of(items)
     }
 
     /// Adds another item in the last row.
     pub fn push(&mut self) {
-        let items = self.0.iter().copied();
-        self.0 = items.chain([self.0.len()]).collect();
+        let items = self.items.iter().copied();
+        *self = Self::of(items.chain([self.len()]).collect());
     }
 
     /// Leaves out the item in `row`, and counts those after it anew.
@@ -123,27 +143,26 @@ impl Arrangement {
         let Some(gone) = self.item(row) else {
             return;
         };
-        let others = self.0.iter().filter(|item| **item != gone);
-        self.0 = others
-            .map(|item| item - usize::from(*item > gone))
-            .collect();
+        let others = self.items.iter().filter(|item| **item != gone);
+        let counted = others.map(|item| item - usize::from(*item > gone));
+        *self = Self::of(counted.collect());
     }
 
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.items.len()
     }
 
     pub fn item(&self, row: usize) -> Option<usize> {
-        self.0.get(row).copied()
+        self.items.get(row).copied()
     }
 
     /// What is in `row`, or in the last one if there are fewer.
     pub fn nearest(&self, row: usize) -> usize {
-        self.item(row).or(self.0.last().copied()).unwrap_or(0)
+        self.item(row).or(self.items.last().copied()).unwrap_or(0)
     }
 
     pub fn row_of(&self, item: usize) -> Option<usize> {
-        self.0.iter().position(|it| *it == item)
+        self.rows.get(item).copied()
     }
 }
 

@@ -371,6 +371,23 @@ fn passed_entry_stays_passed() {
 }
 
 #[test]
+fn passed_entry_stays_passed_while_others_play() {
+    let mut session = with_playlist(&["0 a", "0 c", "0 b", "0 d"]);
+    play_entry(&mut session, "0 a");
+    session.play_entry(1);
+    session.cancel();
+    session.sort_playlist(by(Column::Title));
+    assert_eq!(next(&mut session, 2), ["0 b", "0 d"]);
+    session.sort_playlist(down(Column::Title));
+    assert_eq!(next(&mut session, 1), ["0 b"]);
+    // Until the user asks for it.
+    play_entry(&mut session, "0 c");
+    assert_eq!(playing_name(&session), "0 c");
+    play_entry(&mut session, "0 d");
+    assert_eq!(next(&mut session, 1), ["0 c"]);
+}
+
+#[test]
 fn unplayed_playlist_starts_at_its_first_row() {
     let shelf = Shelf::with_index("Shelf", &["0 b", "0 a"]);
     let entries = list(&["0 b", "0 a"]);
@@ -529,6 +546,8 @@ enum Act {
     Sort(Option<Order>),
     Play(usize),
     GiveUp(usize),
+    /// Whatever would follow, if anything.
+    GiveUpNext,
     Remove(usize),
     Select(usize),
     End,
@@ -548,6 +567,7 @@ fn acts() -> impl Strategy<Value = Vec<Act>> {
         3 => proptest::option::weighted(0.8, order).prop_map(Act::Sort),
         2 => row.clone().prop_map(Act::Play),
         1 => row.clone().prop_map(Act::GiveUp),
+        2 => Just(Act::GiveUpNext),
         1 => row.clone().prop_map(Act::Remove),
         1 => row.prop_map(Act::Select),
         4 => Just(Act::End),
@@ -571,45 +591,76 @@ const TUNES: [&str; 8] = [
 struct Model {
     rows: Vec<String>,
     playing: String,
-    /// What was next when what played was removed.
+    /// What was next when what played was removed; nothing at the end.
     instead: Option<String>,
+    /// Those given up when it was their turn.
+    passed: Vec<String>,
     cursor: Option<String>,
 }
 
 impl Model {
-    /// What follows in `rows`; after the last comes what `wraps` tells.
-    fn next(&self, wraps: bool) -> String {
-        if let Some(next) = &self.instead {
-            return next.clone();
+    fn new(rows: Vec<String>, playing: &str, cursor: usize) -> Self {
+        Self {
+            cursor: Some(rows[cursor].clone()),
+            rows,
+            playing: playing.into(),
+            instead: None,
+            passed: vec![],
         }
-        let here = self.rows.iter().position(|it| *it == self.playing);
-        let next = here.map_or(0, |row| row + 1);
-        let end = if wraps { 0 } else { self.rows.len() - 1 };
-        self.rows.get(next).unwrap_or(&self.rows[end]).clone()
+    }
+
+    fn row(&self, title: &str) -> Option<usize> {
+        self.rows.iter().position(|it| it == title)
+    }
+
+    /// The first from `row` on that was not given up.
+    fn from(&self, row: usize) -> Option<String> {
+        let mut rest = self.rows.iter().skip(row);
+        rest.find(|it| !self.passed.contains(it)).cloned()
+    }
+
+    /// What follows, unless this is the end.
+    fn next(&self) -> Option<String> {
+        match self.row(&self.playing) {
+            Some(row) => self.from(row + 1),
+            None => self.instead.clone(),
+        }
+    }
+
+    fn give_up(&mut self, title: &str) {
+        if self.next().as_deref() == Some(title) {
+            self.passed.push(title.into());
+            self.instead = self.from(self.row(title).unwrap());
+        }
     }
 
     fn remove(&mut self, row: usize) {
+        let next = self.next();
         let gone = self.rows.remove(row);
-        let after = |rows: &[String]| rows.get(row).or(rows.last()).cloned();
-        if gone == self.playing || self.instead.as_ref() == Some(&gone) {
-            self.instead = after(&self.rows);
-        }
+        self.instead = match next {
+            Some(next) if next == gone => self.from(row),
+            other => other,
+        };
         if self.cursor.as_ref() == Some(&gone) {
-            self.cursor = after(&self.rows);
+            self.cursor = self.rows.get(row).or(self.rows.last()).cloned();
         }
     }
 
-    fn start(&mut self, title: String) {
-        if self.cursor.as_ref() == Some(&self.playing) {
-            self.cursor = Some(title.clone());
-        }
+    /// The user chose it.
+    fn play(&mut self, title: String) {
         self.playing = title;
-        self.instead = None;
+        self.passed.clear();
+    }
+
+    /// It was its turn.
+    fn start(&mut self, title: String) {
+        self.passed.retain(|it| *it != title);
+        self.playing = title;
     }
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(64))]
+    #![proptest_config(ProptestConfig::with_cases(256))]
 
     // Invariants: what follows is the next row on screen, sorting loses and repeats
     // nothing, and the cursor stays on its tune, whatever the user does.
@@ -619,9 +670,7 @@ proptest! {
         session.select(0);
         play(&mut session, TUNES[1]);
         session.select(0);
-        let cursor = Some(on_screen(&session).remove(0));
-        let rows = on_screen(&session);
-        let mut model = Model { rows, playing: TUNES[1].into(), instead: None, cursor };
+        let mut model = Model::new(on_screen(&session), TUNES[1], 0);
         for act in acts {
             match act {
                 Act::Sort(order) => {
@@ -632,7 +681,7 @@ proptest! {
                     session.select(row);
                     session.open_selected();
                     settle(&mut session);
-                    model.playing = model.rows[row].clone();
+                    model.play(model.rows[row].clone());
                     model.cursor = Some(model.playing.clone());
                 }
                 Act::GiveUp(row) => {
@@ -641,14 +690,17 @@ proptest! {
                     session.cancel();
                     model.cursor = Some(model.rows[row].clone());
                 }
-                Act::Remove(_) => continue,
+                Act::GiveUpNext | Act::Remove(_) => continue,
                 Act::Select(row) => {
                     session.select(row);
                     model.cursor = Some(model.rows[row].clone());
                 }
                 Act::End => {
                     play_on(&mut session);
-                    let next = model.next(true);
+                    let next = model.next().unwrap_or_else(|| model.rows[0].clone());
+                    if model.cursor.as_ref() == Some(&model.playing) {
+                        model.cursor = Some(next.clone());
+                    }
                     model.start(next);
                 }
             }
@@ -662,9 +714,7 @@ proptest! {
         session.play_entry(0);
         settle(&mut session);
         session.select_entry(4);
-        let rows = playlist(&session);
-        let cursor = Some(rows[4].clone());
-        let mut model = Model { rows, playing: TUNES[0].into(), instead: None, cursor };
+        let mut model = Model::new(playlist(&session), TUNES[0], 4);
         for act in acts {
             let len = model.rows.len();
             match act {
@@ -676,10 +726,20 @@ proptest! {
                 Act::Play(row) => {
                     session.play_entry(row % len);
                     settle(&mut session);
-                    model.playing = model.rows[row % len].clone();
-                    model.instead = None;
+                    model.play(model.rows[row % len].clone());
                 }
-                Act::GiveUp(_) => continue,
+                Act::GiveUp(row) => {
+                    session.play_entry(row % len);
+                    session.cancel();
+                    model.give_up(&model.rows[row % len].clone());
+                }
+                Act::GiveUpNext => {
+                    if let Some(next) = model.next() {
+                        session.play_entry(model.row(&next).unwrap());
+                        session.cancel();
+                        model.give_up(&next);
+                    }
+                }
                 Act::Remove(row) if len > 1 => {
                     session.remove_entry(row % len);
                     model.remove(row % len);
@@ -691,13 +751,13 @@ proptest! {
                 }
                 Act::End => {
                     play_on(&mut session);
-                    let next = model.next(false);
-                    let row = |title: &String| model.rows.iter().position(|it| it == title);
-                    if model.cursor.as_ref().and_then(row).map(|row| row + 1) == row(&next) {
+                    let end = len - 1;
+                    let next = model.next().unwrap_or_else(|| model.rows[end].clone());
+                    let cursor = model.cursor.as_ref().and_then(|it| model.row(it));
+                    if cursor.map(|row| row + 1) == model.row(&next) {
                         model.cursor = Some(next.clone());
                     }
-                    model.playing = next;
-                    model.instead = None;
+                    model.start(next);
                 }
             }
             check(&model, playlist(&session), playing_name(&session), session.selected_entry())?;
