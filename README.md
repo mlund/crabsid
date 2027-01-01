@@ -41,9 +41,12 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `Tab`, `↑` / `↓`, `Enter` | Switch panels, move, and open the selection |
 | `/` | Search collections by path, title, or artist |
 | `Esc` | Stop waiting for a download or close search |
+| `o`, `O` | Sort by title, author, format, length, or source, or turn the order around |
 | `Space`, `+` / `-` | Pause or resume, or change subsong |
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
+
+Sorting applies to the panel you are in, and the music goes on in the order you see. After the last choice, `o` brings back the original order. A saved playlist always keeps its own order.
 
 Press `r` to refresh the HVSC and Modland indexes, and to look for changes in your own SID folders. Downloaded tunes stay, but those from Modland are downloaded again the next time you play them, as they may have been corrected; without a network, the old ones play. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, whose `DOCUMENTS` folder is needed for searching, titles, and song lengths.
 

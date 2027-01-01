@@ -149,7 +149,7 @@ mod tests {
         let files = files_in(folder.path());
         assert!(files.prepare(true).is_ok());
         assert_eq!(files.search("tune"), None);
-        assert_eq!(files.label(&Entry::top("tune")), "tune");
+        assert_eq!(files.describe("tune"), None);
         assert_eq!(files.song_length(&TuneInfo::default()), None);
     }
 

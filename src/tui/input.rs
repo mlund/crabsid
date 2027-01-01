@@ -35,6 +35,8 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyCode::Char('r') => app.refresh_collections(),
         KeyCode::Tab => app.toggle_browser_focus(),
         KeyCode::Char('/') => app.start_search(),
+        KeyCode::Char('o') => app.sort_by_next_column(),
+        KeyCode::Char('O') => app.reverse_order(),
 
         KeyCode::Char(c @ '1'..='9') => app.goto_song((c as u16) - ('0' as u16)),
         KeyCode::Char('+' | 'n') => app.next_song(),

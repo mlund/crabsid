@@ -7,7 +7,8 @@
 //! music until they are read. The order in which these must talk is kept here,
 //! so that no frontend can get it wrong.
 
-use crate::browser::{Browser, News, View};
+use crate::arrangement::{Arrangement, Order, Row};
+use crate::browser::{Browser, News, Sorting, View};
 use crate::collection::{self, Archive, Collection, Finder, Kind, LocalFiles};
 use crate::engine::{EngineError, Frame, TuneInfo, Voices};
 use crate::platform;
@@ -15,6 +16,7 @@ use crate::player::Player;
 use crate::playlist::{Playlist, PlaylistEntry};
 use crate::sequencer::{self, Choice, Cue, Sequencer, Step, Trouble};
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -131,9 +133,6 @@ impl std::error::Error for OpenError {}
 pub struct Update {
     /// For meters and scopes.
     pub voices: Voices,
-    /// The playlist entry that the music moves on to by itself, for a cursor to
-    /// follow.
-    pub next_entry: Option<usize>,
     /// When to update again, at the latest. Without it, nothing will happen until
     /// the next command.
     pub again_in: Option<Duration>,
@@ -167,6 +166,10 @@ struct Notice {
 pub struct Session {
     sequencer: Sequencer,
     browser: Browser,
+    /// The selected playlist entry, wherever it is on screen.
+    selected: usize,
+    /// How the playlist is sorted now.
+    playlist_sorting: Sorting,
     playlist_path: PathBuf,
     is_modified: bool,
     /// Whether one tune follows another.
@@ -249,13 +252,16 @@ impl Session {
         if parts.plays_on {
             browser.prepare(false);
         }
+        let sequencer = Sequencer::new(
+            parts.player,
+            parts.playlist,
+            parts.default_length,
+            parts.start,
+        );
         Self {
-            sequencer: Sequencer::new(
-                parts.player,
-                parts.playlist,
-                parts.default_length,
-                parts.start,
-            ),
+            selected: sequencer.queue_row().unwrap_or(0),
+            playlist_sorting: None,
+            sequencer,
             browser,
             playlist_path: PathBuf::new(),
             is_modified: false,
@@ -280,10 +286,10 @@ impl Session {
             self.report(format!("Playback error: {why}"), true);
         }
         self.receive_news();
-        let next_entry = self.advance();
+        self.keep_order();
+        self.advance();
         Update {
             voices,
-            next_entry,
             again_in: self.again_in(),
         }
     }
@@ -310,35 +316,53 @@ impl Session {
         }
     }
 
-    /// Moves on if it is time to, and tells which entry's turn it is.
-    fn advance(&mut self) -> Option<usize> {
+    /// Sorts by what is known now, and plays on as shown.
+    fn keep_order(&mut self) {
+        let sorting = self.browser.sorting_by(self.playlist_order());
+        if self.playlist_sorting != sorting {
+            self.arrange_playlist(sorting);
+        }
+        self.sequencer.follow(self.browser.list());
+    }
+
+    fn arrange_playlist(&mut self, sorting: Sorting) {
+        self.playlist_sorting = sorting;
+        let entries = &self.playlist().entries;
+        let rows = entries.iter().map(|entry| self.browser.describe(entry));
+        let arrangement = Arrangement::sorted(rows, self.playlist_order());
+        self.sequencer.arrange(arrangement);
+    }
+
+    /// Moves on if it is time to.
+    fn advance(&mut self) {
         if self.is_reading || !self.notices.is_empty() {
-            return None;
+            return;
         }
         if !self.plays_on {
             self.sequencer.stop_at_end();
-            return None;
+            return;
         }
         match self.sequencer.advance(self.known_length()) {
-            Ok(step) => self.take(step?),
-            Err(why) => {
-                self.report_init_error(&why);
-                None
-            }
+            Ok(Some(step)) => self.take(step),
+            Ok(None) => {}
+            Err(why) => self.report_init_error(&why),
         }
     }
 
-    /// Loads what comes next.
-    fn take(&mut self, step: Step) -> Option<usize> {
-        let entry = match step.cue {
-            Cue::Entry(entry) => Some(entry),
-            Cue::After(from) => {
-                self.browser.follow(&from, &step.track);
-                None
+    /// Loads what comes next. The cursors follow, unless the user has moved them.
+    fn take(&mut self, step: Step) {
+        match step.cue {
+            Cue::Entry(row) => {
+                if self
+                    .selected_entry()
+                    .is_some_and(|cursor| cursor + 1 == row)
+                {
+                    self.select_entry(row);
+                }
             }
-        };
+            Cue::After(from) => self.browser.follow(&from, &step.track),
+        }
         self.browser.fetch(step.track);
-        entry
     }
 
     fn again_in(&self) -> Option<Duration> {
@@ -379,13 +403,40 @@ impl Session {
         self.is_reading = false;
     }
 
-    /// What plays one after another, unless a folder does.
+    /// What plays one after another, unless a folder does; as it is saved.
     pub const fn playlist(&self) -> &Playlist {
         self.sequencer.playlist()
     }
 
-    /// The playlist entry whose turn came last, if the playlist is what plays and
-    /// still has it.
+    /// Those of `rows` that the playlist has, as [`rows`](Self::rows).
+    pub fn playlist_rows(&self, rows: Range<usize>) -> Vec<Row> {
+        let entries = rows.map_while(|row| self.sequencer.entry(row));
+        entries.map(|entry| self.browser.describe(entry)).collect()
+    }
+
+    /// Shows the playlist in another order, and plays on in it. What is saved keeps its
+    /// own, which is back with `None` or another playlist.
+    pub fn sort_playlist(&mut self, order: Option<Order>) {
+        self.arrange_playlist(self.browser.sorting_by(order));
+    }
+
+    /// The order of the playlist on screen, if not its own.
+    pub fn playlist_order(&self) -> Option<Order> {
+        self.playlist_sorting.map(|(order, _)| order)
+    }
+
+    /// The selected row of the playlist, if there are any.
+    pub fn selected_entry(&self) -> Option<usize> {
+        self.sequencer.arrangement().row_of(self.selected)
+    }
+
+    /// Selects a row of the playlist, or its last one if there are fewer.
+    pub fn select_entry(&mut self, row: usize) {
+        self.selected = self.sequencer.arrangement().nearest(row);
+    }
+
+    /// The row of the playlist entry whose turn came last, if the playlist is what plays
+    /// and still has it.
     pub const fn queue_row(&self) -> Option<usize> {
         self.sequencer.queue_row()
     }
@@ -404,6 +455,8 @@ impl Session {
         }
         self.playlist_path = path.to_path_buf();
         self.is_modified = false;
+        self.playlist_sorting = None;
+        self.select_entry(0);
         Ok(())
     }
 
@@ -422,7 +475,7 @@ impl Session {
         self.is_modified
     }
 
-    /// Plays a playlist entry, and the ones after it.
+    /// Plays the playlist entry in `row`, and the ones after it.
     pub fn play_entry(&mut self, row: usize) {
         self.choose(Choice::Entry(row));
     }
@@ -433,9 +486,13 @@ impl Session {
         }
     }
 
-    /// Removes a playlist entry, if it is there. The others keep their order.
+    /// Removes the playlist entry in `row`, if it is there. The others keep their order.
     pub fn remove_entry(&mut self, row: usize) {
-        self.is_modified |= self.sequencer.remove(row);
+        let cursor = self.selected_entry().unwrap_or(0);
+        if self.sequencer.remove(row) {
+            self.is_modified = true;
+            self.select_entry(cursor - usize::from(row < cursor));
+        }
     }
 
     /// Adds a file or URL to the end of the playlist. Says whether it is new.
@@ -448,20 +505,40 @@ impl Session {
             source_of(Path::new(source))
         };
         let is_new = self.sequencer.add(&source, song);
-        self.is_modified |= is_new;
+        self.added(is_new)
+    }
+
+    /// Puts a new entry where it belongs on screen.
+    fn added(&mut self, is_new: bool) -> bool {
+        if is_new {
+            self.is_modified = true;
+            self.arrange_playlist(self.playlist_sorting);
+        }
         is_new
     }
 
     /// Adds the current subsong to the playlist. Says whether it is new.
     pub fn add_current(&mut self) -> bool {
         let is_new = self.sequencer.add_current();
-        self.is_modified |= is_new;
-        is_new
+        self.added(is_new)
     }
 
     /// The folder or search results to choose from.
     pub fn view(&self) -> View {
         self.browser.view()
+    }
+
+    /// Those of `rows` that the [`view`](Self::view) has. Titles and the like may be
+    /// there only later, so ask each time.
+    pub fn rows(&self, rows: Range<usize>) -> Vec<Row> {
+        self.browser.rows(rows)
+    }
+
+    /// Sorts what is on screen, and the folders and results that follow; `None` is the
+    /// order they have by themselves. It may take a moment. If the music comes from there,
+    /// it goes on in the new order, too.
+    pub fn sort(&mut self, order: Option<Order>) {
+        self.browser.sort(order);
     }
 
     /// Selects a row of the [`view`](Self::view), or its last one if there are
@@ -473,8 +550,8 @@ impl Session {
     /// Opens the selected folder, or plays the selected tune and the ones after
     /// it.
     pub fn open_selected(&mut self) {
-        if let Some((tracks, current)) = self.browser.enter() {
-            self.choose(Choice::Listing { tracks, current });
+        if let Some((list, row)) = self.browser.enter() {
+            self.choose(Choice::Listing { list, row });
         }
     }
 
@@ -483,15 +560,11 @@ impl Session {
         self.browser.up();
     }
 
-    /// Shows what matches `query`, in the current collection or from the top in
-    /// all of them. What cannot be searched is told as a notice; what could be searched
-    /// in part, in the view.
+    /// Starts looking for what matches `query`, in the current collection or from the
+    /// top in all of them. What cannot be searched is told as a notice; what could be
+    /// searched in part, in the view.
     pub fn search(&mut self, query: &str) {
-        match self.browser.search(query) {
-            Ok(None) => {}
-            Ok(Some(left_out)) => self.report(format!("Not searched: {left_out}"), false),
-            Err(why) => self.report(format!("Search is not available: {why}"), false),
-        }
+        self.browser.search(query);
     }
 
     /// Returns to where the search began, if its results are shown.
@@ -504,7 +577,7 @@ impl Session {
         self.browser.prepare(true);
     }
 
-    /// The name of the folder or tune on its way.
+    /// The name of the folder, results or tune on its way.
     pub fn loading(&self) -> Option<&str> {
         self.browser.loading()
     }
@@ -618,6 +691,8 @@ fn start_first(
     Ok(row)
 }
 
+#[cfg(test)]
+mod sorting_tests;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 #[cfg(test)]

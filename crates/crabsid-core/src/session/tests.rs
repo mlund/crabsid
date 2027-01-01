@@ -3,6 +3,7 @@
 
 use super::testing::{BREAKS_OFF, ENDS, FALLBACK, STEADY, only, play_buffer, session};
 use super::*;
+use crate::arrangement::Column;
 use crate::collection::testing::{Gate, Shelf, TempFolder, wait_until};
 use crate::engine::Progress;
 use crate::engine::testing::{FakeEngine, SAMPLE_RATE};
@@ -10,7 +11,7 @@ use retro_catalog::Source;
 use std::sync::Mutex;
 
 /// A playlist of tunes on a [`shelf`].
-fn list(names: &[&str]) -> Playlist {
+pub fn list(names: &[&str]) -> Playlist {
     let mut playlist = Playlist::default();
     for name in names {
         playlist.add(&on_shelf(name), None);
@@ -32,7 +33,7 @@ fn playing(gate: &Gate, tunes: &[&'static str]) -> Session {
 }
 
 /// Updates until nothing is on its way.
-fn settle(session: &mut Session) {
+pub fn settle(session: &mut Session) {
     wait_until(|| {
         session.update();
         !session.browser.is_busy() || session.is_reading
@@ -40,14 +41,26 @@ fn settle(session: &mut Session) {
 }
 
 /// Ends the tune, whether it would or not, and lets the next one start.
-fn play_on(session: &mut Session) {
+pub fn play_on(session: &mut Session) {
     session.skip_ahead(FALLBACK);
     settle(session);
 }
 
-fn playing_name(session: &Session) -> &str {
+pub fn playing_name(session: &Session) -> &str {
     let source = session.source().unwrap_or_default();
     source.strip_prefix("Shelf://").unwrap_or(source)
+}
+
+/// Searches, and waits for the results.
+pub fn search(session: &mut Session, query: &str) {
+    session.search(query);
+    settle(session);
+}
+
+/// The titles on screen.
+pub fn names(session: &Session) -> Vec<String> {
+    let rows = session.rows(0..usize::MAX).into_iter();
+    rows.map(|row| row.title).collect()
 }
 
 /// Takes the notice there must be, and reads it.
@@ -68,9 +81,9 @@ fn update_tells_where_the_playlist_is() {
     let mut session = playing(&Gate::default(), &["0 a", "0 b"]);
     assert_eq!(session.queue_row(), Some(0));
     session.skip_ahead(FALLBACK);
-    assert_eq!(session.update().next_entry, Some(1));
+    session.update();
+    assert_eq!(session.selected_entry(), Some(1));
     settle(&mut session);
-    assert_eq!(session.update().next_entry, None);
     assert_eq!(session.queue_row(), Some(1));
     // A folder has no entries.
     session.open_selected();
@@ -211,7 +224,7 @@ again_tests! {
     rests_without_music: [], |_| {} => None;
     // Not at once, over and over.
     waits_for_an_unread_notice: ["0 a"], |it| {
-        it.search("x");
+        search(it, "x");
         it.report("unread".into(), false);
         it.skip_ahead(FALLBACK);
     } => Some(WHILE_PLAYING);
@@ -265,8 +278,8 @@ fn one_update_takes_in_all_that_arrived() {
     let mut session = playing(&gate, &["0 a", "0 stuck", "stuck/0 b"]);
     session.open_selected();
     settle(&mut session);
-    let row = |view: &View| view.rows.iter().position(|(name, _)| name == "stuck");
-    session.select(row(&session.view()).unwrap());
+    let row = names(&session).iter().position(|name| name == "stuck");
+    session.select(row.unwrap());
     session.open_selected();
     session.play_entry(1);
     gate.wait_for_guests(2);
@@ -510,7 +523,7 @@ fn commands_reach_what_they_are_for() {
     assert_eq!(session.info().subsong, 2);
     session.open_selected();
     settle(&mut session);
-    session.search("0");
+    search(&mut session, "0");
     assert_eq!(title(&session), "Search: 0 (1 found)");
     session.close_search();
     assert_eq!(title(&session), "Shelf");
@@ -561,11 +574,6 @@ fn settings(folder: &TempFolder) -> Settings {
         home: None,
         ..Settings::new(platform::Settings::default(), SAMPLE_RATE)
     }
-}
-
-fn names(session: &Session) -> Vec<String> {
-    let rows = session.view().rows.into_iter();
-    rows.map(|(name, _)| name).collect()
 }
 
 /// An archive that is not there.
@@ -656,8 +664,8 @@ fn folders_of_sids_need_a_player_for_them() {
         ..settings(&folder)
     };
     let session = Session::open(settings, Start::Idle).unwrap();
-    let rows = session.view().rows;
-    assert!(rows.iter().all(|(name, _)| name != "Music"), "{rows:?}");
+    let names = names(&session);
+    assert!(names.iter().all(|name| name != "Music"), "{names:?}");
 }
 
 #[test]
@@ -816,9 +824,19 @@ impl Dice {
     }
 }
 
+fn any_order(dice: &mut Dice) -> Option<Order> {
+    let is_reversed = dice.roll(2) == 0;
+    let by = match dice.roll(3) {
+        0 => Column::Title,
+        1 => Column::Length,
+        _ => return None,
+    };
+    Some(Order { by, is_reversed })
+}
+
 fn do_anything(session: &mut Session, dice: &mut Dice, list: &Path) {
     let row = usize::try_from(dice.roll(5)).unwrap();
-    match dice.roll(15) {
+    match dice.roll(17) {
         0 => session.play_entry(row),
         1 => session.remove_entry(row),
         2 => session.select(row),
@@ -833,6 +851,8 @@ fn do_anything(session: &mut Session, dice: &mut Dice, list: &Path) {
         11 => drop(session.take_notice()),
         12 => session.dismiss_notice(),
         13 => session.open_playlist(list).unwrap(),
+        14 => session.sort(any_order(dice)),
+        15 => session.sort_playlist(any_order(dice)),
         _ => play_buffer(session),
     }
 }
@@ -841,10 +861,11 @@ fn do_anything(session: &mut Session, dice: &mut Dice, list: &Path) {
 fn seen(session: &Session) -> String {
     let view = session.view();
     format!(
-        "{:?} {:?} {:?} {:?} {} {:?}",
+        "{:?} {:?} {:?} {:?} {:?} {} {:?}",
         session.source(),
         session.info(),
-        (view.title, view.rows, view.selected),
+        (view.title, names(session), view.selected),
+        (session.playlist_rows(0..9), session.selected_entry()),
         (session.loading(), session.queue_row()),
         session.playlist().len(),
         (

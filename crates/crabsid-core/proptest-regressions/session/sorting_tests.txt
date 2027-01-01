@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5e5c1f7d3576118e1747ca62c777d06977fcb19f1807ae8f94455bff737391f7 # shrinks to acts = [Remove(0)]
+cc 3fcf6036f1d3b50173833677807461f2b6bac1d5166ec6be76d63fca97c01cfb # shrinks to acts = [Remove(5), Sort(Some(Order { by: Format, is_reversed: true })), Play(0), Sort(Some(Order { by: Title, is_reversed: false })), Select(0), Remove(2), Sort(Some(Order { by: Format, is_reversed: true })), End, GiveUpNext, Sort(None), GiveUpNext, End]
+cc 1691696987c92d555509bbb7db08814f21aaa60ca23e0b249119ea4c138cacad # shrinks to acts = [Play(7), Remove(7), Remove(0), End]

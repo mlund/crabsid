@@ -15,8 +15,9 @@ use ratatui::{
     },
 };
 use std::fmt::Write as _;
+use std::ops::Range;
 
-use crabsid_core::{Kind, Trace};
+use crabsid_core::{Column, Kind, Order, Row, Trace};
 
 use super::app::{App, BrowserFocus, Popup};
 use super::theme::{ColorScheme, SCHEMES, c64};
@@ -57,39 +58,56 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
-    let entries = &app.session.playlist().entries;
-    let items = entries.iter().map(|entry| {
-        let mut name = entry.display_name.clone();
-        if let Some(sub) = entry.subsong {
-            let _ = write!(name, " @{sub}");
-        }
-        ListItem::new(name).style(app.scheme().text_primary)
-    });
     let panel = ListPanel {
         title: "Playlist",
         note: None,
-        selected: app.playlist_row(),
+        order: app.session.playlist_order(),
+        selected: app.session.selected_entry(),
         is_focused: app.browser_focus == BrowserFocus::Playlist,
     };
-    panel.draw(frame, area, app.scheme(), items);
+    let rows = app.session.playlist_rows(panel.window(area));
+    panel.draw(frame, area, app.scheme(), &rows);
 }
 
 fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
-    let scheme = app.scheme();
     let view = app.session.view();
-    let title = app.browser_title(&view);
-    let note = view.note;
-    let items = view.rows.into_iter().map(|(label, kind)| match kind {
-        Kind::Folder => ListItem::new(format!("{label}/")).style(scheme.accent),
-        Kind::Tune => ListItem::new(label).style(scheme.text_primary),
-    });
     let panel = ListPanel {
-        title: &title,
-        note: note.as_deref(),
+        title: &app.browser_title(&view),
+        note: view.note.as_deref(),
+        order: view.order,
         selected: view.selected,
         is_focused: app.browser_focus == BrowserFocus::Collections,
     };
-    panel.draw(frame, area, scheme, items);
+    let rows = app.session.rows(panel.window(area));
+    panel.draw(frame, area, app.scheme(), &rows);
+}
+
+/// What a row says on its single line: the title, and what best tells it from others.
+fn label(row: &Row) -> String {
+    let mut label = row.title.clone();
+    if row.kind == Kind::Folder {
+        label.push('/');
+    }
+    if let Some(subsong) = row.subsong {
+        let _ = write!(label, " @{subsong}");
+    }
+    if let Some(more) = row.about.as_ref().or(row.author.as_ref()) {
+        let _ = write!(label, " - {more}");
+    }
+    label
+}
+
+/// What the border says about the order of a list.
+pub fn order_name(order: Order) -> String {
+    let column = match order.by {
+        Column::Title => "title",
+        Column::Author => "author",
+        Column::Format => "format",
+        Column::Length => "length",
+        Column::Source => "source",
+    };
+    let direction = if order.is_reversed { ", reversed" } else { "" };
+    format!("by {column}{direction}")
 }
 
 /// The look shared by the lists to choose from.
@@ -97,18 +115,24 @@ struct ListPanel<'a> {
     title: &'a str,
     /// In the border below.
     note: Option<&'a str>,
+    /// In the same border, on the right.
+    order: Option<Order>,
     selected: Option<usize>,
     is_focused: bool,
 }
 
 impl ListPanel<'_> {
-    fn draw<'i>(
-        &self,
-        frame: &mut Frame,
-        area: Rect,
-        scheme: &ColorScheme,
-        items: impl Iterator<Item = ListItem<'i>>,
-    ) {
+    /// The rows that fit in `area`. Keeps the selection in the middle, with context on
+    /// both sides.
+    fn window(&self, area: Rect) -> Range<usize> {
+        const BORDERS: u16 = 2;
+        let height = usize::from(area.height.saturating_sub(BORDERS));
+        let first = self.selected.unwrap_or(0).saturating_sub(height / 2);
+        first..first + height
+    }
+
+    /// Draws `rows`, those of the [`window`](Self::window).
+    fn draw(&self, frame: &mut Frame, area: Rect, scheme: &ColorScheme, rows: &[Row]) {
         let (border_color, symbol) = if self.is_focused {
             (scheme.border_focus, "> ")
         } else {
@@ -119,27 +143,36 @@ impl ListPanel<'_> {
             .title_style(Style::default().fg(scheme.title).bold())
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_color));
+        let quiet = Style::default().fg(scheme.text_secondary);
         let block = match self.note {
-            Some(note) => {
-                let quiet = Style::default().fg(scheme.text_secondary);
-                block.title_bottom(Line::styled(format!(" {note} "), quiet))
-            }
+            Some(note) => block.title_bottom(Line::styled(format!(" {note} "), quiet)),
+            None => block,
+        };
+        let block = match self.order {
+            Some(order) => block.title_bottom(
+                Line::styled(format!(" {} ", order_name(order)), quiet).right_aligned(),
+            ),
             None => block,
         };
         let highlight = Style::default()
             .bg(scheme.highlight_bg)
             .fg(scheme.highlight_fg)
             .add_modifier(Modifier::BOLD);
+        let items = rows.iter().map(|row| {
+            let color = match row.kind {
+                Kind::Folder => scheme.accent,
+                Kind::Tune => scheme.text_primary,
+            };
+            ListItem::new(label(row)).style(color)
+        });
         let list = List::new(items)
             .block(block)
             .highlight_style(highlight)
             .highlight_symbol(symbol);
 
-        // Keeps the selection in the middle, with context on both sides.
-        let half = usize::from(area.height.saturating_sub(2)) / 2;
-        let mut state = ListState::default()
-            .with_selected(self.selected)
-            .with_offset(self.selected.unwrap_or(0).saturating_sub(half));
+        let first = self.window(area).start;
+        let selected = self.selected.map(|row| row - first);
+        let mut state = ListState::default().with_selected(selected);
         frame.render_stateful_widget(list, area, &mut state);
     }
 }
@@ -652,7 +685,8 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("s", "Hardware", "/", "Search"),
         row!("c", "Colors", "Tab", "Switch panel"),
         row!("a", "Add to list", "BS", "Remove item"),
-        row!("r", "Refresh", "Esc", "Stop loading"),
+        row!("r", "Refresh", "o/O", "Sort/reverse"),
+        row!("", "", "Esc", "Stop loading"),
         Line::from("─────────────────┴────────────────"),
         Line::from(vec![
             Span::styled(" h/?", key),
@@ -676,7 +710,10 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TuiConfig;
     use super::*;
+    use crabsid_core::Playlist;
+    use crabsid_core::testing::{First, Shelf, session, wait_until};
     use ratatui::{Terminal, backend::TestBackend};
 
     macro_rules! scope_grid_tests {
@@ -699,31 +736,151 @@ mod tests {
         eight_voices_make_two_rows: 8 => 4,
     }
 
+    fn tune(title: &str) -> Row {
+        Row::new(title, Kind::Tune)
+    }
+
+    macro_rules! label_tests {
+        ($($name:ident: $row:expr => $label:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                assert_eq!(label(&$row), $label);
+            }
+        )*};
+    }
+
+    label_tests! {
+        tune_has_its_title: tune("Delta") => "Delta";
+        folder_has_a_slash: Row::new("Hubbard", Kind::Folder) => "Hubbard/";
+        subsong_follows_the_title:
+            Row { subsong: Some(2), author: Some("Rob".into()), ..tune("Delta") }
+            => "Delta @2 - Rob";
+        // In a folder, all may be by the same author.
+        more_about_it_beats_the_author:
+            Row { about: Some("Zoolook".into()), author: Some("Rob".into()), ..tune("Delta") }
+            => "Delta - Zoolook";
+    }
+
+    macro_rules! window_tests {
+        ($($name:ident: $selected:expr => $window:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let panel = ListPanel {
+                    title: "",
+                    note: None,
+                    order: None,
+                    selected: $selected,
+                    is_focused: true,
+                };
+                assert_eq!(panel.window(Rect::new(0, 0, 20, 12)), $window);
+            }
+        )*};
+    }
+
+    window_tests! {
+        window_of_nothing: None => 0..10;
+        window_starts_at_the_top: Some(3) => 0..10;
+        window_keeps_the_selection_in_the_middle: Some(100_000) => 99_995..100_005;
+    }
+
     // Invariant: a note takes no room from the list.
     #[test]
-    fn note_is_in_the_border() {
+    fn note_and_order_are_in_the_border() {
         let area = Rect::new(0, 0, 20, 4);
         let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
         let panel = ListPanel {
             title: "Search",
-            note: Some("In part: A"),
+            note: Some("In: A"),
+            order: Some(Order {
+                by: Column::Title,
+                is_reversed: false,
+            }),
             selected: None,
             is_focused: false,
         };
-        let items = ["one", "two"].map(ListItem::new).into_iter();
+        let rows = ["one", "two"].map(tune);
         terminal
-            .draw(|frame| panel.draw(frame, area, &SCHEMES[0], items))
+            .draw(|frame| panel.draw(frame, area, &SCHEMES[0], &rows))
             .unwrap();
         let screen = terminal.backend().to_string();
         let expected = [
             "┌ Search ──────────┐",
             "│one               │",
             "│two               │",
-            "└ In part: A ──────┘",
+            "└ In: A ─ by title ┘",
         ];
         for line in expected {
             assert!(screen.contains(line), "{screen}");
         }
+    }
+
+    /// The screen of an app in a folder, with both panels sorted by author.
+    fn sorted_screen() -> String {
+        const TUNES: [&str; 3] = ["0 one by Zed", "0 two by Ann", "0 three"];
+        let mut playlist = Playlist::default();
+        for tune in TUNES {
+            playlist.add(&format!("Shelf://{tune}"), None);
+        }
+        let shelf = Shelf::with_index("Shelf", &TUNES);
+        let mut app = App::new(TuiConfig {
+            session: session(playlist, vec![shelf], First::Idle),
+            color_scheme: 0,
+        });
+        let order = Some(Order {
+            by: Column::Author,
+            is_reversed: false,
+        });
+        app.session.open_selected();
+        app.session.sort(order);
+        app.session.sort_playlist(order);
+        wait_until(|| {
+            app.update();
+            let first = app.session.rows(0..1);
+            !app.session.view().is_top && first[0].title.contains("Ann")
+        });
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        terminal.backend().to_string()
+    }
+
+    #[test]
+    fn panels_show_their_rows_in_order() {
+        let screen = sorted_screen();
+        let panel = |line: &str| line.chars().skip(1).take(32).collect::<String>();
+        let lines: Vec<_> = screen.lines().map(panel).collect();
+        for top in [1, 11] {
+            assert!(lines[top].contains("0 two by Ann* - Ann"), "{screen}");
+            assert!(lines[top + 1].contains("0 one by Zed* - Zed"), "{screen}");
+            assert!(lines[top + 2].contains("0 three*"), "{screen}");
+            assert!(lines[top + 8].ends_with(" by author ┘"), "{screen}");
+        }
+    }
+
+    #[test]
+    fn selection_is_marked_far_down_a_list() {
+        let area = Rect::new(0, 0, 20, 5);
+        let panel = ListPanel {
+            title: "",
+            note: None,
+            order: None,
+            selected: Some(1000),
+            is_focused: true,
+        };
+        let rows = panel.window(area).map(|row| tune(&row.to_string()));
+        let rows: Vec<_> = rows.collect();
+        let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
+        terminal
+            .draw(|frame| panel.draw(frame, area, &SCHEMES[0], &rows))
+            .unwrap();
+        let screen = terminal.backend().to_string();
+        assert!(screen.contains("> 1000"), "{screen}");
+    }
+
+    #[test]
+    fn help_names_the_keys_for_sorting() {
+        let lines = help_text(&SCHEMES[0]);
+        let has = |text: &str| lines.iter().any(|line| line.to_string().contains(text));
+        assert!(has("o/O") && has("Sort/reverse"));
     }
 
     #[test]

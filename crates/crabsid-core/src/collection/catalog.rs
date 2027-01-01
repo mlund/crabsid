@@ -7,7 +7,8 @@
 use super::drive::Drive;
 use super::walk::walk;
 use super::{
-    Archive, Cache, Collection, Entry, Finder, Found, Gap, Hit, Kind, PATIENCE, path_on_disk, read,
+    Archive, Cache, Collection, Details, Entry, Finder, Found, Gap, Hit, Kind, PATIENCE,
+    path_on_disk, read,
 };
 use crate::engine::{Module, TuneInfo};
 use retro_catalog::{Catalog, Folder, Host, Listing, Query, SourceId, Tune, TuneId};
@@ -147,15 +148,14 @@ impl Finder for Arc<Library> {
         self.members.len()
     }
 
-    fn search(&self, query: &str, limit: usize) -> Found<Hit> {
-        let Some(found) = self.catalog.search(&Query::new(query), limit) else {
+    fn search(&self, query: &str) -> Found<Hit> {
+        let Some(found) = self.catalog.search(&Query::new(query), usize::MAX) else {
             let nothing = |collection| Gap {
                 collection,
                 is_empty: true,
             };
             return Found {
                 hits: vec![],
-                total: 0,
                 gaps: (0..self.members.len()).map(nothing).collect(),
             };
         };
@@ -167,7 +167,6 @@ impl Finder for Arc<Library> {
         hits.sort_by_key(|hit| hit.collection);
         Found {
             hits,
-            total: found.total,
             gaps: self.gaps(&found.incomplete),
         }
     }
@@ -375,19 +374,15 @@ impl Collection for Shelf {
         })
     }
 
-    fn label(&self, entry: &Entry) -> String {
-        if entry.kind == Kind::Folder {
-            return entry.name.clone();
-        }
-        let tune = self.id(&entry.path).and_then(|id| self.catalog().tune(&id));
-        let (author, about) = tune.map_or((None, None), |tune| (tune.author, tune.about));
-        match (author, about) {
-            (Some(author), _) if self.member().archive.shows_authors => {
-                format!("{} - {author}", entry.name)
-            }
-            (_, Some(about)) => format!("{} - {about}", without_extension(&entry.name)),
-            _ => entry.name.clone(),
-        }
+    fn describe(&self, path: &str) -> Option<Details> {
+        let tune = self.catalog().tune(&self.id(path)?)?;
+        Some(Details {
+            title: tune.title,
+            author: tune.author,
+            about: tune.about,
+            format: tune.format.map(Into::into),
+            lengths: tune.lengths,
+        })
     }
 
     fn song_length(&self, tune: &TuneInfo) -> Option<Duration> {
@@ -413,16 +408,12 @@ const fn folder_entry(path: String, name: String) -> Entry {
     Entry { path, name, kind }
 }
 
-fn without_extension(name: &str) -> &str {
-    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{KeptBy, add_folders};
     use super::*;
     use crate::browser::Browser;
-    use crate::browser::testing::enter;
+    use crate::browser::testing::{enter, search};
     use crate::collection::testing::{DEADLINE, TempFolder, collection_contract_tests, wait_until};
     use retro_catalog::{File, Layout, Names, Platform, Source, Verdict};
     use std::fs;
@@ -469,7 +460,7 @@ mod tests {
 
     /// The member and path of each tune that `finder` finds.
     fn places(finder: &dyn Finder, query: &str) -> Vec<(usize, String)> {
-        let hits = finder.search(query, usize::MAX).hits.into_iter();
+        let hits = finder.search(query).hits.into_iter();
         hits.map(|hit| (hit.collection, hit.entry.path)).collect()
     }
 
@@ -540,7 +531,7 @@ mod tests {
             ("z.sid", 0, "one/x.sid"),
             ("own", 1, "two/own.sid"),
         ] {
-            assert_eq!(finder.search(query, usize::MAX).gaps, []);
+            assert_eq!(finder.search(query).gaps, []);
             assert_eq!(places(&**finder, query), [(member, path.into())], "{query}");
         }
         assert_eq!(
@@ -557,8 +548,8 @@ mod tests {
         let library = library(&folders, None);
         prepare(&library);
         let mut browser = Browser::new(library.0).with_finder(library.1);
-        browser.search(query).unwrap();
-        assert_eq!(browser.view().rows.len(), 1);
+        assert_eq!(search(&mut browser, query), None);
+        assert_eq!(browser.view().len, 1);
         change();
         enter(&mut browser).unwrap().unwrap().bytes
     }
@@ -589,22 +580,23 @@ mod tests {
         let (here, away) = (TempFolder::new(), PathBuf::from("/nowhere/Away"));
         here.write("a.sid", sid("Delta", "", 1));
         let library = library(&[here.path().into(), away], None);
-        assert_eq!(library.1.search("delta", usize::MAX).gaps.len(), 2);
+        assert_eq!(library.1.search("delta").gaps.len(), 2);
         library.0[0].prepare(false).unwrap();
         let gap = Gap {
             collection: 1,
             is_empty: true,
         };
-        assert_eq!(library.1.search("delta", usize::MAX).gaps, [gap]);
+        assert_eq!(library.1.search("delta").gaps, [gap]);
         assert_eq!(places(&*library.1, "delta"), [(0, "a.sid".into())]);
         // The other might know more words about what is here.
         assert_eq!(library.0[0].search("delta").unwrap().gaps, [gap]);
         let (collections, finder) = library;
         let mut browser = Browser::new(collections).with_finder(finder);
-        assert_eq!(browser.search("delta"), Ok(Some("Away".into())));
+        let left_out = search(&mut browser, "delta");
+        assert_eq!(left_out.as_deref(), Some("Not searched: Away"));
         browser.close_search();
         enter(&mut browser).unwrap();
-        assert_eq!(browser.search("delta"), Ok(None));
+        assert_eq!(search(&mut browser, "delta"), None);
         let note = browser.view().note;
         assert_eq!(note.as_deref(), Some("Partly searched: Away"));
     }
@@ -656,9 +648,8 @@ mod tests {
     /// An archive on a server that is gone, for which `caches` have a list.
     fn offline(caches: &Path, list: &str) -> Archive {
         const URL: &str = "http://127.0.0.1:9";
-        let archive = Archive::new("Archive", URL, Source::hvsc)
-            .kept_in("archive", KeptBy::Address)
-            .with_authors();
+        let archive =
+            Archive::new("Archive", URL, Source::hvsc).kept_in("archive", KeptBy::Address);
         let address = format!("{URL}/DOCUMENTS/Songlengths.md5");
         archive
             .cache(Some(caches))
@@ -719,7 +710,7 @@ mod tests {
         let archive = Archive::new("Made up", root, move |root| {
             Source::archive(root, layout.lock().unwrap().take().unwrap())
         });
-        let library = open(vec![archive.with_authors()], None);
+        let library = open(vec![archive], None);
         (library, has_started, go)
     }
 
@@ -739,7 +730,7 @@ mod tests {
         add_folders(&mut archives, &[folders[1].path().into()], &[]);
         let library = open(archives, None);
         prepare(&library);
-        let hits = library.1.search("monkey", usize::MAX).hits;
+        let hits = library.1.search("monkey").hits;
         assert!(hits.is_sorted_by_key(|hit| hit.collection));
         let kinds = hits.iter().map(|hit| (hit.collection, hit.entry.kind));
         let kinds: std::collections::BTreeSet<_> = kinds.collect();
@@ -770,13 +761,17 @@ mod tests {
             assert!(enter(&mut browser).unwrap().is_none());
         }
         for _ in ["browsed to", "found"] {
-            assert_eq!(browser.view().rows[0].0, "x.song - Me");
+            let row = browser.rows(0..1).remove(0);
+            assert_eq!(
+                (&*row.title, row.author.as_deref()),
+                ("Me/x.song", Some("Me"))
+            );
             let tune = enter(&mut browser).unwrap().unwrap();
             assert_eq!(tune.bytes, b"Me/x.song");
             let siblings = tune.siblings.unwrap();
             assert_eq!(siblings.file_name(), "x.song");
             assert_eq!(siblings.find("X.samples"), Some(&b"Me/x.samples"[..]));
-            browser.search("song").unwrap();
+            assert_eq!(search(&mut browser, "song"), None);
         }
     }
 
@@ -874,9 +869,9 @@ mod tests {
             browser.poll();
             !browser.is_busy()
         });
-        assert_eq!(browser.search("delta"), Ok(None));
+        assert_eq!(search(&mut browser, "delta"), None);
         let view = browser.view();
-        assert_eq!(view.rows.len(), 1);
+        assert_eq!(view.len, 1);
         let note = view.note.unwrap();
         assert!(note.starts_with("Partly searched: Music ("), "{note}");
         assert!(note.contains("closed.sid"), "{note}");

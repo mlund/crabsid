@@ -61,18 +61,22 @@
     )
 )]
 
+mod arrangement;
 #[cfg(feature = "cpal")]
 mod audio;
 mod browser;
 mod collection;
 mod engine;
+mod list;
 mod platform;
 mod player;
 mod playlist;
+mod search;
 mod sequencer;
 mod session;
 mod task;
 
+pub use arrangement::{Column, Order, Row};
 #[cfg(feature = "cpal")]
 pub use audio::{AudioOutput, AudioStream};
 pub use browser::View;

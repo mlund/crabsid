@@ -3,17 +3,17 @@
 
 //! Finding music across all collections, by folder or by search, and loading it.
 
-use crate::collection::{self, Collection, Entry, Finder, Found, Gap, Hit, Kind, TuneId};
+use crate::arrangement::{Arrangement, Order, Row};
+use crate::collection::{Collection, Entry, Finder, Kind};
 use crate::engine::{Module, TuneInfo};
-use crate::playlist::extract_filename;
+use crate::list::{Item, List, Place, Track};
+use crate::playlist::PlaylistEntry;
+use crate::search::{Results, Search, items};
 use crate::task::Task;
 use std::io;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
-
-/// More matches than anyone scrolls through, for each collection: one with many
-/// must not hide the others.
-const MOST_RESULTS: usize = 100;
 
 /// Where the user is among the collections.
 ///
@@ -31,11 +31,27 @@ pub struct Browser {
     indexes: Vec<Index>,
     /// The way here from the top, which going up retraces. Never empty.
     trail: Vec<Listing>,
-    /// The folder being opened, apart from the tune: looking around must not
-    /// affect the music.
-    folder: Option<Loading<Listing>>,
-    tune: Option<Loading<Module>>,
+    /// The folder or results to show next, apart from the tune: looking around must
+    /// not affect the music.
+    opening: Option<Loading<Place, (Results, Sorting)>>,
+    tune: Option<Loading<Track, Module>>,
+    /// The order that the user wants things in.
+    order: Option<Order>,
+    /// Counts what may have changed what is known, such as an index that arrives.
+    edition: usize,
+    /// What is on screen, in its new order.
+    sorted: Option<Resorting>,
 }
+
+/// A list on screen on its way to another order.
+struct Resorting {
+    list: List,
+    sorting: Sorting,
+    task: Task<List>,
+}
+
+/// An order, and how much was known then. Without one, things are as they come.
+pub type Sorting = Option<(Order, usize)>;
 
 /// What is known about a collection's index.
 #[derive(Default)]
@@ -47,13 +63,18 @@ struct Index {
     refresh_next: bool,
     /// Why there is none.
     problem: Option<String>,
+    /// Whether it has been loaded.
+    is_here: bool,
 }
 
 impl Index {
     fn poll(&mut self) -> Option<News> {
         match self.loading.take()?.poll() {
             Err(loading) => self.loading = Some(loading),
-            Ok(Ok(())) => self.problem = None,
+            Ok(Ok(())) => {
+                self.problem = None;
+                self.is_here = true;
+            }
             Ok(Err(why)) => {
                 let news = News::Problem(format!("Refresh failed: {why}"));
                 self.problem = Some(why.to_string());
@@ -71,84 +92,25 @@ impl Index {
     }
 }
 
-/// A tune or folder on its way.
-struct Loading<T> {
-    what: Track,
+/// Something on its way, which the user knows by `name`.
+struct Loading<K, T> {
+    what: K,
+    name: String,
     task: Task<T>,
 }
 
-/// Tells a place from any other.
-#[derive(Clone, PartialEq, Eq)]
-enum Id {
-    Entry {
-        collection: usize,
-        path: String,
-        /// What was found there, if the user searched everywhere.
-        tune: Option<TuneId>,
-    },
-    Source(String),
-}
-
-/// A tune that can be loaded, wherever it is.
-#[derive(Clone)]
-pub struct Track {
-    /// What the user knows it by.
-    name: String,
-    id: Id,
-}
-
-impl Track {
-    /// What a playlist names, by path or URL.
-    pub fn from_source(source: &str) -> Self {
-        Self {
-            name: extract_filename(source),
-            id: Id::Source(source.to_string()),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn fetch(
-        &self,
-        collections: &[Box<dyn Collection>],
-        finder: Option<&dyn Finder>,
-    ) -> io::Result<Module> {
-        match &self.id {
-            Id::Entry {
-                collection,
-                path,
-                tune,
-            } => {
-                let found = finder.zip(tune.as_ref());
-                found.map_or_else(
-                    || collections[*collection].fetch(path),
-                    |(finder, tune)| finder.fetch(tune, *collection, path),
-                )
-            }
-            Id::Source(source) => collection::fetch(collections, source),
-        }
-    }
-}
-
-/// The same place, whatever it is called there.
-impl PartialEq for Track {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-impl<T: Send + 'static> Loading<T> {
+impl<K, T: Send + 'static> Loading<K, T> {
     /// As [`Task::poll`].
-    fn poll(self) -> Result<io::Result<T>, Self> {
-        let Self { what, task } = self;
-        task.poll().map_err(|task| Self { what, task })
+    fn poll(self) -> Result<(K, io::Result<T>), Self> {
+        let Self { what, name, task } = self;
+        match task.poll() {
+            Ok(result) => Ok((what, result)),
+            Err(task) => Err(Self { what, name, task }),
+        }
     }
 }
 
-/// What there is to act on. Folders just appear.
+/// What there is to act on. Folders and results just appear.
 pub enum News {
     /// What came of the tune being fetched.
     Tune(io::Result<Module>),
@@ -158,54 +120,26 @@ pub enum News {
 
 /// One screenful of choices.
 struct Listing {
-    place: Place,
-    rows: Vec<Row>,
-    /// Below `rows.len()`, unless there are no rows.
+    list: List,
+    /// The selected item, wherever it is on screen. Means nothing in an empty list.
     selected: usize,
+    /// What was searched only in part, if anything.
+    note: Option<String>,
+    sorting: Sorting,
 }
 
-enum Place {
-    Top,
-    Folder {
-        collection: usize,
-        path: String,
-    },
-    Results {
-        query: String,
-        found: usize,
-        /// What was searched only in part, if anything.
-        note: Option<String>,
-    },
-}
-
-/// What is gathered from several collections.
-#[derive(Default)]
-struct Matches {
-    rows: Vec<Row>,
-    found: usize,
-    /// Whether there was anything to search in.
-    is_searched: bool,
-    gaps: Vec<Gap>,
-}
-
-#[derive(Clone)]
-struct Row {
-    collection: usize,
-    entry: Entry,
-    /// Which tune it is, if a [`Finder`] found it.
-    tune: Option<TuneId>,
-}
-
-/// What to draw.
+/// What to draw, but for the [`rows`](crate::Session::rows).
 pub struct View {
     /// Where the user is.
     pub title: String,
     /// Whether this is the list of all collections.
     pub is_top: bool,
-    /// What each row says and is.
-    pub rows: Vec<(String, Kind)>,
+    /// How many rows there are, which may be very many.
+    pub len: usize,
     /// The selected row, if there are any.
     pub selected: Option<usize>,
+    /// The order asked for, if not that of the place itself.
+    pub order: Option<Order>,
     /// What may be missing from search results. It may be so every time, so do not
     /// make a fuss about it.
     pub note: Option<String>,
@@ -214,22 +148,26 @@ pub struct View {
 impl Browser {
     /// Starts at the top level, without waiting for any index.
     pub fn new(collections: Vec<Box<dyn Collection>>) -> Self {
-        let rows = collections
-            .iter()
-            .enumerate()
-            .map(|(collection, it)| Row {
-                collection,
-                entry: Entry::top(it.name()),
-                tune: None,
-            })
-            .collect();
+        let tops = collections.iter().enumerate();
+        let tops = tops.map(|(collection, it)| Item {
+            collection,
+            entry: Entry::top(it.name()),
+            tune: None,
+        });
         Self {
+            trail: vec![Listing::new(
+                List::new(Place::Top, tops.collect()),
+                None,
+                None,
+            )],
             indexes: collections.iter().map(|_| Index::default()).collect(),
-            trail: vec![Listing::new(Place::Top, rows)],
             collections: collections.into(),
             finder: None,
-            folder: None,
+            opening: None,
             tune: None,
+            order: None,
+            edition: 0,
+            sorted: None,
         }
     }
 
@@ -260,58 +198,111 @@ impl Browser {
     }
 
     fn poll_index(&mut self, i: usize) -> Option<News> {
+        let was_loading = self.indexes[i].loading.is_some();
         let news = self.indexes[i].poll();
+        if was_loading && self.indexes[i].loading.is_none() {
+            // Even a failed one may have brought something.
+            self.edition += 1;
+        }
         if self.indexes[i].loading.is_none() && self.indexes[i].refresh_next {
             self.load_index(i, true);
         }
         news
     }
 
+    /// Starts showing things in another order, here and wherever the user goes.
+    pub fn sort(&mut self, order: Option<Order>) {
+        self.order = order;
+        self.keep_sorted();
+    }
+
+    /// What is on screen.
+    pub fn list(&self) -> &List {
+        &self.here().list
+    }
+
+    /// How to sort `order` by all that is known now.
+    pub fn sorting_by(&self, order: Option<Order>) -> Sorting {
+        order.map(|order| (order, self.edition))
+    }
+
+    /// How places should be sorted now.
+    fn sorting(&self) -> Sorting {
+        self.sorting_by(self.order)
+    }
+
+    /// Sorts what is on screen again if something has changed. One at a time, as the
+    /// user may be quicker; the next [`poll`](Self::poll) catches up.
+    fn keep_sorted(&mut self) {
+        let here = self.here();
+        // Collections are where the user put them.
+        let is_top = matches!(here.list.place(), Place::Top);
+        let sorting = self.sorting();
+        if is_top || here.sorting == sorting || self.sorted.is_some() {
+            return;
+        }
+        let list = here.list.clone();
+        let collections = Arc::clone(&self.collections);
+        let unsorted = list.clone();
+        self.sorted = Some(Resorting {
+            list,
+            sorting,
+            task: Task::start(move || Ok(arrange(&collections, &unsorted, sorting))),
+        });
+    }
+
     /// Selects `row`, or the last one if there are fewer.
     pub fn select(&mut self, row: usize) {
-        let here = self.here_mut();
-        here.selected = row.min(here.rows.len().saturating_sub(1));
+        self.here_mut().select(row);
     }
 
     /// Starts opening the selected folder. A tune is left to the caller, with the
-    /// others here and its place among them.
-    pub fn enter(&mut self) -> Option<(Vec<Track>, usize)> {
+    /// list and the row it is in.
+    pub fn enter(&mut self) -> Option<(List, usize)> {
         let here = self.here();
-        let row = here.rows.get(here.selected)?;
-        match row.entry.kind {
-            Kind::Folder => {
-                self.open_folder(row.clone());
-                None
-            }
-            Kind::Tune => Some((
-                self.tracks(&here.rows),
-                self.tracks(&here.rows[..here.selected]).len(),
-            )),
+        let row = here.selected_row()?;
+        let item = here.list.item(row)?;
+        if item.entry.kind == Kind::Tune {
+            return Some((here.list.clone(), row));
         }
+        self.open_folder(item.clone());
+        None
     }
 
-    fn tracks(&self, rows: &[Row]) -> Vec<Track> {
-        rows.iter()
-            .filter(|row| row.entry.kind == Kind::Tune)
-            .map(|row| self.track(row))
-            .collect()
-    }
-
-    fn track(&self, row: &Row) -> Track {
-        Track {
-            name: self.label(row),
-            id: row.id(),
-        }
-    }
-
-    fn open_folder(&mut self, row: Row) {
-        let what = self.track(&row);
-        if self.folder.as_ref().is_some_and(|it| it.what == what) {
-            return;
-        }
+    fn open_folder(&mut self, item: Item) {
+        let (collection, path) = (item.collection, item.entry.path);
+        let place = Place::Folder {
+            collection,
+            path: path.clone(),
+        };
         let collections = Arc::clone(&self.collections);
-        let task = Task::start(move || open_folder(&collections, row));
-        self.folder = Some(Loading { what, task });
+        self.open(place.clone(), item.entry.name, move || {
+            let entries = collections[collection].list(&path)?;
+            Ok(Results {
+                list: List::new(place, items(collection, entries).collect()),
+                note: None,
+                left_out: None,
+            })
+        });
+    }
+
+    /// Starts opening a place, instead of any other. The same one is not opened twice.
+    fn open(
+        &mut self,
+        what: Place,
+        name: String,
+        work: impl FnOnce() -> io::Result<Results> + Send + 'static,
+    ) {
+        if self.opening.as_ref().is_none_or(|it| it.what != what) {
+            let sorting = self.sorting();
+            let collections = Arc::clone(&self.collections);
+            let task = Task::start(move || {
+                let mut results = work()?;
+                results.list = arrange(&collections, &results.list, sorting);
+                Ok((results, sorting))
+            });
+            self.opening = Some(Loading { what, name, task });
+        }
     }
 
     /// Starts loading a tune, and forgets any other on its way. The same one is
@@ -322,28 +313,36 @@ impl Browser {
         }
         let collections = Arc::clone(&self.collections);
         let what = track.clone();
+        let name = self.title_of(&track);
         let finder = self.finder.clone();
         let task = Task::start(move || track.fetch(&collections, finder.as_deref()));
-        self.tune = Some(Loading { what, task });
+        self.tune = Some(Loading { what, name, task });
+    }
+
+    fn title_of(&self, track: &Track) -> String {
+        let row = Row::new(track.name(), Kind::Tune);
+        let known = track
+            .place()
+            .and_then(|(collection, path)| self.collections[collection].describe(path));
+        row.with(known).title
     }
 
     /// Moves the selection along with the music, unless the user has moved it, or
     /// is somewhere else.
     pub fn follow(&mut self, from: &Track, to: &Track) {
         let here = self.here_mut();
-        let row_of = |track: &Track| here.rows.iter().position(|row| row.has(track));
-        if row_of(from) == Some(here.selected)
-            && let Some(row) = row_of(to)
+        if here.list.position(from) == Some(here.selected)
+            && let Some(item) = here.list.position(to)
         {
-            here.selected = row;
+            here.selected = item;
         }
     }
 
     /// Stops waiting for what [`loading`](Self::loading) names, and tells what
     /// that was.
     pub fn cancel(&mut self) -> Option<Kind> {
-        let folder = self.folder.take().map(|_| Kind::Folder);
-        folder.or_else(|| self.tune.take().map(|_| Kind::Tune))
+        let opening = self.opening.take().map(|_| Kind::Folder);
+        opening.or_else(|| self.tune.take().map(|_| Kind::Tune))
     }
 
     /// Stops waiting for a tune, but not for a folder.
@@ -359,26 +358,63 @@ impl Browser {
     /// Whether anything is on its way, be it an index.
     pub fn is_busy(&self) -> bool {
         let indexes = self.indexes.iter().any(|index| index.loading.is_some());
-        indexes || self.folder.is_some() || self.tune.is_some()
+        let is_loading = self.opening.is_some() || self.tune.is_some();
+        indexes || is_loading || self.sorted.is_some()
     }
 
     /// The name of what is on its way.
     pub fn loading(&self) -> Option<&str> {
-        let folder = self.folder.as_ref().map(|folder| &folder.what);
-        let tune = self.tune.as_ref().map(|tune| &tune.what);
-        folder.or(tune).map(|what| what.name.as_str())
+        let opening = self.opening.as_ref().map(|it| &it.name);
+        let tune = self.tune.as_ref().map(|it| &it.name);
+        opening.or(tune).map(String::as_str)
     }
 
     /// Shows what has arrived, and tells what to act on. Never waits.
     pub fn poll(&mut self) -> Option<News> {
         self.poll_tune()
-            .or_else(|| self.poll_folder())
+            .or_else(|| self.poll_opening())
+            .or_else(|| self.poll_sorted())
             .or_else(|| (0..self.indexes.len()).find_map(|i| self.poll_index(i)))
+            .or_else(|| {
+                self.keep_sorted();
+                None
+            })
+    }
+
+    /// Shows the new order, unless the user is elsewhere by now.
+    fn poll_sorted(&mut self) -> Option<News> {
+        let Resorting {
+            list,
+            sorting,
+            task,
+        } = self.sorted.take()?;
+        let result = match task.poll() {
+            Ok(result) => result,
+            Err(task) => {
+                self.sorted = Some(Resorting {
+                    list,
+                    sorting,
+                    task,
+                });
+                return None;
+            }
+        };
+        let here = self.here_mut();
+        if !here.list.shares_items(&list) {
+            return None;
+        }
+        // Even if it failed, or it would be tried for ever.
+        here.sorting = sorting;
+        match result {
+            Ok(list) => here.list = list,
+            Err(why) => return Some(News::Problem(format!("Could not sort: {why}"))),
+        }
+        None
     }
 
     fn poll_tune(&mut self) -> Option<News> {
         match self.tune.take()?.poll() {
-            Ok(tune) => Some(News::Tune(tune)),
+            Ok((_, tune)) => Some(News::Tune(tune)),
             Err(tune) => {
                 self.tune = Some(tune);
                 None
@@ -386,103 +422,77 @@ impl Browser {
         }
     }
 
-    fn poll_folder(&mut self) -> Option<News> {
-        match self.folder.take()?.poll() {
-            Err(folder) => self.folder = Some(folder),
-            Ok(Ok(listing)) => self.trail.push(listing),
-            Ok(Err(why)) => return Some(News::Problem(format!("Could not open: {why}"))),
+    fn poll_opening(&mut self) -> Option<News> {
+        let (place, results) = match self.opening.take()?.poll() {
+            Ok(arrived) => arrived,
+            Err(opening) => {
+                self.opening = Some(opening);
+                return None;
+            }
+        };
+        if let Place::Folder { collection, .. } = place
+            && !self.indexes[collection].is_here
+        {
+            // It may have loaded the index to look in.
+            self.edition += 1;
         }
-        None
+        let is_search = matches!(place, Place::Results { .. });
+        let problem = match results {
+            Ok((results, sorting)) => self
+                .show(results, sorting)
+                .map(|it| format!("Not searched: {it}")),
+            Err(why) if is_search => Some(format!("Search is not available: {why}")),
+            Err(why) => Some(format!("Could not open: {why}")),
+        };
+        problem.map(News::Problem)
+    }
+
+    /// Tells what was left out.
+    fn show(&mut self, results: Results, sorting: Sorting) -> Option<String> {
+        let Results {
+            list,
+            note,
+            left_out,
+        } = results;
+        // New results take the place of old ones.
+        if matches!(list.place(), Place::Results { .. }) {
+            self.close_search();
+        }
+        self.trail.push(Listing::new(list, note, sorting));
+        left_out
     }
 
     /// Goes back the way the user came, which needs no loading.
     pub fn up(&mut self) {
         if self.trail.len() > 1 {
             // It must not open once the user is elsewhere.
-            self.folder = None;
+            self.opening = None;
             self.trail.pop();
+            self.keep_sorted();
         }
     }
 
-    /// Shows what matches `query`: in the current collection, or in all of them
-    /// from the top level. Says which had to be left out, if one has a problem.
-    /// What was searched in part is only noted in the [`view`](Self::view).
-    ///
-    /// # Errors
-    /// Why there is nothing to search here.
-    pub fn search(&mut self, query: &str) -> Result<Option<String>, String> {
-        let scope = self.search_scope();
-        let mut matches = Matches::default();
-        match scope {
-            Some(collection) => self.search_one(&mut matches, collection, query),
-            None => self.search_all(&mut matches, query),
-        }
-        // Of any other collection, only words about what is in this one are missing.
-        let is_left_out =
-            |gap: &Gap| gap.is_empty && scope.is_none_or(|scope| scope == gap.collection);
-        let (left_out, partial): (Vec<_>, Vec<_>) = matches.gaps.into_iter().partition(is_left_out);
-        if !matches.is_searched {
-            let why = left_out.iter().find_map(|gap| self.why_missing(*gap));
-            return Err(why.unwrap_or("nothing here can be searched").to_string());
-        }
-        let left_out = self.name_all(&left_out, ": ", "");
-        let place = Place::Results {
+    /// Starts looking for what matches `query`: in the current collection, or in all of
+    /// them from the top level. What has to be left out is [news](News::Problem), and what
+    /// is searched in part only noted in the [`view`](Self::view).
+    pub fn search(&mut self, query: &str) {
+        let problems = self.indexes.iter();
+        let problems = problems.map(|index| index.why_missing().map(Into::into));
+        let search = Search {
+            collections: Arc::clone(&self.collections),
+            finder: self.finder.clone(),
+            problems: problems.collect(),
             query: query.to_string(),
-            found: matches.found,
-            note: (self.name_all(&partial, " (", ")"))
-                .map(|names| format!("Partly searched: {names}")),
+            scope: self.search_scope(),
         };
-        self.folder = None;
-        self.close_search();
-        self.trail.push(Listing::new(place, matches.rows));
-        Ok(left_out)
-    }
-
-    fn search_all(&self, matches: &mut Matches, query: &str) {
-        let members = self.finder.as_ref().map_or(0, |finder| {
-            matches.add_members(finder.members(), finder.search(query, MOST_RESULTS));
-            finder.members()
+        self.open(search.place(), format!("results for {query}"), || {
+            search.run()
         });
-        for collection in members..self.collections.len() {
-            self.search_one(matches, collection, query);
-        }
-    }
-
-    fn search_one(&self, matches: &mut Matches, collection: usize, query: &str) {
-        if let Some(found) = self.collections[collection].search(query) {
-            matches.add(collection, found);
-        } else if self.indexes[collection].why_missing().is_some() {
-            // Any other has nothing to search in, and never will.
-            matches.gaps.push(Gap {
-                collection,
-                is_empty: true,
-            });
-        }
-    }
-
-    /// As [`explain`](Self::explain), for all `gaps`, if there are any.
-    fn name_all(&self, gaps: &[Gap], before: &str, after: &str) -> Option<String> {
-        let names = gaps.iter().map(|gap| self.explain(*gap, before, after));
-        let names: Vec<_> = names.collect();
-        (!names.is_empty()).then(|| names.join(", "))
-    }
-
-    /// The name, and the reason between `before` and `after` if there is one.
-    fn explain(&self, gap: Gap, before: &str, after: &str) -> String {
-        let name = self.collections[gap.collection].name();
-        self.why_missing(gap).map_or_else(
-            || name.to_string(),
-            |why| format!("{name}{before}{why}{after}"),
-        )
-    }
-
-    fn why_missing(&self, gap: Gap) -> Option<&str> {
-        self.indexes[gap.collection].why_missing()
     }
 
     /// Returns to the folder the search began in.
     pub fn close_search(&mut self) {
-        if matches!(self.here().place, Place::Results { .. }) {
+        if matches!(self.here().list.place(), Place::Results { .. }) {
             self.up();
         }
     }
@@ -496,26 +506,44 @@ impl Browser {
 
     pub fn view(&self) -> View {
         let here = self.here();
-        let label = |row: &Row| (self.label(row), row.entry.kind);
         View {
             title: self.title(),
-            is_top: matches!(here.place, Place::Top),
-            rows: here.rows.iter().map(label).collect(),
-            selected: (!here.rows.is_empty()).then_some(here.selected),
-            note: match &here.place {
-                Place::Results { note, .. } => note.clone(),
-                _ => None,
-            },
+            is_top: matches!(here.list.place(), Place::Top),
+            len: here.list.len(),
+            selected: here.selected_row(),
+            order: self.order,
+            note: here.note.clone(),
         }
     }
 
-    fn label(&self, row: &Row) -> String {
-        self.collections[row.collection].label(&row.entry)
+    /// Those of `rows` that there are, with what is known about them by now.
+    pub fn rows(&self, rows: Range<usize>) -> Vec<Row> {
+        let list = &self.here().list;
+        let items = rows.map_while(|row| list.item(row));
+        items
+            .map(|item| describe(&self.collections, item))
+            .collect()
+    }
+
+    /// What any collection knows about an entry of a playlist.
+    pub fn describe(&self, entry: &PlaylistEntry) -> Row {
+        let places = self.collections.iter();
+        let places = places.filter_map(|it| Some((it, it.locate(&entry.source)?)));
+        let places: Vec<_> = places.collect();
+        let known = (places.iter()).find_map(|(it, path)| Some((it, it.describe(path)?)));
+        let source = known.as_ref().map(|(it, _)| *it);
+        let source = source.or_else(|| places.first().map(|(it, _)| it));
+        let row = Row {
+            subsong: entry.subsong,
+            source: source.map(|it| it.name().into()),
+            ..Row::new(&entry.display_name, Kind::Tune)
+        };
+        row.with(known.map(|(_, details)| details))
     }
 
     fn title(&self) -> String {
-        let here = self.here();
-        match &here.place {
+        let list = &self.here().list;
+        match list.place() {
             Place::Top => "Collections".into(),
             Place::Folder { collection, path } => {
                 let name = self.collections[*collection].name();
@@ -525,10 +553,7 @@ impl Browser {
                     format!("{name}: {path}")
                 }
             }
-            Place::Results { query, found, .. } if *found > here.rows.len() => {
-                format!("Search: {query} (first {} of {found})", here.rows.len())
-            }
-            Place::Results { query, found, .. } => format!("Search: {query} ({found} found)"),
+            Place::Results { query, .. } => format!("Search: {query} ({} found)", list.len()),
         }
     }
 
@@ -536,8 +561,8 @@ impl Browser {
     /// own: a new search covers what the last one did.
     fn search_scope(&self) -> Option<usize> {
         let mut trail = self.trail.iter().rev();
-        trail.find_map(|listing| match listing.place {
-            Place::Folder { collection, .. } => Some(collection),
+        trail.find_map(|listing| match listing.list.place() {
+            Place::Folder { collection, .. } => Some(*collection),
             Place::Top | Place::Results { .. } => None,
         })
     }
@@ -552,74 +577,47 @@ impl Browser {
     }
 }
 
-impl Matches {
-    fn add(&mut self, collection: usize, found: Found) {
-        self.is_searched = true;
-        self.found += found.total;
-        let rows = rows(collection, found.hits);
-        self.rows.extend(rows.into_iter().take(MOST_RESULTS));
-        self.gaps.extend(found.gaps);
-    }
-
-    /// Adds what is in the first `members` collections.
-    fn add_members(&mut self, members: usize, found: Found<Hit>) {
-        let left_out = found.gaps.iter().filter(|gap| gap.is_empty).count();
-        self.is_searched |= left_out < members;
-        self.found += found.total;
-        self.rows.extend(found.hits.into_iter().map(Row::from));
-        self.gaps.extend(found.gaps);
-    }
-}
-
 impl Listing {
-    const fn new(place: Place, rows: Vec<Row>) -> Self {
-        Self {
-            place,
-            rows,
+    fn new(list: List, note: Option<String>, sorting: Sorting) -> Self {
+        let mut listing = Self {
+            list,
             selected: 0,
-        }
+            note,
+            sorting,
+        };
+        listing.select(0);
+        listing
+    }
+
+    fn select(&mut self, row: usize) {
+        self.selected = self.list.arrangement().nearest(row);
+    }
+
+    fn selected_row(&self) -> Option<usize> {
+        self.list.arrangement().row_of(self.selected)
     }
 }
 
-impl Row {
-    fn id(&self) -> Id {
-        Id::Entry {
-            collection: self.collection,
-            path: self.entry.path.clone(),
-            tune: self.tune.clone(),
-        }
-    }
-
-    /// Whether `track` is here, however the user came upon it.
-    fn has(&self, track: &Track) -> bool {
-        matches!(&track.id, Id::Entry { collection, path, .. }
-            if *collection == self.collection && *path == self.entry.path)
-    }
+/// `list` in another order. May be slow, as it looks up every item.
+fn arrange(collections: &[Box<dyn Collection>], list: &List, sorting: Sorting) -> List {
+    let rows = list.items().map(|item| describe(collections, item));
+    list.arranged(Arrangement::sorted(rows, sorting.map(|(order, _)| order)))
 }
 
-impl From<Hit> for Row {
-    fn from(hit: Hit) -> Self {
-        Self {
-            collection: hit.collection,
-            entry: hit.entry,
-            tune: hit.tune,
-        }
-    }
-}
-
-fn open_folder(collections: &[Box<dyn Collection>], row: Row) -> io::Result<Listing> {
-    let (collection, path) = (row.collection, row.entry.path);
-    let rows = rows(collection, collections[collection].list(&path)?);
-    Ok(Listing::new(Place::Folder { collection, path }, rows))
-}
-
-fn rows(collection: usize, entries: Vec<Entry>) -> Vec<Row> {
-    let row = |entry| Row {
-        collection,
-        entry,
-        tune: None,
+/// What to show for `item`.
+fn describe(collections: &[Box<dyn Collection>], item: &Item) -> Row {
+    let collection = &collections[item.collection];
+    let Entry { path, name, kind } = &item.entry;
+    let row = Row {
+        // At the top, it would only repeat the title.
+        source: (!path.is_empty()).then(|| collection.name().into()),
+        ..Row::new(name, *kind)
     };
-    entries.into_iter().map(row).collect()
+    let details = match kind {
+        Kind::Tune => collection.describe(path),
+        Kind::Folder => None,
+    };
+    row.with(details)
 }
 
 #[cfg(test)]
@@ -634,9 +632,21 @@ pub mod testing {
     }
 
     pub fn start_selected(browser: &mut Browser) {
-        if let Some((tracks, current)) = browser.enter() {
-            browser.fetch(tracks[current].clone());
+        if let Some((list, row)) = browser.enter() {
+            browser.fetch(list.track(row).unwrap());
         }
+    }
+
+    /// Searches, and waits for the results. Tells what the user has to know.
+    pub fn search(browser: &mut Browser, query: &str) -> Option<String> {
+        browser.search(query);
+        arrival(browser).err()
+    }
+
+    /// The title and kind of each row.
+    pub fn rows(browser: &Browser) -> Vec<(String, Kind)> {
+        let rows = browser.rows(0..usize::MAX).into_iter();
+        rows.map(|row| (row.title, row.kind)).collect()
     }
 
     /// What comes of whatever was started: a tune, or `None` if it just shows.
@@ -656,9 +666,10 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{arrival, enter, start_selected};
+    use super::testing::{arrival, enter, rows, search, start_selected};
     use super::*;
     use crate::collection::testing::{Gate, Shelf, wait_until};
+    use crate::collection::{Found, Gap, Hit, TuneId};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn browser() -> Browser {
@@ -671,8 +682,8 @@ mod tests {
     /// What is on screen: the title, the rows, and the selected row.
     fn screen(browser: &Browser) -> (String, Vec<String>, Option<usize>) {
         let view = browser.view();
-        let rows = view.rows.into_iter().map(|(label, _)| label).collect();
-        (view.title, rows, view.selected)
+        let titles = rows(browser).into_iter().map(|(title, _)| title);
+        (view.title, titles.collect(), view.selected)
     }
 
     /// Selects and enters the row saying `label`.
@@ -708,13 +719,7 @@ mod tests {
     fn collections_are_the_top_folders() {
         let browser = browser();
         assert_screen!(browser, "Collections", ["Games", "Mine"], Some(0));
-        assert!(
-            browser
-                .view()
-                .rows
-                .iter()
-                .all(|(_, kind)| *kind == Kind::Folder)
-        );
+        assert!((rows(&browser).iter()).all(|(_, kind)| *kind == Kind::Folder));
     }
 
     #[test]
@@ -762,7 +767,8 @@ mod tests {
         let mut browser = browser();
         open(&mut browser, "Games");
         choose(&mut browser, "broken");
-        assert!(enter(&mut browser).is_err());
+        let why = enter(&mut browser).err();
+        assert_eq!(why.as_deref(), Some("Could not open: broken"));
         assert_screen!(browser, "Games", ["a", "broken", "zeta"], Some(1));
     }
 
@@ -846,7 +852,7 @@ mod tests {
     // Invariant: a folder opens only where the user asked for it.
     leaving_tests! {
         going_up_drops_a_folder: Browser::up => "Collections",
-        searching_drops_a_folder: |browser: &mut Browser| browser.search("a").unwrap() => "Search: a (1 found)",
+        searching_drops_a_folder: |browser: &mut Browser| drop(search(browser, "a")) => "Search: a (1 found)",
     }
 
     #[test]
@@ -951,12 +957,12 @@ mod tests {
         ]);
         browser.prepare(false);
         poll_until(&mut browser, |browser| {
-            let left_out = browser.search("one");
-            left_out == Ok(Some("stuck: still loading".into()))
+            let left_out = search(browser, "one");
+            left_out.as_deref() == Some("Not searched: stuck: still loading")
         });
-        assert_eq!(browser.view().rows, [("one*".into(), Kind::Tune)]);
+        assert_eq!(rows(&browser), [("one*".into(), Kind::Tune)]);
         gate.open();
-        poll_until(&mut browser, |browser| browser.search("one") == Ok(None));
+        poll_until(&mut browser, |browser| search(browser, "one").is_none());
         assert_eq!(browser.view().title, "Search: one (2 found)");
     }
 
@@ -976,7 +982,7 @@ mod tests {
         browser.prepare(false);
         wait_until(|| {
             problems.extend(browser.poll());
-            browser.search("x") == Err("broken".into())
+            search(&mut browser, "x").as_deref() == Some("Search is not available: broken")
         });
         assert!(matches!(&problems[..], [News::Problem(why)] if why == "Refresh failed: broken"));
     }
@@ -1002,10 +1008,11 @@ mod tests {
     }
 
     /// What the browser hands over when the user enters a tune.
-    fn listing(browser: &mut Browser) -> (Vec<String>, usize) {
-        let (tracks, current) = browser.enter().unwrap();
-        let names = tracks.iter().map(|track| track.name().to_string());
-        (names.collect(), current)
+    fn listing(browser: &mut Browser) -> (Vec<String>, String) {
+        let (list, row) = browser.enter().unwrap();
+        let tunes = (0..list.len()).filter_map(|row| list.track(row));
+        let names = tunes.map(|track| track.name().to_string()).collect();
+        (names, list.track(row).unwrap().name().to_string())
     }
 
     #[test]
@@ -1014,7 +1021,10 @@ mod tests {
         open(&mut browser, "Games");
         open(&mut browser, "a");
         choose(&mut browser, "two");
-        assert_eq!(listing(&mut browser), (vec!["one".into(), "two".into()], 1));
+        assert_eq!(
+            listing(&mut browser),
+            (vec!["one".into(), "two".into()], "two".into())
+        );
         assert!(browser.loading().is_none());
     }
 
@@ -1025,7 +1035,8 @@ mod tests {
         open(&mut browser, "Games");
         open(&mut browser, "a");
         choose(&mut browser, "one");
-        let (tracks, _) = browser.enter().unwrap();
+        let (list, _) = browser.enter().unwrap();
+        let tracks = [1, 2].map(|row| list.track(row).unwrap());
         browser.follow(&tracks[0], &tracks[1]);
         assert_eq!(browser.view().selected, Some(2));
         browser.follow(&tracks[0], &tracks[1]);
@@ -1043,7 +1054,7 @@ mod tests {
         let mut browser = browser();
         prepare(&mut browser);
         open(&mut browser, "Games");
-        browser.search("a/").unwrap();
+        assert_eq!(search(&mut browser, "a/"), None);
         assert_screen!(
             browser,
             "Search: a/ (3 found)",
@@ -1051,11 +1062,11 @@ mod tests {
             Some(0)
         );
         choose(&mut browser, "two*");
-        let names = ["one*", "two*", "deep*"].map(String::from).to_vec();
-        assert_eq!(listing(&mut browser), (names, 1));
+        let names = ["one", "two", "deep"].map(String::from).to_vec();
+        assert_eq!(listing(&mut browser), (names, "two".into()));
         let tune = enter(&mut browser).unwrap().unwrap();
         assert_eq!(tune.source, "Games://a/two");
-        browser.search("none").unwrap();
+        assert_eq!(search(&mut browser, "none"), None);
         assert_screen!(browser, "Search: none (0 found)", [], None);
         browser.close_search();
         assert_screen!(browser, "Games", ["a", "broken", "zeta*"], Some(0));
@@ -1063,34 +1074,21 @@ mod tests {
         assert_eq!(browser.view().title, "Games");
     }
 
+    // Invariant: no result is left out, however many there are.
     #[test]
-    fn long_results_are_cut_and_say_so() {
-        let names = (0..MOST_RESULTS + 1).map(|i| &*format!("tune {i}").leak());
-        let names: Vec<&'static str> = names.collect();
-        let mut browser = Browser::new(vec![Shelf::with_index("Many", &names)]);
-        prepare(&mut browser);
-        browser.search("tune").unwrap();
-        let view = browser.view();
-        assert_eq!(view.title, "Search: tune (first 100 of 101)");
-        assert_eq!(view.rows.len(), 100);
-        browser.search("tune 100").unwrap();
-        assert_eq!(browser.view().title, "Search: tune 100 (1 found)");
-    }
-
-    // Invariant: many matches in one collection never hide those in another.
-    #[test]
-    fn every_collection_has_its_share_of_results() {
-        let names = (0..MOST_RESULTS + 1).map(|i| &*format!("tune {i}").leak());
+    fn long_results_are_all_there() {
+        const MANY: usize = 1000;
+        let names = (0..MANY).map(|i| &*format!("tune {i}").leak());
         let names: Vec<&'static str> = names.collect();
         let mut browser = Browser::new(vec![
             Shelf::with_index("Many", &names),
             Shelf::with_index("Few", &["tune"]),
         ]);
         prepare(&mut browser);
-        browser.search("tune").unwrap();
-        let view = browser.view();
-        assert_eq!(view.title, "Search: tune (first 101 of 102)");
-        assert_eq!(view.rows.last().unwrap().0, "tune*");
+        search(&mut browser, "tune");
+        assert_eq!(browser.view().title, "Search: tune (1001 found)");
+        assert_eq!(browser.view().len, MANY + 1);
+        assert_eq!(rows(&browser)[MANY].0, "tune*");
     }
 
     /// Finds what it was made with, whatever the query, and counts the searches.
@@ -1106,7 +1104,7 @@ mod tests {
             self.members
         }
 
-        fn search(&self, _: &str, limit: usize) -> Found<Hit> {
+        fn search(&self, _: &str) -> Found<Hit> {
             self.searches.fetch_add(1, Ordering::SeqCst);
             let hits = self.hits.iter().map(|(collection, path)| Hit {
                 collection: *collection,
@@ -1114,8 +1112,7 @@ mod tests {
                 tune: format!("md5:{:032x}", 0).parse().ok(),
             });
             Found {
-                hits: hits.take(limit).collect(),
-                total: self.hits.len(),
+                hits: hits.collect(),
                 gaps: self.gaps.clone(),
             }
         }
@@ -1153,7 +1150,7 @@ mod tests {
     #[test]
     fn members_are_searched_once_and_together() {
         let (mut browser, searches) = browser_with(&[(1, "one")], &[]);
-        browser.search("one").unwrap();
+        assert_eq!(search(&mut browser, "one"), None);
         assert_eq!(searches.load(Ordering::SeqCst), 1);
         assert_screen!(browser, "Search: one (2 found)", ["one*", "one*"], Some(0));
         assert_eq!(
@@ -1164,7 +1161,7 @@ mod tests {
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "C://one");
         browser.up();
         open(&mut browser, "A");
-        browser.search("one").unwrap();
+        assert_eq!(search(&mut browser, "one"), None);
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "A://one");
         assert_eq!(searches.load(Ordering::SeqCst), 1);
     }
@@ -1180,22 +1177,13 @@ mod tests {
             searches: Arc::default(),
         };
         let mut browser = Browser::new(shelves).with_finder(Box::new(finder));
-        browser.search("").unwrap();
+        assert_eq!(search(&mut browser, ""), None);
         let (found, _) = browser.enter().unwrap();
+        let found = [0, 1].map(|row| found.track(row).unwrap());
         browser.close_search();
         open(&mut browser, "A");
         browser.follow(&found[0], &found[1]);
         assert_eq!(browser.view().selected, Some(1));
-    }
-
-    // Invariant: many matches in the members never hide those elsewhere.
-    #[test]
-    fn title_tells_how_many_are_left_out() {
-        let hits = vec![(0, "many"); MOST_RESULTS + 1];
-        let (mut browser, _) = browser_with(&hits, &[]);
-        browser.search("one").unwrap();
-        assert_eq!(browser.view().title, "Search: one (first 101 of 102)");
-        assert_eq!(browser.view().rows[MOST_RESULTS].0, "one*");
     }
 
     macro_rules! gap_tests {
@@ -1205,9 +1193,10 @@ mod tests {
                 let (mut browser, _) = browser_with(&[(0, "one")], &$gaps);
                 let left_out: Option<&str> = $left_out;
                 let note: Option<&str> = $note;
-                assert_eq!(browser.search("one"), Ok(left_out.map(Into::into)));
+                let left_out = left_out.map(|name| format!("Not searched: {name}"));
+                assert_eq!(search(&mut browser, "one"), left_out);
                 // The results are there in any case.
-                assert_eq!(browser.view().rows.len(), 2);
+                assert_eq!(browser.view().len, 2);
                 assert_eq!(browser.view().note.as_deref(), note);
                 browser.close_search();
                 assert_eq!(browser.view().note, None);
@@ -1229,7 +1218,7 @@ mod tests {
     #[test]
     fn all_that_were_left_out_are_named() {
         let (mut browser, _) = browser_with(&[], &[gap(0, true), gap(1, true)]);
-        let left_out = browser.search("one").unwrap().unwrap();
+        let left_out = search(&mut browser, "one").unwrap();
         let note = browser.view().note.unwrap_or_default();
         for name in ["A", "B"] {
             let is_named = left_out.contains(name) || note.contains(name);
@@ -1252,7 +1241,11 @@ mod tests {
         let shelves = vec![Shelf::gated("stuck", &["one"], &gate)];
         let mut browser = Browser::new(shelves).with_finder(Box::new(finder));
         browser.prepare(false);
-        assert_eq!(browser.search("one"), Err("still loading".into()));
+        let problem = search(&mut browser, "one");
+        assert_eq!(
+            problem.as_deref(),
+            Some("Search is not available: still loading")
+        );
         gate.open();
     }
 
@@ -1264,15 +1257,15 @@ mod tests {
             Shelf::with_index("C", &["one"]),
         ]);
         prepare(&mut browser);
-        browser.search("one").unwrap();
+        assert_eq!(search(&mut browser, "one"), None);
         // Searching again from the results still covers everything.
-        browser.search("one").unwrap();
+        assert_eq!(search(&mut browser, "one"), None);
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "A://one");
         move_down(&mut browser);
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "C://one");
         browser.up();
         open(&mut browser, "C");
-        browser.search("one").unwrap();
+        assert_eq!(search(&mut browser, "one"), None);
         assert_eq!(browser.view().title, "Search: one (1 found)");
     }
 
@@ -1283,8 +1276,8 @@ mod tests {
         prepare(&mut browser);
         open(&mut browser, "Mine");
         assert_eq!(
-            browser.search("one"),
-            Err("nothing here can be searched".into())
+            search(&mut browser, "one").as_deref(),
+            Some("Search is not available: nothing here can be searched")
         );
         assert_screen!(browser, "Mine", ["one", "own"], Some(0));
         assert_eq!(open(&mut browser, "own").as_deref(), Some("Mine://own"));
@@ -1298,13 +1291,14 @@ mod tests {
         ]);
         browser.prepare(false);
         poll_until(&mut browser, |browser| {
-            browser.search("one") == Ok(Some("broken: broken".into()))
-                && browser.view().rows.len() == 1
+            search(browser, "one").as_deref() == Some("Not searched: broken: broken")
+                && browser.view().len == 1
         });
         assert_eq!(browser.view().title, "Search: one (1 found)");
         browser.up();
         open(&mut browser, "broken");
-        assert_eq!(browser.search("one"), Err("broken".into()));
+        let problem = search(&mut browser, "one");
+        assert_eq!(problem.as_deref(), Some("Search is not available: broken"));
     }
 
     #[test]

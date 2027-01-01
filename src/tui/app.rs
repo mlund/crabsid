@@ -3,7 +3,7 @@
 
 //! Application state and logic.
 
-use crabsid_core::{Session, View};
+use crabsid_core::{Column, Order, Session, View};
 
 use super::TuiConfig;
 use super::theme::{ColorScheme, SCHEMES};
@@ -28,6 +28,15 @@ pub enum Popup {
     ColorScheme,
 }
 
+/// What to sort by, in the order that the key goes through.
+const COLUMNS: [Column; 5] = [
+    Column::Title,
+    Column::Author,
+    Column::Format,
+    Column::Length,
+    Column::Source,
+];
+
 /// Voices drawn before the first tune says how many it has.
 const IDLE_VOICES: usize = 3;
 
@@ -37,8 +46,6 @@ pub struct App {
     pub session: Session,
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
-    /// The selected playlist entry, if there are any.
-    playlist_row: usize,
     pub browser_focus: BrowserFocus,
     pub popup: Popup,
     pub color_scheme: usize,
@@ -55,17 +62,11 @@ impl App {
         Self {
             vu_meter: VuMeter::with_voice_count(IDLE_VOICES),
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
-            playlist_row: session.queue_row().unwrap_or(0),
             session,
             browser_focus,
             popup: Popup::None,
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
         }
-    }
-
-    /// The selected row of the playlist.
-    pub fn playlist_row(&self) -> Option<usize> {
-        (!self.session.playlist().is_empty()).then_some(self.playlist_row)
     }
 
     pub fn scheme(&self) -> &ColorScheme {
@@ -82,12 +83,6 @@ impl App {
         let update = self.session.update();
         self.vu_meter.update(&update.voices);
         self.voice_scopes.update(&update.voices);
-        // The selection follows the music, unless the user has moved it.
-        if let Some(entry) = update.next_entry
-            && self.playlist_row + 1 == entry
-        {
-            self.playlist_row = entry;
-        }
         self.show_notice();
     }
 
@@ -121,29 +116,63 @@ impl App {
         };
     }
 
-    /// Selects a playlist entry, or the last one if there are fewer.
-    fn select_entry(&mut self, row: usize) {
-        let last = self.session.playlist().len().saturating_sub(1);
-        self.playlist_row = row.min(last);
+    /// The selected row of the panel in use.
+    fn row(&self) -> usize {
+        let row = match self.browser_focus {
+            BrowserFocus::Playlist => self.session.selected_entry(),
+            BrowserFocus::Collections => self.session.view().selected,
+        };
+        row.unwrap_or(0)
     }
 
-    fn browser_row(&self) -> usize {
-        self.session.view().selected.unwrap_or(0)
-    }
-
-    pub fn browser_next(&mut self) {
+    fn select(&mut self, row: usize) {
         match self.browser_focus {
-            BrowserFocus::Playlist => self.select_entry(self.playlist_row + 1),
-            BrowserFocus::Collections => self.session.select(self.browser_row() + 1),
+            BrowserFocus::Playlist => self.session.select_entry(row),
+            BrowserFocus::Collections => self.session.select(row),
         }
     }
 
+    pub fn browser_next(&mut self) {
+        self.select(self.row() + 1);
+    }
+
     pub fn browser_prev(&mut self) {
-        match self.browser_focus {
-            BrowserFocus::Playlist => self.playlist_row = self.playlist_row.saturating_sub(1),
-            BrowserFocus::Collections => {
-                self.session.select(self.browser_row().saturating_sub(1));
+        self.select(self.row().saturating_sub(1));
+    }
+
+    /// After the last column comes the order that things have by themselves.
+    pub fn sort_by_next_column(&mut self) {
+        let next = match self.order() {
+            None => COLUMNS.first(),
+            Some(order) => {
+                let mut rest = COLUMNS.iter().skip_while(|it| **it != order.by);
+                rest.nth(1)
             }
+        };
+        let is_reversed = false;
+        self.sort(next.map(|&by| Order { by, is_reversed }));
+    }
+
+    pub fn reverse_order(&mut self) {
+        let reversed = |order: Order| Order {
+            is_reversed: !order.is_reversed,
+            ..order
+        };
+        self.sort(self.order().map(reversed));
+    }
+
+    /// That of the panel in use.
+    fn order(&self) -> Option<Order> {
+        match self.browser_focus {
+            BrowserFocus::Playlist => self.session.playlist_order(),
+            BrowserFocus::Collections => self.session.view().order,
+        }
+    }
+
+    fn sort(&mut self, order: Option<Order>) {
+        match self.browser_focus {
+            BrowserFocus::Playlist => self.session.sort_playlist(order),
+            BrowserFocus::Collections => self.session.sort(order),
         }
     }
 
@@ -162,7 +191,7 @@ impl App {
 
     pub fn load_selected(&mut self) {
         match self.browser_focus {
-            BrowserFocus::Playlist => self.session.play_entry(self.playlist_row),
+            BrowserFocus::Playlist => self.session.play_entry(self.row()),
             BrowserFocus::Collections => self.session.open_selected(),
         }
     }
@@ -175,8 +204,7 @@ impl App {
         if self.browser_focus != BrowserFocus::Playlist {
             return;
         }
-        self.session.remove_entry(self.playlist_row);
-        self.select_entry(self.playlist_row);
+        self.session.remove_entry(self.row());
     }
 
     pub fn save_playlist(&mut self) {
@@ -205,7 +233,6 @@ impl App {
             return;
         }
         self.session.search(&query);
-        self.show_notice();
     }
 
     // Color scheme methods
@@ -248,13 +275,14 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::draw::order_name;
     use super::super::input::handle_key;
     use super::*;
+    use crabsid_core::Playlist;
     use crabsid_core::testing::{
         CRASHES, Collection, ENDS, ENDS_TWICE, FALLBACK, First, Gate, STEADY, Shelf, WILL_NOT_OPEN,
         session, wait_until,
     };
-    use crabsid_core::{Kind, Playlist};
     use crossterm::event::KeyCode;
     use std::time::Duration;
 
@@ -454,7 +482,7 @@ mod tests {
         let app = app_starting("starts", &[ENDS_TWICE, STEADY], Some(2));
         assert_playing!(app, ENDS_TWICE);
         assert_eq!(app.session.info().subsong, 2);
-        assert_eq!(app.playlist_row, 0);
+        assert_eq!(app.session.selected_entry().unwrap(), 0);
     }
 
     #[test]
@@ -472,12 +500,12 @@ mod tests {
         let kinds = [CRASHES, CRASHES, ENDS, STEADY];
         let playlist = playlist_of("file", &kinds);
         let mut app = App::new(starting(playlist, vec![], First::Playing(2)));
-        assert_eq!(app.playlist_row(), Some(2));
+        assert_eq!(app.session.selected_entry(), Some(2));
         press(&mut app, &[KeyCode::Tab]);
         app.session.skip_ahead(FALLBACK);
         settle(&mut app);
         assert_playing!(app, STEADY);
-        assert_eq!(app.playlist_row(), Some(3));
+        assert_eq!(app.session.selected_entry(), Some(3));
     }
 
     #[test]
@@ -491,10 +519,10 @@ mod tests {
     fn bad_first_entry_at_startup_can_be_skipped() {
         let mut app = app_starting("startup", &[WILL_NOT_OPEN, STEADY], None);
         settle(&mut app);
-        assert_eq!(app.playlist_row, 0);
+        assert_eq!(app.session.selected_entry().unwrap(), 0);
         dismiss_error(&mut app);
         assert_playing!(app, STEADY);
-        assert_eq!(app.playlist_row, 1);
+        assert_eq!(app.session.selected_entry().unwrap(), 1);
     }
 
     #[test]
@@ -552,7 +580,7 @@ mod tests {
         assert_eq!(app.song_length(), FALLBACK);
         gate.open();
         update_until(&mut app, |app| app.song_length() == Shelf::LENGTH);
-        assert_eq!(app.session.view().rows, [("0 a*".into(), Kind::Tune)]);
+        assert_eq!(titles(&app), ["0 a*"]);
     }
 
     // Lengths come from the collections, also for the tune playing at the start.
@@ -781,7 +809,7 @@ mod tests {
                 let entries = &app.session.playlist().entries;
                 let left: Vec<_> = entries.iter().map(|entry| &entry.source[8..]).collect();
                 assert_eq!(left, $left);
-                assert_eq!(app.playlist_row, $cursor);
+                assert_eq!(app.session.selected_entry().unwrap(), $cursor);
                 play_on(&mut app);
                 let next = format!("Shelf://{}", $next);
                 assert_eq!(app.session.source(), Some(&*next));
@@ -857,16 +885,12 @@ mod tests {
         add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 d"]);
         for focus in [BrowserFocus::Collections, BrowserFocus::Playlist] {
             app.browser_focus = focus;
-            let row = |app: &App| match focus {
-                BrowserFocus::Collections => app.session.view().selected.unwrap(),
-                BrowserFocus::Playlist => app.playlist_row,
-            };
             press(&mut app, &[KeyCode::Enter]);
             play_on(&mut app);
-            assert_eq!(row(&app), 1);
+            assert_eq!(app.row(), 1);
             press(&mut app, &[KeyCode::Down, KeyCode::Down]);
             play_on(&mut app);
-            assert_eq!(row(&app), 3);
+            assert_eq!(app.row(), 3);
             assert_eq!(app.session.source(), Some("Shelf://0 c"));
         }
     }
@@ -1087,9 +1111,14 @@ mod tests {
         assert_eq!(app.session.source(), Some("Shelf://2 stuck"));
     }
 
+    /// What there is in the collections panel.
+    fn titles(app: &App) -> Vec<String> {
+        let rows = app.session.rows(0..usize::MAX).into_iter();
+        rows.map(|row| row.title).collect()
+    }
+
     fn choose(app: &mut App, label: &str) {
-        let rows = app.session.view().rows;
-        let wanted = rows.iter().position(|(row, _)| row == label).unwrap();
+        let wanted = titles(app).iter().position(|title| title == label).unwrap();
         press(app, &vec![KeyCode::Down; wanted]);
         press(app, &[KeyCode::Enter]);
     }
@@ -1101,6 +1130,49 @@ mod tests {
         assert!(matches!(&app.popup, Popup::Error(why) if why.contains("broken")));
         assert!(!app.session.is_paused());
         assert_eq!(app.session.view().title, "Shelf");
+    }
+
+    /// Goes through the orders of a panel, by what they put first.
+    macro_rules! sort_key_tests {
+        ($($name:ident: $keys:expr => $by:expr, $first:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                const TUNES: [&str; 2] = ["0 b by A.y", "0 a by B.x"];
+                for is_playlist in [true, false] {
+                    let mut app = app_browsing(&TUNES);
+                    for tune in TUNES {
+                        app.session.add(&format!("Shelf://{tune}"), None);
+                    }
+                    if is_playlist {
+                        press(&mut app, &[KeyCode::Tab]);
+                    }
+                    for key in $keys.chars() {
+                        press(&mut app, &[KeyCode::Char(key)]);
+                    }
+                    assert_eq!(app.order().map(order_name), $by.map(Into::into));
+                    let first: Option<&str> = $first;
+                    update_until(&mut app, |app| {
+                        let rows = match is_playlist {
+                            true => app.session.playlist_rows(0..1),
+                            false => app.session.rows(0..1),
+                        };
+                        first.is_none_or(|first| rows[0].title.starts_with(first))
+                    });
+                }
+            }
+        )*};
+    }
+
+    sort_key_tests! {
+        nothing_to_reverse: "O" => None::<&str>, None;
+        first_by_title: "o" => Some("by title"), Some("0 a");
+        then_by_author: "oo" => Some("by author"), Some("0 b");
+        reversed: "ooO" => Some("by author, reversed"), Some("0 a");
+        reversed_twice: "ooOO" => Some("by author"), Some("0 b");
+        then_by_format: "ooo" => Some("by format"), Some("0 a");
+        then_by_length: "oooo" => Some("by length"), None;
+        then_by_source: "ooooo" => Some("by source"), None;
+        at_last_as_it_was: "oooooo" => None::<&str>, None;
     }
 
     fn search(app: &mut App, query: &str) {

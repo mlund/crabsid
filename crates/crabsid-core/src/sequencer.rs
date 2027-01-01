@@ -4,11 +4,12 @@
 //! What plays, what plays next, and when.
 //!
 //! Knows nothing of panels, cursors or folders, so looking around cannot change
-//! the order. It loads nothing either: it names the track to load, and is told
+//! the order. Entries of the playlist go by their rows on screen. It loads nothing either: it names the track to load, and is told
 //! what came of it.
 
-use crate::browser::Track;
+use crate::arrangement::Arrangement;
 use crate::engine::{EngineError, Frame, Module, TuneInfo, Voices};
+use crate::list::{List, Track};
 use crate::player::{Event, Player};
 use crate::playlist::{Playlist, PlaylistEntry};
 use std::io;
@@ -43,8 +44,8 @@ pub enum Cue {
 pub enum Choice {
     /// A playlist entry.
     Entry(usize),
-    /// The track at `current`; the others play on from there.
-    Listing { tracks: Vec<Track>, current: usize },
+    /// The tune in this row; the others play on from there.
+    Listing { list: List, row: usize },
 }
 
 /// Why a tune that was on its way does not play.
@@ -68,14 +69,20 @@ enum Stage {
 
 /// Tracks that play one after another.
 enum Queue {
+    /// The playlist, before its first entry has had its turn.
+    Unplayed,
     Playlist {
         /// The entry whose turn came last, unless it has been removed since.
         last: Option<usize>,
-        /// The entry to play next; past the end once the last has played.
+        /// The entry to play next, which is never a passed one; past the end once the last
+        /// has played.
         next: usize,
+        /// Entries whose turn was over although they never played, as the user gave them
+        /// up.
+        passed: Vec<usize>,
     },
-    /// The latest one that played, or was about to.
-    Listing { tracks: Vec<Track>, current: usize },
+    /// The row of the latest one that played, or was about to.
+    Listing { list: List, row: usize },
 }
 
 /// A track on its way.
@@ -108,46 +115,101 @@ impl Pending {
 }
 
 impl Queue {
-    /// A playlist from which nothing has played.
-    const START: Self = Self::Playlist {
-        last: None,
-        next: 0,
-    };
-
     /// The playlist, once it is this entry's turn.
-    const fn from(index: usize) -> Self {
+    const fn from(row: usize) -> Self {
         Self::Playlist {
-            last: Some(index),
-            next: index + 1,
+            last: Some(row),
+            next: row + 1,
+            passed: vec![],
         }
     }
 
-    /// The entry of `playlist` to play now. The last one repeats, unless it has
-    /// `failed`: trying again would only repeat the error.
-    fn upcoming(&self, playlist: &Playlist, failed: &[Track]) -> Option<usize> {
-        let Self::Playlist { next, .. } = *self else {
-            return None;
-        };
-        let end = playlist.len().checked_sub(1)?;
-        let is_repeat = next > end;
-        let last_track = Track::from_source(&playlist.entries[end].source);
-        let is_dead_end = is_repeat && failed.contains(&last_track);
-        (!is_dead_end).then_some(next.min(end))
+    /// The row of the playlist to play next; past the end once the last has played.
+    const fn next(&self) -> Option<usize> {
+        match *self {
+            Self::Unplayed => Some(0),
+            Self::Playlist { next, .. } => Some(next),
+            Self::Listing { .. } => None,
+        }
     }
 
-    /// Keeps its place although the playlist entry at `index` is gone.
-    fn forget(&mut self, index: usize) {
-        let Self::Playlist { last, next } = self else {
+    /// It is the turn of the playlist entry in `row`. Those passed over stay so.
+    fn turn_to(&mut self, row: usize) {
+        let Self::Playlist { last, next, passed } = self else {
+            *self = Self::from(row);
             return;
         };
-        if index < *next {
-            *next -= 1;
+        passed.retain(|it| *it != row);
+        (*last, *next) = (Some(row), row + 1);
+        self.skip_passed();
+    }
+
+    fn skip_passed(&mut self) {
+        if let Self::Playlist { next, passed, .. } = self {
+            while passed.contains(next) {
+                *next += 1;
+            }
         }
-        *last = match *last {
-            Some(last) if last == index => None,
-            Some(last) if last > index => Some(last - 1),
-            other => other,
+    }
+
+    /// Passes over `row` if it is next.
+    fn pass(&mut self, row: usize) {
+        if self.next() != Some(row) {
+            return;
+        }
+        if let Self::Playlist { passed, .. } = self {
+            passed.push(row);
+            self.skip_passed();
+            return;
+        }
+        *self = Self::Playlist {
+            last: None,
+            next: row + 1,
+            passed: vec![row],
         };
+    }
+
+    /// Keeps its place although the playlist entry in `row` is gone.
+    fn forget(&mut self, row: usize) {
+        let Self::Playlist { last, next, passed } = self else {
+            return;
+        };
+        let moved = |other: usize| (other != row).then(|| other - usize::from(other > row));
+        *next -= usize::from(row < *next);
+        *last = last.and_then(moved);
+        *passed = passed.iter().filter_map(|it| moved(*it)).collect();
+        self.skip_passed();
+    }
+
+    /// Goes on after the same entry of the playlist when its rows have moved from `old` to
+    /// `new`. If that entry is gone, the next one stays the next.
+    fn rearrange(&mut self, old: &Arrangement, new: &Arrangement) {
+        let Self::Playlist { last, next, passed } = self else {
+            return;
+        };
+        let moved = |row: usize| new.row_of(old.item(row)?);
+        *last = last.and_then(moved);
+        *passed = passed.iter().filter_map(|it| moved(*it)).collect();
+        *next = match *last {
+            Some(last) => last + 1,
+            // Past the end stays there.
+            None => moved(*next).unwrap_or(new.len()),
+        };
+        self.skip_passed();
+    }
+
+    /// Goes on in `list` if that is where the music comes from and still has the tune.
+    fn follow(&mut self, list: &List) {
+        let Self::Listing { list: old, row } = self else {
+            return;
+        };
+        if old.place() != list.place() || old.is(list) {
+            return;
+        }
+        if let Some(moved) = old.track(*row).and_then(|track| list.row_of(&track)) {
+            *old = list.clone();
+            *row = moved;
+        }
     }
 }
 
@@ -188,6 +250,8 @@ impl Clock {
 pub struct Sequencer {
     player: Player,
     playlist: Playlist,
+    /// Of the playlist on screen, in which it plays.
+    arrangement: Arrangement,
     /// For tunes whose length is not known.
     default_length: Duration,
     stage: Stage,
@@ -214,7 +278,7 @@ impl Sequencer {
             Start::Idle => (None, Stage::Playing, None, None),
             // As if another tune had just ended: if the first cannot be played,
             // the next one is.
-            Start::Playlist(asked) => (Some(Queue::START), Stage::Ended, asked, None),
+            Start::Playlist(asked) => (Some(Queue::Unplayed), Stage::Ended, asked, None),
             Start::Playing(index) => {
                 let entry = playlist.entries.get(index);
                 let source = entry.map(|entry| entry.source.clone());
@@ -223,6 +287,7 @@ impl Sequencer {
         };
         Self {
             player,
+            arrangement: Arrangement::plain(playlist.len()),
             playlist,
             default_length,
             stage,
@@ -327,19 +392,18 @@ impl Sequencer {
             let cue = Cue::After(track.clone());
             return Some(Step { track, cue });
         }
+        let upcoming = self.upcoming();
         let (pending, cue) = match self.active.as_mut()? {
-            queue @ Queue::Playlist { .. } => {
-                let index = queue.upcoming(&self.playlist, &self.failed)?;
-                *queue = Queue::from(index);
-                (
-                    Pending::entry(&self.playlist.entries[index]),
-                    Cue::Entry(index),
-                )
+            queue @ (Queue::Unplayed | Queue::Playlist { .. }) => {
+                let row = upcoming?;
+                queue.turn_to(row);
+                let pending = Pending::entry(self.entry(row)?);
+                (pending, Cue::Entry(row))
             }
-            Queue::Listing { tracks, current } => {
-                let from = tracks.get(*current)?.clone();
-                *current = (*current + 1) % tracks.len();
-                let track = tracks[*current].clone();
+            Queue::Listing { list, row } => {
+                let from = list.track(*row)?;
+                let (next, track) = list.after(*row)?;
+                *row = next;
                 if track == from {
                     return None;
                 }
@@ -349,6 +413,21 @@ impl Sequencer {
         let track = pending.track.clone();
         self.pending = Some(Pending { asked, ..pending });
         Some(Step { track, cue })
+    }
+
+    /// The row of the playlist to play now. The last one repeats, unless it has failed:
+    /// trying again would only repeat the error.
+    fn upcoming(&self) -> Option<usize> {
+        let next = self.active.as_ref()?.next()?;
+        let end = self.playlist.len().checked_sub(1)?;
+        let last_track = Track::from_source(&self.entry(end)?.source);
+        let is_dead_end = next > end && self.failed.contains(&last_track);
+        (!is_dead_end).then_some(next.min(end))
+    }
+
+    /// The playlist entry in `row`.
+    pub fn entry(&self, row: usize) -> Option<&PlaylistEntry> {
+        self.playlist.entries.get(self.arrangement.item(row)?)
     }
 
     fn is_over(&self, known: Option<Duration>) -> bool {
@@ -397,11 +476,11 @@ impl Sequencer {
     /// never does, the old one goes on.
     pub fn choose(&mut self, choice: Choice) -> Option<Track> {
         let pending = match choice {
-            Choice::Entry(index) => self.take_entry(index)?,
-            Choice::Listing { tracks, current } => {
-                let track = tracks.get(current)?.clone();
+            Choice::Entry(row) => self.take_entry(row)?,
+            Choice::Listing { list, row } => {
+                let track = list.track(row)?;
                 Pending {
-                    chosen: Some(Queue::Listing { tracks, current }),
+                    chosen: Some(Queue::Listing { list, row }),
                     ..Pending::new(track)
                 }
             }
@@ -420,17 +499,15 @@ impl Sequencer {
         Some(track)
     }
 
-    fn take_entry(&mut self, index: usize) -> Option<Pending> {
-        let entry = self.playlist.entries.get(index)?;
+    fn take_entry(&mut self, row: usize) -> Option<Pending> {
+        let pending = Pending::entry(self.entry(row)?);
         // Its turn is over, too, even if it never arrives.
-        if let Some(Queue::Playlist { next, .. }) = &mut self.active
-            && *next == index
-        {
-            *next = index + 1;
+        if let Some(queue) = &mut self.active {
+            queue.pass(row);
         }
         Some(Pending {
-            chosen: Some(Queue::from(index)),
-            ..Pending::entry(entry)
+            chosen: Some(Queue::from(row)),
+            ..pending
         })
     }
 
@@ -451,15 +528,20 @@ impl Sequencer {
 
     /// Adds an entry to the playlist, unless it is there already.
     pub fn add(&mut self, source: &str, subsong: Option<u16>) -> bool {
-        self.playlist.add(source, subsong)
+        let is_new = self.playlist.add(source, subsong);
+        if is_new {
+            self.arrangement.push();
+        }
+        is_new
     }
 
     /// Makes `playlist` what comes next, from its start. A choice from a folder
     /// still goes first; anything else on its way is not wanted any more, which
     /// this tells.
     pub fn replace_playlist(&mut self, playlist: Playlist) -> bool {
+        self.arrangement = Arrangement::plain(playlist.len());
         self.playlist = playlist;
-        self.active = Some(Queue::START);
+        self.active = Some(Queue::Unplayed);
         self.asked = None;
         self.replaced = None;
         self.failed.clear();
@@ -512,21 +594,45 @@ impl Sequencer {
     /// Adds the current subsong to the playlist, unless it is there already.
     pub fn add_current(&mut self) -> bool {
         let subsong = self.info().subsong;
-        let source = self.source.as_ref();
-        source.is_some_and(|source| self.playlist.add(source, Some(subsong)))
+        let source = self.source.clone();
+        source.is_some_and(|source| self.add(&source, Some(subsong)))
     }
 
-    /// Removes a playlist entry, if there is one. The others keep their order.
-    pub fn remove(&mut self, index: usize) -> bool {
-        if index >= self.playlist.len() {
+    /// Removes the playlist entry in `row`, if there is one. The others keep their order.
+    pub fn remove(&mut self, row: usize) -> bool {
+        let Some(item) = self.arrangement.item(row) else {
             return false;
-        }
-        self.playlist.remove(index);
-        let chosen = self.pending.as_mut().and_then(|it| it.chosen.as_mut());
-        for queue in [self.active.as_mut(), chosen].into_iter().flatten() {
-            queue.forget(index);
+        };
+        self.playlist.remove(item);
+        self.arrangement.remove(row);
+        for queue in self.queues() {
+            queue.forget(row);
         }
         true
+    }
+
+    /// Shows the playlist in another order, and plays on in it.
+    pub fn arrange(&mut self, new: Arrangement) {
+        if new == self.arrangement {
+            return;
+        }
+        let old = std::mem::replace(&mut self.arrangement, new.clone());
+        for queue in self.queues() {
+            queue.rearrange(&old, &new);
+        }
+    }
+
+    /// Plays on in the order of `list` if the music comes from the same place.
+    pub fn follow(&mut self, list: &List) {
+        for queue in self.queues() {
+            queue.follow(list);
+        }
+    }
+
+    /// What the music goes on with, now and if the tune on its way arrives.
+    fn queues(&mut self) -> impl Iterator<Item = &mut Queue> {
+        let chosen = self.pending.as_mut().and_then(|it| it.chosen.as_mut());
+        [self.active.as_mut(), chosen].into_iter().flatten()
     }
 
     /// Lasts until the user asks for music, even if another tune arrives.
@@ -561,8 +667,13 @@ impl Sequencer {
         (snapshot.voices, crash)
     }
 
+    /// As it is saved.
     pub const fn playlist(&self) -> &Playlist {
         &self.playlist
+    }
+
+    pub const fn arrangement(&self) -> &Arrangement {
+        &self.arrangement
     }
 
     /// Steps the emulated hardware to its next variant.
@@ -718,8 +829,9 @@ mod tests {
         }
 
         fn choose_in(&mut self, folder: &[&str], current: usize) {
-            let tracks = folder.iter().map(|name| Track::from_source(name)).collect();
-            self.wanted = self.sequencer.choose(Choice::Listing { tracks, current });
+            let list = List::of_tunes("folder", folder);
+            let choice = Choice::Listing { list, row: current };
+            self.wanted = self.sequencer.choose(choice);
         }
 
         fn cancel(&mut self) {
@@ -887,6 +999,14 @@ mod tests {
         desk.choose(1);
         desk.cancel();
         assert_eq!(desk.next(), "c");
+    }
+
+    #[test]
+    fn first_entry_is_passed_once_given_up() {
+        let mut desk = Desk::with(&["a", "b"], Start::Playlist(None));
+        desk.choose(0);
+        desk.cancel();
+        assert_eq!(desk.next(), "b");
     }
 
     #[test]
@@ -1070,6 +1190,15 @@ mod tests {
         assert!(!desk.sequencer.paused());
         desk.arrive().unwrap();
         assert!(!desk.sequencer.paused());
+    }
+
+    #[test]
+    fn added_entry_is_the_last_row() {
+        let mut desk = Desk::starting(&["a", "b"]);
+        assert!(desk.sequencer.add("c", None));
+        desk.choose(2);
+        desk.arrive().unwrap();
+        assert_eq!(desk.playing(), "c");
     }
 
     // Such as for an error.
