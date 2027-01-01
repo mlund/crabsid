@@ -3,7 +3,7 @@
 
 //! What each of the Amiga's channels played last.
 
-use crate::engine::{Trace, Voice, Voices};
+use crate::engine::{Trace, Voice, VoiceGroup, Voices};
 
 const CHANNELS: usize = 4;
 /// About 23 ms.
@@ -17,6 +17,12 @@ pub struct Scopes {
     /// The oldest, to be replaced next.
     oldest: usize,
 }
+
+/// What makes the voices. Some players mix several of their own into one of these.
+const CHIP: VoiceGroup = VoiceGroup {
+    name: "Paula",
+    size: CHANNELS,
+};
 
 impl Default for Scopes {
     fn default() -> Self {
@@ -37,6 +43,7 @@ impl Scopes {
         Voices {
             voices: (0..CHANNELS).map(|channel| self.voice(channel)).collect(),
             trace: Trace::Waveform,
+            group: CHIP,
         }
     }
 
@@ -65,8 +72,13 @@ mod tests {
         scopes.add([0.0, -0.25, 0.1, 0.0]);
         (2..LENGTH).for_each(|_| scopes.add([0.0; CHANNELS]));
         scopes.add([0.125, 0.125, 9.0, 0.0]);
-        let Voices { voices, trace } = scopes.voices();
+        let Voices {
+            voices,
+            trace,
+            group,
+        } = scopes.voices();
         assert_eq!(trace, Trace::Waveform);
+        assert_eq!((group.name, group.size), ("Paula", 4));
         let levels: Vec<_> = voices.iter().map(|voice| voice.level).collect();
         assert_eq!(levels, [0.25, 0.5, 1.0, 0.0]);
         let scope = &voices[1].scope;

@@ -4,7 +4,7 @@
 //! Finding music across all collections, by folder or by search, and loading it.
 
 use crate::arrangement::{Arrangement, Order, Row};
-use crate::collection::{Collection, Entry, Finder, Kind};
+use crate::collection::{Collection, Details, Entry, Finder, Kind};
 use crate::engine::{Module, TuneInfo};
 use crate::list::{Item, List, Place, Track};
 use crate::playlist::PlaylistEntry;
@@ -93,6 +93,8 @@ struct Listing {
 pub struct View {
     /// Where the user is.
     pub title: String,
+    /// What was searched for, if these are results.
+    pub query: Option<String>,
     /// Whether this is the top of all ticked sources.
     pub is_top: bool,
     /// How many rows there are, which may be very many.
@@ -545,6 +547,10 @@ impl Browser {
         let here = self.here();
         View {
             title: self.title(),
+            query: match here.list.place() {
+                Place::Results { query, .. } => Some(query.clone()),
+                Place::Top | Place::Folder { .. } => None,
+            },
             is_top: matches!(here.list.place(), Place::Top),
             len: here.list.len(),
             selected: here.selected_row(),
@@ -553,26 +559,75 @@ impl Browser {
         }
     }
 
-    /// Those of `rows` that there are, with what is known about them by now.
-    pub fn rows(&self, rows: Range<usize>) -> Vec<Row> {
+    /// Those of `rows` that there are, with what is known about them by now. `playing` is
+    /// the current tune.
+    pub fn rows(&self, rows: Range<usize>, playing: Option<&Track>) -> Vec<Row> {
         let list = &self.here().list;
+        let places = playing.map_or_else(Vec::new, |track| self.places(track));
+        let is_there = |item: &Item| {
+            let is_it = |(collection, path): &(usize, String)| {
+                (*collection, path) == (item.collection, &item.entry.path)
+            };
+            places.iter().any(is_it) || playing.is_some_and(|track| item.is_copy(track))
+        };
         let items = rows.map_while(|row| list.item(row));
         items
-            .map(|item| describe(self.sources.collections(), item))
+            .map(|item| Row {
+                is_playing: is_there(item),
+                ..describe(self.sources.collections(), item)
+            })
             .collect()
+    }
+
+    /// The collections that have `source`, and where.
+    fn locate(&self, source: &str) -> Vec<(usize, String)> {
+        let collections = self.sources.collections().iter().enumerate();
+        let places = collections.filter_map(|(i, it)| Some((i, it.locate(source)?)));
+        places.collect()
+    }
+
+    /// Where `track` is, as far as the collections know.
+    fn places(&self, track: &Track) -> Vec<(usize, String)> {
+        let place = track.place().map(|(it, path)| vec![(it, path.to_string())]);
+        place.unwrap_or_else(|| self.locate(track.source().unwrap_or_default()))
+    }
+
+    /// The first of `places` whose collection knows the tune, and what it knows.
+    fn best_known<'a>(
+        &self,
+        places: &'a [(usize, String)],
+    ) -> Option<(&'a (usize, String), Details)> {
+        let collections = self.sources.collections();
+        let known = |place: &'a (usize, String)| {
+            let (collection, path) = place;
+            Some((place, collections[*collection].describe(path)?))
+        };
+        places.iter().find_map(known)
+    }
+
+    /// The folder that `track` is in, from its collection down.
+    pub fn origin(&self, track: &Track) -> Option<String> {
+        let places = self.places(track);
+        let known = self.best_known(&places).map(|(place, _)| place);
+        let Some((collection, path)) = known.or_else(|| places.first()) else {
+            return folder_of(track.source()?).map(Into::into);
+        };
+        let folder = folder_of(path).unwrap_or_default();
+        Some(crumbs(
+            self.sources.collections()[*collection].name(),
+            folder,
+        ))
     }
 
     /// What any collection knows about an entry of a playlist.
     pub fn describe(&self, entry: &PlaylistEntry) -> Row {
-        let places = self.sources.collections().iter();
-        let places = places.filter_map(|it| Some((it, it.locate(&entry.source)?)));
-        let places: Vec<_> = places.collect();
-        let known = (places.iter()).find_map(|(it, path)| Some((it, it.describe(path)?)));
-        let source = known.as_ref().map(|(it, _)| *it);
-        let source = source.or_else(|| places.first().map(|(it, _)| it));
+        let places = self.locate(&entry.source);
+        let known = self.best_known(&places);
+        let source = known.as_ref().map(|(place, _)| *place);
+        let source = source.or_else(|| places.first());
         let row = Row {
             subsong: entry.subsong,
-            source: source.map(|it| it.name().into()),
+            source: source.map(|(it, _)| self.sources.collections()[*it].name().into()),
             ..Row::new(&entry.display_name, Kind::Tune)
         };
         row.with(known.map(|(_, details)| details))
@@ -586,7 +641,7 @@ impl Browser {
                 _ => "Collections".into(),
             },
             Place::Folder { collection, path } => {
-                format!("{}: {path}", self.sources.collections()[*collection].name())
+                crumbs(self.sources.collections()[*collection].name(), path)
             }
             Place::Results { query, .. } => format!("Search: {query} ({} found)", list.len()),
         }
@@ -652,6 +707,18 @@ fn arrange(collections: &[Box<dyn Collection>], list: &List, sorting: Sorting) -
     })
 }
 
+/// The way to the folder at `path` of the collection called `name`.
+fn crumbs(name: &str, path: &str) -> String {
+    let folders = path.split('/').filter(|it| !it.is_empty());
+    let steps: Vec<_> = std::iter::once(name).chain(folders).collect();
+    steps.join(" \u{203a} ")
+}
+
+/// Without the name of the file at the end of a path or URL.
+fn folder_of(source: &str) -> Option<&str> {
+    source.rsplit_once(['/', '\\']).map(|(folder, _)| folder)
+}
+
 /// What to show for `item`.
 fn describe(collections: &[Box<dyn Collection>], item: &Item) -> Row {
     let collection = &collections[item.collection];
@@ -709,7 +776,7 @@ pub mod testing {
 
     /// The title and kind of each row.
     pub fn rows(browser: &Browser) -> Vec<(String, Kind)> {
-        let rows = browser.rows(0..usize::MAX).into_iter();
+        let rows = browser.rows(0..usize::MAX, None).into_iter();
         rows.map(|row| (row.title, row.kind)).collect()
     }
 
@@ -797,7 +864,7 @@ mod tests {
         go_to(&mut browser, 0);
         assert_screen!(browser, "Games", ["a", "broken", "zeta"], Some(0));
         assert_eq!(open(&mut browser, "a"), None);
-        assert_screen!(browser, "Games: a", ["z", "one", "two"], Some(0));
+        assert_screen!(browser, "Games › a", ["z", "one", "two"], Some(0));
         assert_eq!(open(&mut browser, "two").as_deref(), Some("Games://a/two"));
     }
 
@@ -808,7 +875,7 @@ mod tests {
         open(&mut browser, "a");
         open(&mut browser, "z");
         browser.up();
-        assert_screen!(browser, "Games: a", ["z", "one*", "two*"], Some(0));
+        assert_screen!(browser, "Games › a", ["z", "one*", "two*"], Some(0));
         browser.up();
         choose(&mut browser, "own");
         for _ in 0..3 {
@@ -902,10 +969,10 @@ mod tests {
         assert_eq!(open(&mut browser, "a").as_deref(), Some("Slow://a"));
         start(&mut browser, "stuck folder");
         open(&mut browser, "b");
-        assert_eq!(browser.view().title, "Slow: b");
+        assert_eq!(browser.view().title, "Slow › b");
         gate.open();
         assert_eq!(open(&mut browser, "y").as_deref(), Some("Slow://b/y"));
-        assert_eq!(browser.view().title, "Slow: b");
+        assert_eq!(browser.view().title, "Slow › b");
     }
 
     macro_rules! leaving_tests {
@@ -943,7 +1010,7 @@ mod tests {
         browser.close_search();
         gate.open();
         arrival(&mut browser).unwrap();
-        assert_eq!(browser.view().title, "Slow: stuck folder");
+        assert_eq!(browser.view().title, "Slow › stuck folder");
     }
 
     #[test]
@@ -970,7 +1037,7 @@ mod tests {
             "Slow://stuck tune"
         );
         arrival(&mut browser).unwrap();
-        assert_eq!(browser.view().title, "Slow: stuck folder");
+        assert_eq!(browser.view().title, "Slow › stuck folder");
     }
 
     #[test]

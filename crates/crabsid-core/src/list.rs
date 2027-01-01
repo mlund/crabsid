@@ -53,6 +53,14 @@ impl Track {
         }
     }
 
+    /// What a playlist calls it, if it was chosen there.
+    pub fn source(&self) -> Option<&str> {
+        match &self.id {
+            Id::Source(source) => Some(source),
+            Id::Entry { .. } => None,
+        }
+    }
+
     pub fn fetch(
         &self,
         collections: &[Box<dyn Collection>],
@@ -135,6 +143,14 @@ impl Item {
             Id::Source(_) => return false,
         };
         self.has(track) && self.tune == *found
+    }
+
+    /// Whether `track` is the same tune, though it may be elsewhere.
+    pub fn is_copy(&self, track: &Track) -> bool {
+        match &track.id {
+            Id::Entry { tune, .. } => tune.is_some() && self.tune == *tune,
+            Id::Source(_) => false,
+        }
     }
 
     /// Whether `track` is here, however the user came upon it.
@@ -227,11 +243,7 @@ impl List {
     }
 
     fn copy_of(&self, track: &Track) -> Option<usize> {
-        let Id::Entry { tune, .. } = &track.id else {
-            return None;
-        };
-        let is_copy = |item: &Item| tune.is_some() && item.tune == *tune;
-        self.items.iter().position(is_copy)
+        self.items.iter().position(|item| item.is_copy(track))
     }
 
     /// The tune in `row`, unless there is a folder.

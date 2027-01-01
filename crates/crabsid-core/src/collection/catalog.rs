@@ -767,7 +767,7 @@ mod tests {
         go_to(&mut browser, 0);
         assert!(enter(&mut browser).unwrap().is_none());
         for _ in ["browsed to", "found"] {
-            let row = browser.rows(0..1).remove(0);
+            let row = browser.rows(0..1, None).remove(0);
             assert_eq!(
                 (&*row.title, row.author.as_deref()),
                 ("Me/x.song", Some("Me"))
@@ -912,16 +912,21 @@ mod tests {
         let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
         assert_eq!(search(&mut browser, "sid"), None);
         let titles = |browser: &Browser| {
-            let rows = browser.rows(0..9).into_iter();
+            let rows = browser.rows(0..9, None).into_iter();
             rows.map(|row| row.title).collect::<Vec<_>>()
         };
         let selected =
             |browser: &Browser| titles(browser)[browser.view().selected.unwrap()].clone();
         let row = titles(&browser).iter().position(|it| it == "Shared");
         browser.select(row.unwrap());
+        let (list, row) = browser.enter().unwrap();
+        let playing = list.track(row);
         browser.tick(0, false);
         crate::browser::testing::arrival(&mut browser).unwrap();
         assert_eq!(titles(&browser), ["Own", "Shared"]);
+        let rows = browser.rows(0..9, playing.as_ref()).into_iter();
+        let marks: Vec<_> = rows.map(|row| row.is_playing).collect();
+        assert_eq!(marks, [false, true]);
         assert_eq!(selected(&browser), "Shared");
     }
 

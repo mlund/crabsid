@@ -85,6 +85,13 @@ enum Queue {
     Listing { list: List, row: usize },
 }
 
+/// What the player has.
+struct Current {
+    track: Track,
+    /// Its file or URL.
+    source: String,
+}
+
 /// A track on its way.
 struct Pending {
     track: Track,
@@ -269,20 +276,23 @@ pub struct Sequencer {
     /// Tracks that would not play, until another does.
     failed: Vec<Track>,
     /// Where the current tune came from.
-    source: Option<String>,
+    current: Option<Current>,
 }
 
 impl Sequencer {
     pub fn new(player: Player, playlist: Playlist, default_length: Duration, start: Start) -> Self {
-        let (active, stage, asked, source) = match start {
+        let (active, stage, asked, current) = match start {
             Start::Idle => (None, Stage::Playing, None, None),
             // As if another tune had just ended: if the first cannot be played,
             // the next one is.
             Start::Playlist(asked) => (Some(Queue::Unplayed), Stage::Ended, asked, None),
             Start::Playing(index) => {
                 let entry = playlist.entries.get(index);
-                let source = entry.map(|entry| entry.source.clone());
-                (Some(Queue::from(index)), Stage::Playing, None, source)
+                let current = entry.map(|entry| Current {
+                    track: Track::from_source(&entry.source),
+                    source: entry.source.clone(),
+                });
+                (Some(Queue::from(index)), Stage::Playing, None, current)
             }
         };
         Self {
@@ -298,7 +308,7 @@ impl Sequencer {
             replaced: None,
             keep_paused: false,
             failed: vec![],
-            source,
+            current,
         }
     }
 
@@ -342,7 +352,13 @@ impl Sequencer {
                 // Even if it does not open: the user went on to where it is.
                 self.active = chosen.or(self.active.take());
                 self.replaced = None;
-                self.play(module, pending.asked, pending.saved)
+                let source = module.source.clone();
+                let outcome = self.play(&module, pending.asked, pending.saved);
+                if outcome.is_ok() {
+                    let track = track.clone();
+                    self.current = Some(Current { track, source });
+                }
+                outcome
             }
             Err(why) if matches!(chosen, Some(Queue::Listing { .. })) => {
                 Err(Trouble::NotLoaded(why.to_string()))
@@ -359,14 +375,13 @@ impl Sequencer {
 
     fn play(
         &mut self,
-        module: Module,
+        module: &Module,
         asked: Option<u16>,
         saved: Option<u16>,
     ) -> Result<(), Trouble> {
         self.player
-            .play_saved(&module, asked, saved)
+            .play_saved(module, asked, saved)
             .map_err(|why| Trouble::Skipped(why.to_string()))?;
-        self.source = Some(module.source);
         self.begin();
         if self.keep_paused {
             self.flip_pause();
@@ -548,7 +563,7 @@ impl Sequencer {
         if self.stage == Stage::Stopped && self.player.has_more() {
             // There is something to follow it again.
             self.begin();
-        } else if self.source.is_none() {
+        } else if self.current.is_none() {
             // Opening a list is not asking for music.
             self.stage = Stage::Stopped;
         }
@@ -587,14 +602,14 @@ impl Sequencer {
 
     /// Whether the clock moves the queue on.
     pub fn is_timed(&self) -> bool {
-        let has_music = self.source.is_some() || self.active.is_some();
+        let has_music = self.current.is_some() || self.active.is_some();
         has_music && self.stage == Stage::Playing && !self.paused()
     }
 
     /// Adds the current subsong to the playlist, unless it is there already.
     pub fn add_current(&mut self) -> bool {
         let subsong = self.info().subsong;
-        let source = self.source.clone();
+        let source = self.source().map(ToString::to_string);
         source.is_some_and(|source| self.add(&source, Some(subsong)))
     }
 
@@ -714,7 +729,19 @@ impl Sequencer {
 
     /// Where the current tune came from.
     pub fn source(&self) -> Option<&str> {
-        self.source.as_deref()
+        self.current.as_ref().map(|it| it.source.as_str())
+    }
+
+    /// The current tune, as it was chosen.
+    pub fn track(&self) -> Option<&Track> {
+        self.current.as_ref().map(|it| &it.track)
+    }
+
+    /// The row of the playlist that the current tune is from, if it is. Unlike
+    /// [`queue_row`](Self::queue_row), this never is an entry yet to arrive.
+    pub fn playing_row(&self) -> Option<usize> {
+        let row = self.queue_row()?;
+        (self.entry(row)?.source == self.track()?.source()?).then_some(row)
     }
 }
 

@@ -288,7 +288,7 @@ fn one_update_takes_in_all_that_arrived() {
     std::thread::sleep(Duration::from_millis(50));
     session.update();
     assert_eq!(playing_name(&session), "0 stuck");
-    assert_eq!(session.view().title, "Shelf: stuck");
+    assert_eq!(session.view().title, "Shelf › stuck");
 }
 
 #[test]
@@ -527,9 +527,9 @@ fn commands_reach_what_they_are_for() {
     search(&mut session, "0");
     assert_eq!(title(&session), "Search: 0 (1 found)");
     session.close_search();
-    assert_eq!(title(&session), "Shelf: 4");
+    assert_eq!(title(&session), "Shelf › 4");
     session.close_search();
-    assert_eq!(title(&session), "Shelf: 4");
+    assert_eq!(title(&session), "Shelf › 4");
     session.go_back();
     assert_eq!(title(&session), "Shelf");
     assert!(!session.browser.is_busy());

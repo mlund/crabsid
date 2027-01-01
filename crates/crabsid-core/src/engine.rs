@@ -64,6 +64,8 @@ pub struct TuneInfo {
     pub subsong: u16,
     /// How many there are; at least one.
     pub subsongs: u16,
+    /// The kind of tune, as shown to the user.
+    pub format: String,
     /// The emulated hardware, as shown to the user; empty if not worth showing.
     pub hardware: String,
     /// Identifies the file in song-length databases.
@@ -78,6 +80,7 @@ impl Default for TuneInfo {
             released: String::new(),
             subsong: 1,
             subsongs: 1,
+            format: String::new(),
             hardware: String::new(),
             md5: None,
         }
@@ -91,6 +94,17 @@ pub struct Voices {
     pub voices: Vec<Voice>,
     /// What their scopes show.
     pub trace: Trace,
+    /// What they belong to.
+    pub group: VoiceGroup,
+}
+
+/// Hardware that makes several voices. A tune may use more than one of its kind.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct VoiceGroup {
+    /// As shown to the user.
+    pub name: &'static str,
+    /// How many voices each has.
+    pub size: usize,
 }
 
 impl Voices {

@@ -299,6 +299,7 @@ mod tests {
             Voices {
                 voices: vec![voice; 4],
                 trace: Trace::Waveform,
+                ..Voices::default()
             }
         }
     }

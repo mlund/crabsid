@@ -239,7 +239,7 @@ mod tests {
         for _ in ["Protracker", "Me"] {
             assert!(enter(&mut browser).unwrap().is_none());
         }
-        let row = browser.rows(0..1).remove(0);
+        let row = browser.rows(0..1, None).remove(0);
         assert_eq!((&*row.title, row.author.as_deref()), ("a@3", Some("Me")));
         let module = enter(&mut browser).unwrap().unwrap();
         let engine = Uade::new().open(&module, None, SAMPLE_RATE).ok().unwrap();

@@ -105,8 +105,14 @@ mod tests {
         let mut engine = open_tune(FAST);
         let progress = engine.render(&mut vec![SILENCE; SAMPLE_RATE as usize]);
         assert_eq!(progress.expect("renders"), Progress::Playing);
-        let Voices { voices, trace } = engine.voices();
+        let Voices {
+            voices,
+            trace,
+            group,
+        } = engine.voices();
         assert_eq!((voices.len(), trace), (6, Trace::Envelope));
+        assert_eq!((group.name, group.size), ("SID", 3));
+        assert_eq!(engine.info().format, "SID");
         let mut heard = voices.iter().flat_map(|voice| &voice.scope);
         assert!(heard.any(|level| *level > 0.0));
     }
