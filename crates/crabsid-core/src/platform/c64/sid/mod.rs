@@ -710,6 +710,13 @@ mod tests {
     }
 
     #[test]
+    fn hardware_names_every_chip() {
+        use ChipModel::{Mos6581, Mos8580};
+        assert_eq!(hardware_label(&[Mos6581]), "MOS 6581");
+        assert_eq!(hardware_label(&[Mos6581, Mos8580]), "2x SID: 6581+8580");
+    }
+
+    #[test]
     fn envelope_samples_rotate_oldest_first() {
         let sid = test_sid!();
         let mut player = SidEngine::new(sid, 1, 44_100, FAST).expect("player init");
