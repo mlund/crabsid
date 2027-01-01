@@ -44,7 +44,7 @@ impl<'a> Index<'a> {
     }
 
     pub fn search(&self, query: &Query, limit: usize) -> Option<Found> {
-        let is_wanted = |shelf: &Shelf| (query.source.as_ref()).is_none_or(|it| shelf.is(it));
+        let is_wanted = |shelf: &Shelf| query.wants(shelf.source);
         if !self.shelves.iter().any(is_wanted) {
             return None;
         }
@@ -69,20 +69,18 @@ impl<'a> Index<'a> {
             total: hits.len(),
             tunes: tunes.into_iter().map(|it| self.tune(it)).collect(),
             folders: folders.into_iter().map(|it| self.folder(it)).collect(),
-            incomplete: self.missed(query.source.as_ref()),
+            incomplete: self.missed(query),
         })
     }
 
-    /// Incomplete sources that may add something to a search of `wanted`, or of all.
-    fn missed(&self, wanted: Option<&SourceId>) -> Vec<SourceId> {
-        // There is a shelf, or there would be no search.
-        let wanted = wanted.and_then(|id| self.shelves.iter().find(|it| it.is(id)));
-        let adds = |other: &Source, wanted: &Shelf| {
-            let shares = wanted.source.has_checksums() && other.has_checksums();
-            shares || wanted.is(other.id())
-        };
-        let missed = self.incomplete.iter();
-        let missed = missed.filter(|source| wanted.is_none_or(|it| adds(source, it)));
+    /// Incomplete sources that may add something to the search.
+    fn missed(&self, query: &Query) -> Vec<SourceId> {
+        let here = self.shelves.iter().map(|shelf| shelf.source);
+        let missed = self.incomplete.iter().copied();
+        // Only checksums tell that a file elsewhere is the same.
+        let has_shared =
+            (here.chain(missed.clone())).any(|it| query.wants(it) && it.has_checksums());
+        let missed = missed.filter(|it| query.wants(it) || has_shared && it.has_checksums());
         missed.map(|source| source.id().clone()).collect()
     }
 
@@ -158,9 +156,8 @@ impl<'a> Index<'a> {
     }
 
     pub fn lengths(&self, checksum: Checksum) -> Option<Vec<Duration>> {
-        let mut rows = self.with_checksum(checksum).map(|place| self.row(place));
-        let row = rows.find(|row| !row.lengths.is_empty())?;
-        Some(row.lengths.clone())
+        let rows = self.with_checksum(checksum).map(|place| self.row(place));
+        lengths(rows).map(<[_]>::to_vec)
     }
 
     pub fn locations(&self, checksum: Checksum) -> Vec<Location> {
@@ -236,6 +233,7 @@ impl<'a> Index<'a> {
             about: from_any(|row| row.note.as_ref()?.about.as_ref()),
             format: main.format,
             platform: main.platform,
+            lengths: lengths(rows()).unwrap_or_default().to_vec(),
             checksum: main.checksum,
             locations: copies.iter().map(|&copy| self.location(copy)).collect(),
         }
@@ -252,6 +250,12 @@ impl Shelf<'_> {
     fn is(&self, source: &SourceId) -> bool {
         self.source.id() == source
     }
+}
+
+/// Those of the first copy that has any.
+fn lengths<'a>(copies: impl IntoIterator<Item = &'a Row>) -> Option<&'a [Duration]> {
+    let mut lengths = copies.into_iter().map(|row| row.lengths.as_slice());
+    lengths.find(|lengths| !lengths.is_empty())
 }
 
 /// Whether `row` has the platform and format that are asked for, if any.

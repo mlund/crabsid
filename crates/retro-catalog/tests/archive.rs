@@ -628,14 +628,18 @@ fn only_what_may_add_something_is_missed() {
     let host = world();
     let mut archive = Archive::prepared(&host);
     let hvsc = archive.catalog.add(Source::hvsc("https://hvsc.example"));
-    let incomplete = |source| {
+    let music = archive.catalog.add(Source::files("/music"));
+    let incomplete = |sources| {
         let mut query = Query::new("");
-        query.source = source;
+        query.sources = sources;
         archive.catalog.search(&query, 1).unwrap().incomplete
     };
-    assert_eq!(incomplete(None), [hvsc]);
+    assert_eq!(incomplete(None), [hvsc.clone(), music.clone()]);
     // Files without a checksum are never the same as others.
-    assert_eq!(incomplete(Some(archive.source.clone())), []);
+    let own = archive.source.clone();
+    assert_eq!(incomplete(Some(vec![own.clone()])), []);
+    // Words for what is in HVSC may be in the other, even before either is here.
+    assert_eq!(incomplete(Some(vec![own, hvsc.clone()])), [hvsc, music]);
 }
 
 // Only web servers want escapes.

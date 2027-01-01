@@ -360,7 +360,7 @@ impl Collection for Shelf {
     fn search(&self, query: &str) -> Option<Found> {
         let source = &self.member().source;
         let mut query = Query::new(query);
-        query.source = Some(source.clone());
+        query.sources = Some(vec![source.clone()]);
         let found = self.catalog().search(&query, usize::MAX)?;
         // All that are here, even if they are the same.
         let places = found.tunes.iter().flat_map(|tune| &tune.locations);
