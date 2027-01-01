@@ -118,6 +118,15 @@ impl Item {
         }
     }
 
+    /// Whether `track` is the one that is here.
+    fn is(&self, track: &Track) -> bool {
+        let found = match &track.id {
+            Id::Entry { tune, .. } => tune,
+            Id::Source(_) => return false,
+        };
+        self.has(track) && self.tune == *found
+    }
+
     /// Whether `track` is here, however the user came upon it.
     fn has(&self, track: &Track) -> bool {
         track.place() == Some((self.collection, &self.entry.path))
@@ -169,8 +178,27 @@ impl List {
         self.items.len()
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.items.is_empty()
+    /// What is here, in the order that it has by itself.
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.items.iter()
+    }
+
+    /// The same in another order.
+    pub fn arranged(&self, arrangement: Arrangement) -> Self {
+        Self {
+            arrangement,
+            ..self.clone()
+        }
+    }
+
+    /// Whether it is the same in the same order.
+    pub fn is(&self, other: &Self) -> bool {
+        self.shares_items(other) && self.arrangement == other.arrangement
+    }
+
+    /// Whether both have the very same items, in whatever order.
+    pub fn shares_items(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.items, &other.items)
     }
 
     pub fn item(&self, row: usize) -> Option<&Item> {
@@ -186,6 +214,12 @@ impl List {
     pub fn track(&self, row: usize) -> Option<Track> {
         let item = self.item(row)?;
         (item.entry.kind == Kind::Tune).then(|| item.track())
+    }
+
+    /// Where exactly this tune is.
+    pub fn row_of(&self, track: &Track) -> Option<usize> {
+        let item = self.items.iter().position(|item| item.is(track))?;
+        self.arrangement.row_of(item)
     }
 
     /// The next tune after `row`, and its row. The first follows the last.

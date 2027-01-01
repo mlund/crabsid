@@ -354,7 +354,11 @@ pub mod testing {
 
     /// Holds up everything called "stuck" until the test opens it.
     #[derive(Clone, Default)]
-    pub struct Gate(Arc<(Mutex<bool>, Condvar)>, Arc<AtomicUsize>);
+    pub struct Gate(
+        Arc<(Mutex<bool>, Condvar)>,
+        Arc<AtomicUsize>,
+        Arc<AtomicUsize>,
+    );
 
     impl Gate {
         /// Lets everyone through, now and later.
@@ -366,6 +370,11 @@ pub mod testing {
         /// How many have come so far, whether they are through or not.
         pub fn guests(&self) -> usize {
             self.1.load(Ordering::SeqCst)
+        }
+
+        /// How often a shelf was asked what it knows about a tune.
+        pub fn lookups(&self) -> usize {
+            self.2.load(Ordering::SeqCst)
         }
 
         /// Waits until that many have come.
@@ -384,13 +393,16 @@ pub mod testing {
     }
 
     /// A collection in memory. Anything with "broken" in its name fails,
-    /// "crash" panics, and each tune contains its own path.
+    /// "crash" panics, and each tune contains its own path. Names tell the rest: as in
+    /// "long tune by me.mod".
     pub struct Shelf {
         name: &'static str,
         paths: Vec<&'static str>,
         has_index: bool,
         ready: AtomicBool,
         gate: Gate,
+        /// How often anyone asked what is known about a tune.
+        lookups: Arc<AtomicUsize>,
     }
 
     impl Shelf {
@@ -432,6 +444,7 @@ pub mod testing {
                 has_index,
                 ready: AtomicBool::new(false),
                 gate: gate.clone(),
+                lookups: Arc::clone(&gate.2),
             })
         }
     }
@@ -484,9 +497,14 @@ pub mod testing {
         }
 
         fn describe(&self, path: &str) -> Option<Details> {
+            let name = Entry::at(path, Kind::Tune).name;
+            let after = |mark| name.split_once(mark).map(|(_, rest)| rest.to_string());
+            self.lookups.fetch_add(1, Ordering::SeqCst);
             self.is_ready().then(|| Details {
-                title: format!("{}*", Entry::at(path, Kind::Tune).name),
-                lengths: vec![Self::LENGTH],
+                title: format!("{name}*"),
+                author: after(" by "),
+                format: after("."),
+                lengths: vec![Self::LENGTH * if name.contains("long") { 2 } else { 1 }],
                 ..Details::default()
             })
         }

@@ -76,7 +76,7 @@ mod sequencer;
 mod session;
 mod task;
 
-pub use arrangement::Row;
+pub use arrangement::{Column, Order, Row};
 #[cfg(feature = "cpal")]
 pub use audio::{AudioOutput, AudioStream};
 pub use browser::View;

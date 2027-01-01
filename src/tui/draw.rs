@@ -17,7 +17,7 @@ use ratatui::{
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use crabsid_core::{Kind, Row, Trace};
+use crabsid_core::{Column, Kind, Order, Row, Trace};
 
 use super::app::{App, BrowserFocus, Popup};
 use super::theme::{ColorScheme, SCHEMES, c64};
@@ -61,7 +61,8 @@ fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
     let panel = ListPanel {
         title: "Playlist",
         note: None,
-        selected: app.playlist_row(),
+        order: app.session.playlist_order(),
+        selected: app.session.selected_entry(),
         is_focused: app.browser_focus == BrowserFocus::Playlist,
     };
     let rows = app.session.playlist_rows(panel.window(area));
@@ -73,6 +74,7 @@ fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
     let panel = ListPanel {
         title: &app.browser_title(&view),
         note: view.note.as_deref(),
+        order: view.order,
         selected: view.selected,
         is_focused: app.browser_focus == BrowserFocus::Collections,
     };
@@ -95,11 +97,26 @@ fn label(row: &Row) -> String {
     label
 }
 
+/// What the border says about the order of a list.
+pub fn order_name(order: Order) -> String {
+    let column = match order.by {
+        Column::Title => "title",
+        Column::Author => "author",
+        Column::Format => "format",
+        Column::Length => "length",
+        Column::Source => "source",
+    };
+    let direction = if order.is_reversed { ", reversed" } else { "" };
+    format!("by {column}{direction}")
+}
+
 /// The look shared by the lists to choose from.
 struct ListPanel<'a> {
     title: &'a str,
     /// In the border below.
     note: Option<&'a str>,
+    /// In the same border, on the right.
+    order: Option<Order>,
     selected: Option<usize>,
     is_focused: bool,
 }
@@ -126,11 +143,15 @@ impl ListPanel<'_> {
             .title_style(Style::default().fg(scheme.title).bold())
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_color));
+        let quiet = Style::default().fg(scheme.text_secondary);
         let block = match self.note {
-            Some(note) => {
-                let quiet = Style::default().fg(scheme.text_secondary);
-                block.title_bottom(Line::styled(format!(" {note} "), quiet))
-            }
+            Some(note) => block.title_bottom(Line::styled(format!(" {note} "), quiet)),
+            None => block,
+        };
+        let block = match self.order {
+            Some(order) => block.title_bottom(
+                Line::styled(format!(" {} ", order_name(order)), quiet).right_aligned(),
+            ),
             None => block,
         };
         let highlight = Style::default()
@@ -664,7 +685,8 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("s", "Hardware", "/", "Search"),
         row!("c", "Colors", "Tab", "Switch panel"),
         row!("a", "Add to list", "BS", "Remove item"),
-        row!("r", "Refresh", "Esc", "Stop loading"),
+        row!("r", "Refresh", "o/O", "Sort/reverse"),
+        row!("", "", "Esc", "Stop loading"),
         Line::from("─────────────────┴────────────────"),
         Line::from(vec![
             Span::styled(" h/?", key),
@@ -743,6 +765,7 @@ mod tests {
                 let panel = ListPanel {
                     title: "",
                     note: None,
+                    order: None,
                     selected: $selected,
                     is_focused: true,
                 };
@@ -759,12 +782,16 @@ mod tests {
 
     // Invariant: a note takes no room from the list.
     #[test]
-    fn note_is_in_the_border() {
+    fn note_and_order_are_in_the_border() {
         let area = Rect::new(0, 0, 20, 4);
         let mut terminal = Terminal::new(TestBackend::new(area.width, area.height)).unwrap();
         let panel = ListPanel {
             title: "Search",
-            note: Some("In part: A"),
+            note: Some("In: A"),
+            order: Some(Order {
+                by: Column::Title,
+                is_reversed: false,
+            }),
             selected: None,
             is_focused: false,
         };
@@ -777,7 +804,7 @@ mod tests {
             "┌ Search ──────────┐",
             "│one               │",
             "│two               │",
-            "└ In part: A ──────┘",
+            "└ In: A ─ by title ┘",
         ];
         for line in expected {
             assert!(screen.contains(line), "{screen}");

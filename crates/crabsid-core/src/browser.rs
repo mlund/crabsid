@@ -3,7 +3,7 @@
 
 //! Finding music across all collections, by folder or by search, and loading it.
 
-use crate::arrangement::Row;
+use crate::arrangement::{Arrangement, Order, Row};
 use crate::collection::{Collection, Entry, Finder, Kind};
 use crate::engine::{Module, TuneInfo};
 use crate::list::{Item, List, Place, Track};
@@ -33,9 +33,25 @@ pub struct Browser {
     trail: Vec<Listing>,
     /// The folder or results to show next, apart from the tune: looking around must
     /// not affect the music.
-    opening: Option<Loading<Place, Results>>,
+    opening: Option<Loading<Place, (Results, Sorting)>>,
     tune: Option<Loading<Track, Module>>,
+    /// The order that the user wants things in.
+    order: Option<Order>,
+    /// Counts the indexes that arrived, as each may change what is known.
+    edition: usize,
+    /// What is on screen, in its new order.
+    sorted: Option<Resorting>,
 }
+
+/// A list on screen on its way to another order.
+struct Resorting {
+    list: List,
+    sorting: Sorting,
+    task: Task<List>,
+}
+
+/// An order, and how much was known then. Without one, things are as they come.
+pub type Sorting = Option<(Order, usize)>;
 
 /// What is known about a collection's index.
 #[derive(Default)]
@@ -104,6 +120,7 @@ struct Listing {
     selected: usize,
     /// What was searched only in part, if anything.
     note: Option<String>,
+    sorting: Sorting,
 }
 
 /// What to draw, but for the [`rows`](crate::Session::rows).
@@ -116,6 +133,8 @@ pub struct View {
     pub len: usize,
     /// The selected row, if there are any.
     pub selected: Option<usize>,
+    /// The order asked for, if not that of the place itself.
+    pub order: Option<Order>,
     /// What may be missing from search results. It may be so every time, so do not
     /// make a fuss about it.
     pub note: Option<String>,
@@ -131,12 +150,19 @@ impl Browser {
             tune: None,
         });
         Self {
-            trail: vec![Listing::new(List::new(Place::Top, tops.collect()), None)],
+            trail: vec![Listing::new(
+                List::new(Place::Top, tops.collect()),
+                None,
+                None,
+            )],
             indexes: collections.iter().map(|_| Index::default()).collect(),
             collections: collections.into(),
             finder: None,
             opening: None,
             tune: None,
+            order: None,
+            edition: 0,
+            sorted: None,
         }
     }
 
@@ -167,11 +193,57 @@ impl Browser {
     }
 
     fn poll_index(&mut self, i: usize) -> Option<News> {
+        let was_loading = self.indexes[i].loading.is_some();
         let news = self.indexes[i].poll();
+        if was_loading && self.indexes[i].loading.is_none() {
+            // Even a failed one may have brought something.
+            self.edition += 1;
+        }
         if self.indexes[i].loading.is_none() && self.indexes[i].refresh_next {
             self.load_index(i, true);
         }
         news
+    }
+
+    /// Starts showing things in another order, here and wherever the user goes.
+    pub fn sort(&mut self, order: Option<Order>) {
+        self.order = order;
+        self.keep_sorted();
+    }
+
+    /// What is on screen.
+    pub fn list(&self) -> &List {
+        &self.here().list
+    }
+
+    /// How to sort `order` by all that is known now.
+    pub fn sorting_by(&self, order: Option<Order>) -> Sorting {
+        order.map(|order| (order, self.edition))
+    }
+
+    /// How places should be sorted now.
+    fn sorting(&self) -> Sorting {
+        self.sorting_by(self.order)
+    }
+
+    /// Sorts what is on screen again if something has changed. One at a time, as the
+    /// user may be quicker; the next [`poll`](Self::poll) catches up.
+    fn keep_sorted(&mut self) {
+        let here = self.here();
+        // Collections are where the user put them.
+        let is_top = matches!(here.list.place(), Place::Top);
+        let sorting = self.sorting();
+        if is_top || here.sorting == sorting || self.sorted.is_some() {
+            return;
+        }
+        let list = here.list.clone();
+        let collections = Arc::clone(&self.collections);
+        let unsorted = list.clone();
+        self.sorted = Some(Resorting {
+            list,
+            sorting,
+            task: Task::start(move || Ok(arrange(&collections, &unsorted, sorting))),
+        });
     }
 
     /// Selects `row`, or the last one if there are fewer.
@@ -217,7 +289,13 @@ impl Browser {
         work: impl FnOnce() -> io::Result<Results> + Send + 'static,
     ) {
         if self.opening.as_ref().is_none_or(|it| it.what != what) {
-            let task = Task::start(work);
+            let sorting = self.sorting();
+            let collections = Arc::clone(&self.collections);
+            let task = Task::start(move || {
+                let mut results = work()?;
+                results.list = arrange(&collections, &results.list, sorting);
+                Ok((results, sorting))
+            });
             self.opening = Some(Loading { what, name, task });
         }
     }
@@ -278,7 +356,8 @@ impl Browser {
     /// Whether anything is on its way, be it an index.
     pub fn is_busy(&self) -> bool {
         let indexes = self.indexes.iter().any(|index| index.loading.is_some());
-        indexes || self.opening.is_some() || self.tune.is_some()
+        let is_loading = self.opening.is_some() || self.tune.is_some();
+        indexes || is_loading || self.sorted.is_some()
     }
 
     /// The name of what is on its way.
@@ -292,7 +371,43 @@ impl Browser {
     pub fn poll(&mut self) -> Option<News> {
         self.poll_tune()
             .or_else(|| self.poll_opening())
+            .or_else(|| self.poll_sorted())
             .or_else(|| (0..self.indexes.len()).find_map(|i| self.poll_index(i)))
+            .or_else(|| {
+                self.keep_sorted();
+                None
+            })
+    }
+
+    /// Shows the new order, unless the user is elsewhere by now.
+    fn poll_sorted(&mut self) -> Option<News> {
+        let Resorting {
+            list,
+            sorting,
+            task,
+        } = self.sorted.take()?;
+        let result = match task.poll() {
+            Ok(result) => result,
+            Err(task) => {
+                self.sorted = Some(Resorting {
+                    list,
+                    sorting,
+                    task,
+                });
+                return None;
+            }
+        };
+        let here = self.here_mut();
+        if !here.list.shares_items(&list) {
+            return None;
+        }
+        // Even if it failed, or it would be tried for ever.
+        here.sorting = sorting;
+        match result {
+            Ok(list) => here.list = list,
+            Err(why) => return Some(News::Problem(format!("Could not sort: {why}"))),
+        }
+        None
     }
 
     fn poll_tune(&mut self) -> Option<News> {
@@ -315,7 +430,9 @@ impl Browser {
         };
         let is_search = matches!(place, Place::Results { .. });
         let problem = match results {
-            Ok(results) => self.show(results).map(|it| format!("Not searched: {it}")),
+            Ok((results, sorting)) => self
+                .show(results, sorting)
+                .map(|it| format!("Not searched: {it}")),
             Err(why) if is_search => Some(format!("Search is not available: {why}")),
             Err(why) => Some(format!("Could not open: {why}")),
         };
@@ -323,7 +440,7 @@ impl Browser {
     }
 
     /// Tells what was left out.
-    fn show(&mut self, results: Results) -> Option<String> {
+    fn show(&mut self, results: Results, sorting: Sorting) -> Option<String> {
         let Results {
             list,
             note,
@@ -333,7 +450,7 @@ impl Browser {
         if matches!(list.place(), Place::Results { .. }) {
             self.close_search();
         }
-        self.trail.push(Listing::new(list, note));
+        self.trail.push(Listing::new(list, note, sorting));
         left_out
     }
 
@@ -343,6 +460,7 @@ impl Browser {
             // It must not open once the user is elsewhere.
             self.opening = None;
             self.trail.pop();
+            self.keep_sorted();
         }
     }
 
@@ -388,6 +506,7 @@ impl Browser {
             is_top: matches!(here.list.place(), Place::Top),
             len: here.list.len(),
             selected: here.selected_row(),
+            order: self.order,
             note: here.note.clone(),
         }
     }
@@ -457,11 +576,12 @@ impl Browser {
 }
 
 impl Listing {
-    fn new(list: List, note: Option<String>) -> Self {
+    fn new(list: List, note: Option<String>, sorting: Sorting) -> Self {
         let mut listing = Self {
             list,
             selected: 0,
             note,
+            sorting,
         };
         listing.select(0);
         listing
@@ -475,6 +595,15 @@ impl Listing {
     fn selected_row(&self) -> Option<usize> {
         self.list.arrangement().row_of(self.selected)
     }
+}
+
+/// `list` in another order. May be slow, as it looks up every item.
+fn arrange(collections: &[Box<dyn Collection>], list: &List, sorting: Sorting) -> List {
+    let rows = list.items().map(|item| describe(collections, item));
+    list.arranged(match sorting {
+        Some((order, _)) => Arrangement::sorted(rows, order),
+        None => Arrangement::plain(list.len()),
+    })
 }
 
 /// What to show for `item`.

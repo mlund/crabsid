@@ -4,6 +4,7 @@
 //! Rows to show, and the order they are in.
 
 use crate::collection::{Details, Kind};
+use std::cmp::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -62,6 +63,30 @@ impl Row {
     }
 }
 
+/// What rows can be sorted by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Column {
+    /// [`Row::title`]
+    Title,
+    /// [`Row::author`]
+    Author,
+    /// [`Row::format`]
+    Format,
+    /// [`Row::length`]
+    Length,
+    /// [`Row::source`]
+    Source,
+}
+
+/// An order to show rows in. Folders come first, by name; where nothing is known, last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Order {
+    /// What to compare.
+    pub by: Column,
+    /// From the last to the first.
+    pub is_reversed: bool,
+}
+
 /// Which item is in which row. Items stay where they are, whatever the order on screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Arrangement(Arc<[usize]>);
@@ -70,6 +95,31 @@ impl Arrangement {
     /// The order that `count` items are in by themselves.
     pub fn plain(count: usize) -> Self {
         Self((0..count).collect())
+    }
+
+    /// `rows` in this `order`; those that are equal stay as they come.
+    pub fn sorted(rows: impl Iterator<Item = Row>, order: Order) -> Self {
+        let keys: Vec<_> = rows.map(|row| Key::of(row, order.by)).collect();
+        let mut items: Vec<_> = (0..keys.len()).collect();
+        items.sort_by(|a, b| keys[*a].compare(&keys[*b], order.is_reversed));
+        Self(items.into())
+    }
+
+    /// Adds another item in the last row.
+    pub fn push(&mut self) {
+        let items = self.0.iter().copied();
+        self.0 = items.chain([self.0.len()]).collect();
+    }
+
+    /// Leaves out the item in `row`, and counts those after it anew.
+    pub fn remove(&mut self, row: usize) {
+        let Some(gone) = self.item(row) else {
+            return;
+        };
+        let others = self.0.iter().filter(|item| **item != gone);
+        self.0 = others
+            .map(|item| item - usize::from(*item > gone))
+            .collect();
     }
 
     pub fn len(&self) -> usize {
@@ -82,5 +132,47 @@ impl Arrangement {
 
     pub fn row_of(&self, item: usize) -> Option<usize> {
         self.0.iter().position(|it| *it == item)
+    }
+}
+
+/// What to compare of a row.
+struct Key {
+    kind: Kind,
+    /// Nothing, if that is not known.
+    value: Option<Value>,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Value {
+    Text(String),
+    Length(Duration),
+}
+
+impl Key {
+    fn of(row: Row, by: Column) -> Self {
+        let text = |text: String| Value::Text(text.to_lowercase());
+        let value = match by {
+            // Little is known of folders but their names.
+            _ if row.kind == Kind::Folder => Some(text(row.title)),
+            Column::Title => Some(text(row.title)),
+            Column::Author => row.author.map(text),
+            Column::Format => row.format.map(text),
+            Column::Length => row.length.map(Value::Length),
+            Column::Source => row.source.map(text),
+        };
+        Self {
+            kind: row.kind,
+            value,
+        }
+    }
+
+    fn compare(&self, other: &Self, is_reversed: bool) -> Ordering {
+        let values = match (&self.value, &other.value) {
+            (Some(a), Some(b)) if is_reversed && self.kind == Kind::Tune => b.cmp(a),
+            (Some(a), Some(b)) => a.cmp(b),
+            // Those that are known first.
+            (a, b) => b.is_some().cmp(&a.is_some()),
+        };
+        self.kind.cmp(&other.kind).then(values)
     }
 }
