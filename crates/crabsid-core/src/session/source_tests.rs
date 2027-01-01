@@ -692,3 +692,27 @@ fn what_is_known_is_not_asked_again() {
     enter(&mut session, "b");
     assert_eq!(gate.lookups(), lookups);
 }
+
+// Invariant: nothing starts from a source that is not ticked, even while its results are
+// still on screen.
+#[test]
+fn results_of_an_unticked_source_cannot_be_opened() {
+    let gate = Gate::default();
+    let slow = SlowSearch(Shelf::with_index("Slow", &["0 a"]), gate.clone(), 0.into());
+    let other = Shelf::with_index("Other", &["0 b"]);
+    let mut session = started(vec![Box::new(slow), other], &[]);
+    settle(&mut session);
+    search(&mut session, "0");
+    select(&mut session, "0 b*");
+    session.tick(1, false);
+    session.open_selected();
+    assert_eq!(selected(&session).as_deref(), Some("0 b*"));
+    assert_eq!(session.loading(), Some("results for 0"));
+    assert!(!session.browser.has_tune());
+    // The others can.
+    select(&mut session, "0 a");
+    session.open_selected();
+    assert!(session.browser.has_tune());
+    gate.open();
+    settle(&mut session);
+}

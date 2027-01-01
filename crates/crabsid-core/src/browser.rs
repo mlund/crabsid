@@ -254,6 +254,10 @@ impl Browser {
         let here = self.here();
         let row = here.selected_row()?;
         let (list, item) = (here.list.clone(), here.list.item(row)?.clone());
+        // Its results stay on screen until the new ones arrive.
+        if !self.sources.is_ticked(item.collection) {
+            return None;
+        }
         // It stays there, whatever arrives above.
         self.select(row);
         if item.entry.kind == Kind::Tune {
