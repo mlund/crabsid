@@ -59,10 +59,7 @@ fn hvsc(url: &str) -> Archive {
 
 #[cfg(feature = "amiga")]
 fn modland() -> Archive {
-    Archive::new("Modland", MODLAND, Source::modland)
-        .kept_in("modland", KeptBy::Address)
-        // Titles found by a search say little without.
-        .with_authors()
+    Archive::new("Modland", MODLAND, Source::modland).kept_in("modland", KeptBy::Address)
 }
 
 #[cfg(feature = "amiga")]
@@ -123,8 +120,8 @@ mod tests {
         caches.write("list.m3u", "#EXTM3U");
         // Any other start would load the real indexes.
         let session = open(&[], &caches, Start::Only { song: None }).unwrap();
-        let rows = session.view().rows.into_iter();
-        let names: Vec<_> = rows.map(|(name, _)| name).collect();
+        let rows = session.rows(0..usize::MAX).into_iter();
+        let names: Vec<_> = rows.map(|row| row.title).collect();
         let expected: &[&str] = &[
             #[cfg(feature = "c64")]
             "HVSC",

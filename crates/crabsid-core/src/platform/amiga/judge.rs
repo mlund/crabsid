@@ -35,7 +35,7 @@ mod tests {
     use super::lha::{archive as lha, joined, latin1_archive};
     use super::*;
     use crate::browser::Browser;
-    use crate::browser::testing::enter;
+    use crate::browser::testing::{enter, rows, search};
     use crate::collection::testing::TempFolder;
     use crate::collection::{Archive, Collection, Finder, KeptBy, Kind, open};
     use crate::engine::testing::{SAMPLE_RATE, render};
@@ -83,7 +83,7 @@ mod tests {
 
     /// Selects the row called `name`, and opens it.
     fn choose(browser: &mut Browser, name: &str) -> Option<Module> {
-        let rows = browser.view().rows;
+        let rows = rows(browser);
         let row = rows.iter().position(|(label, _)| label == name);
         browser.select(row.unwrap_or_else(|| panic!("no {name} in {rows:?}")));
         enter(browser).unwrap()
@@ -116,12 +116,12 @@ mod tests {
         let caches = kept(&lha(&[("Golf/fp.a", TEXT)]));
         let mut browser = browser(&caches);
         for is_at_top in [true, false] {
-            browser.search("fulton golf").unwrap();
+            assert_eq!(search(&mut browser, "fulton golf"), None);
             let expected = (
                 "Will Harveys Zany Golf - Fulton Douglas".into(),
                 Kind::Folder,
             );
-            assert_eq!(browser.view().rows, [expected]);
+            assert_eq!(rows(&browser), [expected]);
             assert!(enter(&mut browser).unwrap().is_none());
             assert_eq!(enter(&mut browser).unwrap().unwrap().bytes, TEXT);
             browser.up();

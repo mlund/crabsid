@@ -12,7 +12,7 @@
 //! Without a tune at the end, it lists what there is.
 
 use crabsid_core::{
-    Archive, AudioOutput, KeptBy, Kind, PlatformSettings, Session, Settings, Start,
+    Archive, AudioOutput, KeptBy, Kind, PlatformSettings, Row, Session, Settings, Start,
 };
 use retro_catalog::Source;
 use std::error::Error;
@@ -38,8 +38,8 @@ fn wait(session: &mut Session) -> Option<Duration> {
 
 /// Opens the row that begins with `name`, and waits until it is there.
 fn open(session: &mut Session, name: &str) -> Result<(), Box<dyn Error>> {
-    let rows = session.view().rows;
-    let row = rows.iter().position(|(label, _)| label.starts_with(name));
+    let rows = session.rows(0..usize::MAX);
+    let row = rows.iter().position(|row| row.title.starts_with(name));
     session.select(row.ok_or_else(|| format!("there is no {name} here"))?);
     session.open_selected();
     while session.loading().is_some() {
@@ -49,10 +49,9 @@ fn open(session: &mut Session, name: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn list(session: &Session) {
-    let view = session.view();
-    println!("{}:", view.title);
-    for (label, kind) in view.rows {
-        println!("  {label}{}", if kind == Kind::Folder { "/" } else { "" });
+    println!("{}:", session.view().title);
+    for Row { title, kind, .. } in session.rows(0..usize::MAX) {
+        println!("  {title}{}", if kind == Kind::Folder { "/" } else { "" });
     }
 }
 

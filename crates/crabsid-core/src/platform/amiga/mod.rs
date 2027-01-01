@@ -215,7 +215,7 @@ mod tests {
 
     /// Modland at `url`, as after a start.
     fn collection(url: &str) -> Box<dyn Collection> {
-        let modland = Archive::new("Modland", url, Source::modland).with_authors();
+        let modland = Archive::new("Modland", url, Source::modland);
         open(vec![modland], None).0.remove(0)
     }
 
@@ -238,7 +238,8 @@ mod tests {
         for _ in ["Modland", "Protracker", "Me"] {
             assert!(enter(&mut browser).unwrap().is_none());
         }
-        assert_eq!(browser.view().rows[0].0, "a@3.mod - Me");
+        let row = browser.rows(0..1).remove(0);
+        assert_eq!((&*row.title, row.author.as_deref()), ("a@3", Some("Me")));
         let module = enter(&mut browser).unwrap().unwrap();
         let engine = Uade::new().open(&module, None, SAMPLE_RATE).ok().unwrap();
         assert_eq!(engine.info().title, "Fixture");

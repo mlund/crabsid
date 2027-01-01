@@ -30,8 +30,6 @@ pub struct Archive {
     kept: Option<(String, KeptBy)>,
     top: Vec<String>,
     is_as_on_disk: bool,
-    /// File names may say little alone.
-    pub(super) shows_authors: bool,
 }
 
 /// What finds a download again. A change loses all that users have.
@@ -62,7 +60,6 @@ impl Archive {
             kept: None,
             top: vec![],
             is_as_on_disk: false,
-            shows_authors: false,
         }
     }
 
@@ -88,15 +85,6 @@ impl Archive {
     pub fn as_on_disk(self) -> Self {
         Self {
             is_as_on_disk: true,
-            ..self
-        }
-    }
-
-    /// Shows authors beside the names of files.
-    #[must_use]
-    pub fn with_authors(self) -> Self {
-        Self {
-            shows_authors: true,
             ..self
         }
     }
@@ -245,14 +233,27 @@ mod tests {
         Entry::at(TUNE, Kind::Tune)
     }
 
+    /// The title, and what else is known about it.
+    fn title(hvsc: &dyn Collection, path: &str) -> Option<(String, Option<String>)> {
+        let details = hvsc.describe(path)?;
+        Some((details.title, details.about))
+    }
+
+    fn known(title: &str, about: &str) -> Option<(String, Option<String>)> {
+        Some((title.into(), Some(about.into())))
+    }
+
     #[test]
     fn titles_and_search_come_with_the_index() {
         let folder = small_hvsc(b"Sm\xF6rg\xE5s");
         let hvsc = open(&folder);
-        assert_eq!(hvsc.label(&tune()), "Smorgas.sid");
+        assert_eq!(title(&*hvsc, TUNE), None);
         assert_eq!(hvsc.search("ahlen"), None);
         hvsc.prepare(false).unwrap();
-        assert_eq!(hvsc.label(&tune()), "Smorgas - Sm\u{f6}rg\u{e5}s by Ahlen");
+        assert_eq!(
+            title(&*hvsc, TUNE),
+            known("Smorgas", "Sm\u{f6}rg\u{e5}s by Ahlen")
+        );
         for query in ["AHLEN", "sm\u{f6}rg", "musicians/a"] {
             assert_eq!(hvsc.search(query), Some(vec![tune()].into()), "{query}");
         }
@@ -289,7 +290,7 @@ mod tests {
         hvsc.prepare(false).unwrap();
         fs::remove_dir_all(folder.path().join("DOCUMENTS")).unwrap();
         assert!(hvsc.prepare(true).is_err());
-        assert_eq!(hvsc.label(&tune()), "Smorgas - Old by Ahlen");
+        assert_eq!(title(&*hvsc, TUNE), known("Smorgas", "Old by Ahlen"));
         assert!(length(&*hvsc, 1, MD5).is_some());
     }
 
@@ -311,13 +312,13 @@ mod tests {
                 drop(client);
                 drop(server);
             });
-            assert_eq!(kept.label(&Entry::at("a.sid", Kind::Tune)), "a - New");
+            assert_eq!(title(&*kept, "a.sid"), known("a", "New"));
             assert_eq!(kept.search("new").unwrap().hits.len(), 1);
             assert!(!refresh.is_finished(), "waited for the refresh");
             closing.join().unwrap();
             assert!(refresh.join().unwrap().is_err());
         });
-        assert_eq!(kept.label(&Entry::at("a.sid", Kind::Tune)), "a - New");
+        assert_eq!(title(&*kept, "a.sid"), known("a", "New"));
     }
 
     // A local copy may lack some tunes, and have others of the user's own.
@@ -345,7 +346,7 @@ mod tests {
         assert_eq!(hvsc.list("MUSICIANS/A/Ahlen").unwrap(), [tune()]);
         assert!(hvsc.list("MUSICIANS/B").is_err());
         assert!(hvsc.prepare(false).is_err());
-        assert_eq!(hvsc.label(&tune()), "Smorgas.sid");
+        assert_eq!(title(&*hvsc, TUNE), Some(("Smorgas".into(), None)));
         let found = hvsc.search("smorgas").unwrap();
         assert_eq!(found.hits, [tune()]);
         // Or else it may seem as if there were no other.
@@ -433,7 +434,7 @@ mod tests {
         // From here on without network, as after a restart.
         let again = cached(&url, &folder);
         again.prepare(false).unwrap();
-        assert_eq!(again.label(&Entry::at("a.sid", Kind::Tune)), "a - New");
+        assert_eq!(title(&*again, "a.sid"), known("a", "New"));
         assert_eq!(again.fetch(TUNE).unwrap().bytes, SID);
     }
 
@@ -470,7 +471,7 @@ mod tests {
         hvsc.fetch(TUNE).unwrap();
         hvsc.prepare(false).unwrap();
         assert!(hvsc.prepare(true).is_err());
-        assert_eq!(hvsc.label(&Entry::at("a.sid", Kind::Tune)), "a - New");
+        assert_eq!(title(&*hvsc, "a.sid"), known("a", "New"));
         assert_eq!(cached(&url, &folder).fetch(TUNE).unwrap().bytes, SID);
     }
 
@@ -565,7 +566,7 @@ mod tests {
         assert_eq!(names, ["One", "Other"]);
         assert_eq!(finder.members(), 2);
         collections[0].prepare(false).unwrap();
-        assert_eq!(finder.search("title", 9).hits[0].collection, 0);
+        assert_eq!(finder.search("title").hits[0].collection, 0);
     }
 
     #[test]

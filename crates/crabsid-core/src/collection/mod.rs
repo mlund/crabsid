@@ -54,13 +54,14 @@ pub trait Collection: Send + Sync {
     }
 
     /// Tunes, or folders of them, matching `query`, or `None` without an index to search.
+    /// May be slow.
     fn search(&self, _query: &str) -> Option<Found> {
         None
     }
 
-    /// How to show `entry`, with whatever the index adds to its name.
-    fn label(&self, entry: &Entry) -> String {
-        entry.name.clone()
+    /// What the index knows about the tune at `path`.
+    fn describe(&self, _path: &str) -> Option<Details> {
+        None
     }
 
     /// How long the current subsong lasts, wherever the tune came from.
@@ -75,8 +76,8 @@ pub trait Finder: Send + Sync {
     /// How many it searches: the first ones of the browser.
     fn members(&self) -> usize;
 
-    /// What matches `query`, at most `limit` from each member.
-    fn search(&self, query: &str, limit: usize) -> Found<Hit>;
+    /// What matches `query`, in the order of the members. May be slow.
+    fn search(&self, query: &str) -> Found<Hit>;
 
     /// Loads exactly this tune, from any place that still has it, or else whatever is at
     /// `path` of a member now. May be slow.
@@ -99,8 +100,6 @@ pub struct Hit {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Found<T = Entry> {
     pub hits: Vec<T>,
-    /// How many there are, with those left out.
-    pub total: usize,
     /// Where there may be more.
     pub gaps: Vec<Gap>,
 }
@@ -117,12 +116,19 @@ pub struct Gap {
 /// All there is.
 impl<T> From<Vec<T>> for Found<T> {
     fn from(hits: Vec<T>) -> Self {
-        Self {
-            total: hits.len(),
-            hits,
-            gaps: vec![],
-        }
+        Self { hits, gaps: vec![] }
     }
+}
+
+/// What is known about a tune.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Details {
+    pub title: String,
+    pub author: Option<String>,
+    pub about: Option<String>,
+    pub format: Option<String>,
+    /// Of each subsong.
+    pub lengths: Vec<Duration>,
 }
 
 /// Something in a folder.
@@ -477,9 +483,12 @@ pub mod testing {
             self.is_ready().then(|| hits.into())
         }
 
-        fn label(&self, entry: &Entry) -> String {
-            let marked = self.is_ready() && entry.kind == Kind::Tune;
-            format!("{}{}", entry.name, if marked { "*" } else { "" })
+        fn describe(&self, path: &str) -> Option<Details> {
+            self.is_ready().then(|| Details {
+                title: format!("{}*", Entry::at(path, Kind::Tune).name),
+                lengths: vec![Self::LENGTH],
+                ..Details::default()
+            })
         }
 
         fn song_length(&self, _: &TuneInfo) -> Option<Duration> {

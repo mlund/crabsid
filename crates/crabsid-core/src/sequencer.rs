@@ -7,8 +7,8 @@
 //! the order. It loads nothing either: it names the track to load, and is told
 //! what came of it.
 
-use crate::browser::Track;
 use crate::engine::{EngineError, Frame, Module, TuneInfo, Voices};
+use crate::list::{List, Track};
 use crate::player::{Event, Player};
 use crate::playlist::{Playlist, PlaylistEntry};
 use std::io;
@@ -43,8 +43,8 @@ pub enum Cue {
 pub enum Choice {
     /// A playlist entry.
     Entry(usize),
-    /// The track at `current`; the others play on from there.
-    Listing { tracks: Vec<Track>, current: usize },
+    /// The tune in this row; the others play on from there.
+    Listing { list: List, row: usize },
 }
 
 /// Why a tune that was on its way does not play.
@@ -74,8 +74,8 @@ enum Queue {
         /// The entry to play next; past the end once the last has played.
         next: usize,
     },
-    /// The latest one that played, or was about to.
-    Listing { tracks: Vec<Track>, current: usize },
+    /// The row of the latest one that played, or was about to.
+    Listing { list: List, row: usize },
 }
 
 /// A track on its way.
@@ -336,10 +336,10 @@ impl Sequencer {
                     Cue::Entry(index),
                 )
             }
-            Queue::Listing { tracks, current } => {
-                let from = tracks.get(*current)?.clone();
-                *current = (*current + 1) % tracks.len();
-                let track = tracks[*current].clone();
+            Queue::Listing { list, row } => {
+                let from = list.track(*row)?;
+                let (next, track) = list.after(*row)?;
+                *row = next;
                 if track == from {
                     return None;
                 }
@@ -398,10 +398,10 @@ impl Sequencer {
     pub fn choose(&mut self, choice: Choice) -> Option<Track> {
         let pending = match choice {
             Choice::Entry(index) => self.take_entry(index)?,
-            Choice::Listing { tracks, current } => {
-                let track = tracks.get(current)?.clone();
+            Choice::Listing { list, row } => {
+                let track = list.track(row)?;
                 Pending {
-                    chosen: Some(Queue::Listing { tracks, current }),
+                    chosen: Some(Queue::Listing { list, row }),
                     ..Pending::new(track)
                 }
             }
@@ -718,8 +718,9 @@ mod tests {
         }
 
         fn choose_in(&mut self, folder: &[&str], current: usize) {
-            let tracks = folder.iter().map(|name| Track::from_source(name)).collect();
-            self.wanted = self.sequencer.choose(Choice::Listing { tracks, current });
+            let list = List::of_tunes("folder", folder);
+            let choice = Choice::Listing { list, row: current };
+            self.wanted = self.sequencer.choose(choice);
         }
 
         fn cancel(&mut self) {

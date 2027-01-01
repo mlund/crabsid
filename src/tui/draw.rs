@@ -15,8 +15,9 @@ use ratatui::{
     },
 };
 use std::fmt::Write as _;
+use std::ops::Range;
 
-use crabsid_core::{Kind, Trace};
+use crabsid_core::{Kind, Row, Trace};
 
 use super::app::{App, BrowserFocus, Popup};
 use super::theme::{ColorScheme, SCHEMES, c64};
@@ -57,39 +58,41 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 }
 
 fn draw_playlist_browser(frame: &mut Frame, area: Rect, app: &App) {
-    let entries = &app.session.playlist().entries;
-    let items = entries.iter().map(|entry| {
-        let mut name = entry.display_name.clone();
-        if let Some(sub) = entry.subsong {
-            let _ = write!(name, " @{sub}");
-        }
-        ListItem::new(name).style(app.scheme().text_primary)
-    });
     let panel = ListPanel {
         title: "Playlist",
         note: None,
         selected: app.playlist_row(),
         is_focused: app.browser_focus == BrowserFocus::Playlist,
     };
-    panel.draw(frame, area, app.scheme(), items);
+    let rows = app.session.playlist_rows(panel.window(area));
+    panel.draw(frame, area, app.scheme(), &rows);
 }
 
 fn draw_browser(frame: &mut Frame, area: Rect, app: &App) {
-    let scheme = app.scheme();
     let view = app.session.view();
-    let title = app.browser_title(&view);
-    let note = view.note;
-    let items = view.rows.into_iter().map(|(label, kind)| match kind {
-        Kind::Folder => ListItem::new(format!("{label}/")).style(scheme.accent),
-        Kind::Tune => ListItem::new(label).style(scheme.text_primary),
-    });
     let panel = ListPanel {
-        title: &title,
-        note: note.as_deref(),
+        title: &app.browser_title(&view),
+        note: view.note.as_deref(),
         selected: view.selected,
         is_focused: app.browser_focus == BrowserFocus::Collections,
     };
-    panel.draw(frame, area, scheme, items);
+    let rows = app.session.rows(panel.window(area));
+    panel.draw(frame, area, app.scheme(), &rows);
+}
+
+/// What a row says on its single line: the title, and what best tells it from others.
+fn label(row: &Row) -> String {
+    let mut label = row.title.clone();
+    if row.kind == Kind::Folder {
+        label.push('/');
+    }
+    if let Some(subsong) = row.subsong {
+        let _ = write!(label, " @{subsong}");
+    }
+    if let Some(more) = row.about.as_ref().or(row.author.as_ref()) {
+        let _ = write!(label, " - {more}");
+    }
+    label
 }
 
 /// The look shared by the lists to choose from.
@@ -102,13 +105,17 @@ struct ListPanel<'a> {
 }
 
 impl ListPanel<'_> {
-    fn draw<'i>(
-        &self,
-        frame: &mut Frame,
-        area: Rect,
-        scheme: &ColorScheme,
-        items: impl Iterator<Item = ListItem<'i>>,
-    ) {
+    /// The rows that fit in `area`. Keeps the selection in the middle, with context on
+    /// both sides.
+    fn window(&self, area: Rect) -> Range<usize> {
+        const BORDERS: u16 = 2;
+        let height = usize::from(area.height.saturating_sub(BORDERS));
+        let first = self.selected.unwrap_or(0).saturating_sub(height / 2);
+        first..first + height
+    }
+
+    /// Draws `rows`, those of the [`window`](Self::window).
+    fn draw(&self, frame: &mut Frame, area: Rect, scheme: &ColorScheme, rows: &[Row]) {
         let (border_color, symbol) = if self.is_focused {
             (scheme.border_focus, "> ")
         } else {
@@ -130,16 +137,21 @@ impl ListPanel<'_> {
             .bg(scheme.highlight_bg)
             .fg(scheme.highlight_fg)
             .add_modifier(Modifier::BOLD);
+        let items = rows.iter().map(|row| {
+            let color = match row.kind {
+                Kind::Folder => scheme.accent,
+                Kind::Tune => scheme.text_primary,
+            };
+            ListItem::new(label(row)).style(color)
+        });
         let list = List::new(items)
             .block(block)
             .highlight_style(highlight)
             .highlight_symbol(symbol);
 
-        // Keeps the selection in the middle, with context on both sides.
-        let half = usize::from(area.height.saturating_sub(2)) / 2;
-        let mut state = ListState::default()
-            .with_selected(self.selected)
-            .with_offset(self.selected.unwrap_or(0).saturating_sub(half));
+        let first = self.window(area).start;
+        let selected = self.selected.map(|row| row - first);
+        let mut state = ListState::default().with_selected(selected);
         frame.render_stateful_widget(list, area, &mut state);
     }
 }
@@ -699,6 +711,52 @@ mod tests {
         eight_voices_make_two_rows: 8 => 4,
     }
 
+    fn tune(title: &str) -> Row {
+        Row::new(title, Kind::Tune)
+    }
+
+    macro_rules! label_tests {
+        ($($name:ident: $row:expr => $label:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                assert_eq!(label(&$row), $label);
+            }
+        )*};
+    }
+
+    label_tests! {
+        tune_has_its_title: tune("Delta") => "Delta";
+        folder_has_a_slash: Row::new("Hubbard", Kind::Folder) => "Hubbard/";
+        subsong_follows_the_title:
+            Row { subsong: Some(2), author: Some("Rob".into()), ..tune("Delta") }
+            => "Delta @2 - Rob";
+        // In a folder, all may be by the same author.
+        more_about_it_beats_the_author:
+            Row { about: Some("Zoolook".into()), author: Some("Rob".into()), ..tune("Delta") }
+            => "Delta - Zoolook";
+    }
+
+    macro_rules! window_tests {
+        ($($name:ident: $selected:expr => $window:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let panel = ListPanel {
+                    title: "",
+                    note: None,
+                    selected: $selected,
+                    is_focused: true,
+                };
+                assert_eq!(panel.window(Rect::new(0, 0, 20, 12)), $window);
+            }
+        )*};
+    }
+
+    window_tests! {
+        window_of_nothing: None => 0..10;
+        window_starts_at_the_top: Some(3) => 0..10;
+        window_keeps_the_selection_in_the_middle: Some(100_000) => 99_995..100_005;
+    }
+
     // Invariant: a note takes no room from the list.
     #[test]
     fn note_is_in_the_border() {
@@ -710,9 +768,9 @@ mod tests {
             selected: None,
             is_focused: false,
         };
-        let items = ["one", "two"].map(ListItem::new).into_iter();
+        let rows = ["one", "two"].map(tune);
         terminal
-            .draw(|frame| panel.draw(frame, area, &SCHEMES[0], items))
+            .draw(|frame| panel.draw(frame, area, &SCHEMES[0], &rows))
             .unwrap();
         let screen = terminal.backend().to_string();
         let expected = [

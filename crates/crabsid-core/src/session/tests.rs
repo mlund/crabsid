@@ -50,6 +50,18 @@ fn playing_name(session: &Session) -> &str {
     source.strip_prefix("Shelf://").unwrap_or(source)
 }
 
+/// Searches, and waits for the results.
+fn search(session: &mut Session, query: &str) {
+    session.search(query);
+    settle(session);
+}
+
+/// The titles on screen.
+fn names(session: &Session) -> Vec<String> {
+    let rows = session.rows(0..usize::MAX).into_iter();
+    rows.map(|row| row.title).collect()
+}
+
 /// Takes the notice there must be, and reads it.
 fn read_notice(session: &mut Session) -> String {
     let notice = session.take_notice().expect("a notice");
@@ -211,7 +223,7 @@ again_tests! {
     rests_without_music: [], |_| {} => None;
     // Not at once, over and over.
     waits_for_an_unread_notice: ["0 a"], |it| {
-        it.search("x");
+        search(it, "x");
         it.report("unread".into(), false);
         it.skip_ahead(FALLBACK);
     } => Some(WHILE_PLAYING);
@@ -265,8 +277,8 @@ fn one_update_takes_in_all_that_arrived() {
     let mut session = playing(&gate, &["0 a", "0 stuck", "stuck/0 b"]);
     session.open_selected();
     settle(&mut session);
-    let row = |view: &View| view.rows.iter().position(|(name, _)| name == "stuck");
-    session.select(row(&session.view()).unwrap());
+    let row = names(&session).iter().position(|name| name == "stuck");
+    session.select(row.unwrap());
     session.open_selected();
     session.play_entry(1);
     gate.wait_for_guests(2);
@@ -510,7 +522,7 @@ fn commands_reach_what_they_are_for() {
     assert_eq!(session.info().subsong, 2);
     session.open_selected();
     settle(&mut session);
-    session.search("0");
+    search(&mut session, "0");
     assert_eq!(title(&session), "Search: 0 (1 found)");
     session.close_search();
     assert_eq!(title(&session), "Shelf");
@@ -561,11 +573,6 @@ fn settings(folder: &TempFolder) -> Settings {
         home: None,
         ..Settings::new(platform::Settings::default(), SAMPLE_RATE)
     }
-}
-
-fn names(session: &Session) -> Vec<String> {
-    let rows = session.view().rows.into_iter();
-    rows.map(|(name, _)| name).collect()
 }
 
 /// An archive that is not there.
@@ -656,8 +663,8 @@ fn folders_of_sids_need_a_player_for_them() {
         ..settings(&folder)
     };
     let session = Session::open(settings, Start::Idle).unwrap();
-    let rows = session.view().rows;
-    assert!(rows.iter().all(|(name, _)| name != "Music"), "{rows:?}");
+    let names = names(&session);
+    assert!(names.iter().all(|name| name != "Music"), "{names:?}");
 }
 
 #[test]
@@ -844,7 +851,7 @@ fn seen(session: &Session) -> String {
         "{:?} {:?} {:?} {:?} {} {:?}",
         session.source(),
         session.info(),
-        (view.title, view.rows, view.selected),
+        (view.title, names(session), view.selected),
         (session.loading(), session.queue_row()),
         session.playlist().len(),
         (

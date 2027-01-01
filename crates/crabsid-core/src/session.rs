@@ -7,6 +7,7 @@
 //! music until they are read. The order in which these must talk is kept here,
 //! so that no frontend can get it wrong.
 
+use crate::arrangement::Row;
 use crate::browser::{Browser, News, View};
 use crate::collection::{self, Archive, Collection, Finder, Kind, LocalFiles};
 use crate::engine::{EngineError, Frame, TuneInfo, Voices};
@@ -15,6 +16,7 @@ use crate::player::Player;
 use crate::playlist::{Playlist, PlaylistEntry};
 use crate::sequencer::{self, Choice, Cue, Sequencer, Step, Trouble};
 use std::collections::VecDeque;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -384,6 +386,13 @@ impl Session {
         self.sequencer.playlist()
     }
 
+    /// Those of `rows` that the playlist has, as [`rows`](Self::rows).
+    pub fn playlist_rows(&self, rows: Range<usize>) -> Vec<Row> {
+        let entries = &self.playlist().entries;
+        let entries = rows.map_while(|row| entries.get(row));
+        entries.map(|entry| self.browser.describe(entry)).collect()
+    }
+
     /// The playlist entry whose turn came last, if the playlist is what plays and
     /// still has it.
     pub const fn queue_row(&self) -> Option<usize> {
@@ -464,6 +473,12 @@ impl Session {
         self.browser.view()
     }
 
+    /// Those of `rows` that the [`view`](Self::view) has. Titles and the like may be
+    /// there only later, so ask each time.
+    pub fn rows(&self, rows: Range<usize>) -> Vec<Row> {
+        self.browser.rows(rows)
+    }
+
     /// Selects a row of the [`view`](Self::view), or its last one if there are
     /// fewer.
     pub fn select(&mut self, row: usize) {
@@ -473,8 +488,8 @@ impl Session {
     /// Opens the selected folder, or plays the selected tune and the ones after
     /// it.
     pub fn open_selected(&mut self) {
-        if let Some((tracks, current)) = self.browser.enter() {
-            self.choose(Choice::Listing { tracks, current });
+        if let Some((list, row)) = self.browser.enter() {
+            self.choose(Choice::Listing { list, row });
         }
     }
 
@@ -483,15 +498,11 @@ impl Session {
         self.browser.up();
     }
 
-    /// Shows what matches `query`, in the current collection or from the top in
-    /// all of them. What cannot be searched is told as a notice; what could be searched
-    /// in part, in the view.
+    /// Starts looking for what matches `query`, in the current collection or from the
+    /// top in all of them. What cannot be searched is told as a notice; what could be
+    /// searched in part, in the view.
     pub fn search(&mut self, query: &str) {
-        match self.browser.search(query) {
-            Ok(None) => {}
-            Ok(Some(left_out)) => self.report(format!("Not searched: {left_out}"), false),
-            Err(why) => self.report(format!("Search is not available: {why}"), false),
-        }
+        self.browser.search(query);
     }
 
     /// Returns to where the search began, if its results are shown.
@@ -504,7 +515,7 @@ impl Session {
         self.browser.prepare(true);
     }
 
-    /// The name of the folder or tune on its way.
+    /// The name of the folder, results or tune on its way.
     pub fn loading(&self) -> Option<&str> {
         self.browser.loading()
     }

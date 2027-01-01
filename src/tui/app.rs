@@ -205,7 +205,6 @@ impl App {
             return;
         }
         self.session.search(&query);
-        self.show_notice();
     }
 
     // Color scheme methods
@@ -250,11 +249,11 @@ impl App {
 mod tests {
     use super::super::input::handle_key;
     use super::*;
+    use crabsid_core::Playlist;
     use crabsid_core::testing::{
         CRASHES, Collection, ENDS, ENDS_TWICE, FALLBACK, First, Gate, STEADY, Shelf, WILL_NOT_OPEN,
         session, wait_until,
     };
-    use crabsid_core::{Kind, Playlist};
     use crossterm::event::KeyCode;
     use std::time::Duration;
 
@@ -552,7 +551,7 @@ mod tests {
         assert_eq!(app.song_length(), FALLBACK);
         gate.open();
         update_until(&mut app, |app| app.song_length() == Shelf::LENGTH);
-        assert_eq!(app.session.view().rows, [("0 a*".into(), Kind::Tune)]);
+        assert_eq!(titles(&app), ["0 a*"]);
     }
 
     // Lengths come from the collections, also for the tune playing at the start.
@@ -1087,9 +1086,14 @@ mod tests {
         assert_eq!(app.session.source(), Some("Shelf://2 stuck"));
     }
 
+    /// What there is in the collections panel.
+    fn titles(app: &App) -> Vec<String> {
+        let rows = app.session.rows(0..usize::MAX).into_iter();
+        rows.map(|row| row.title).collect()
+    }
+
     fn choose(app: &mut App, label: &str) {
-        let rows = app.session.view().rows;
-        let wanted = rows.iter().position(|(row, _)| row == label).unwrap();
+        let wanted = titles(app).iter().position(|title| title == label).unwrap();
         press(app, &vec![KeyCode::Down; wanted]);
         press(app, &[KeyCode::Enter]);
     }
