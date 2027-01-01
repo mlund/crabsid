@@ -573,6 +573,11 @@ fn failure_of_a_source_left_behind_is_no_news() {
     let gate = Gate::default();
     let late = Late(Fake::failing(), gate.clone());
     let mut session = started(vec![Box::new(late), Shelf::plain("Ape", &["0 a"])], &[]);
+    // Listed at once, and again with the index, which is then out of the way.
+    wait_until(|| {
+        session.update();
+        gate.guests() == 2
+    });
     session.tick_only(0);
     session.tick_only(1);
     gate.open();

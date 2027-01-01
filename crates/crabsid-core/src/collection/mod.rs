@@ -150,15 +150,6 @@ pub enum Kind {
 }
 
 impl Entry {
-    /// The way into the collection called `name`.
-    pub fn top(name: &str) -> Self {
-        Self {
-            path: String::new(),
-            name: name.to_string(),
-            kind: Kind::Folder,
-        }
-    }
-
     pub fn new(folder: &str, name: &str, kind: Kind) -> Self {
         Self {
             path: join(folder, name),
