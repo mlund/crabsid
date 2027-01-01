@@ -10,7 +10,7 @@ use crate::list::{Item, List, Place, Track};
 use crate::playlist::PlaylistEntry;
 use crate::search::{Results, Search, items};
 use crate::sources::{SourceState, Sources};
-use crate::task::Task;
+use crate::task::{Task, take_done};
 use std::io;
 use std::ops::Range;
 use std::sync::Arc;
@@ -45,7 +45,8 @@ pub struct Browser {
 struct Resorting {
     list: List,
     sorting: Sorting,
-    task: Task<List>,
+    /// Until it is done.
+    task: Option<Task<List>>,
 }
 
 /// An order, and how much was known then. Without one, things are as they come.
@@ -236,7 +237,9 @@ impl Browser {
         self.sorted = Some(Resorting {
             list,
             sorting,
-            task: Task::start(move || Ok(arrange(&collections, &unsorted, sorting))),
+            task: Some(Task::start(move || {
+                Ok(arrange(&collections, &unsorted, sorting))
+            })),
         });
     }
 
@@ -396,22 +399,8 @@ impl Browser {
 
     /// Shows the new order, unless the user is elsewhere by now.
     fn poll_sorted(&mut self) -> Option<News> {
-        let Resorting {
-            list,
-            sorting,
-            task,
-        } = self.sorted.take()?;
-        let result = match task.poll() {
-            Ok(result) => result,
-            Err(task) => {
-                self.sorted = Some(Resorting {
-                    list,
-                    sorting,
-                    task,
-                });
-                return None;
-            }
-        };
+        let result = take_done(&mut self.sorted.as_mut()?.task)?;
+        let Resorting { list, sorting, .. } = self.sorted.take()?;
         let here = self.here_mut();
         if !here.list.shares_items(&list) {
             return None;
@@ -467,9 +456,7 @@ impl Browser {
         if !self.is_asked && self.is_repeat(list.place()) {
             // It is no news then.
             let left_out = left_out.map(|it| format!("Not searched: {it}"));
-            let here = self.here_mut();
-            here.note = left_out.or(note);
-            here.replace(list, sorting);
+            self.renew(list, left_out.or(note), sorting);
             return None;
         }
         if matches!(list.place(), Place::Results { .. }) {
@@ -477,6 +464,13 @@ impl Browser {
         }
         self.trail.push(Listing::new(list, note, sorting));
         left_out
+    }
+
+    /// Shows other results in the same place.
+    fn renew(&mut self, list: List, note: Option<String>, sorting: Sorting) {
+        let here = self.here_mut();
+        here.note = note;
+        here.replace(list, sorting);
     }
 
     /// Whether `place` has results for what is on screen already.
@@ -487,9 +481,8 @@ impl Browser {
     /// Tells why there is nothing to search in. What was found in other sources goes.
     fn show_none(&mut self, place: Place, why: &io::Error) -> Option<String> {
         if !self.is_asked && self.is_repeat(&place) {
-            let here = self.here_mut();
-            here.note = Some(format!("Not searched: {why}"));
-            here.replace(List::new(place, vec![]), None);
+            let note = format!("Not searched: {why}");
+            self.renew(List::new(place, vec![]), Some(note), None);
             return None;
         }
         Some(format!("Search is not available: {why}"))
@@ -686,7 +679,15 @@ pub mod testing {
         browser.tick_only(source);
         wait_until(|| {
             browser.poll();
-            browser.sources()[source].note.as_deref() != Some("still loading")
+            !browser.sources()[source].is_loading
+        });
+    }
+
+    /// Takes in everything that is on its way.
+    pub fn settle(browser: &mut Browser) {
+        wait_until(|| {
+            browser.poll();
+            !browser.is_busy()
         });
     }
 
@@ -725,7 +726,7 @@ pub mod testing {
 
 #[cfg(test)]
 mod tests {
-    use super::testing::{arrival, enter, go_to, rows, search, start_selected};
+    use super::testing::{arrival, enter, go_to, rows, search, settle, start_selected};
     use super::*;
     use crate::collection::testing::{Gate, Shelf, wait_until};
     use crate::collection::{Found, Gap, Hit, TuneId};
@@ -824,7 +825,7 @@ mod tests {
     /// Prepares collections that do not fail, and waits for them.
     fn prepare(browser: &mut Browser) {
         browser.prepare(false);
-        poll_until(browser, |browser| !browser.is_busy());
+        settle(browser);
     }
 
     // Invariant: a failed listing keeps the folder, its rows and the selection.

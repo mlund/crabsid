@@ -35,6 +35,17 @@ impl<T: Send + 'static> Task<T> {
     }
 }
 
+/// The result of the task in `slot` once it is done, which leaves the slot empty.
+pub fn take_done<T: Send + 'static>(slot: &mut Option<Task<T>>) -> Option<io::Result<T>> {
+    match slot.take()?.poll() {
+        Ok(result) => Some(result),
+        Err(task) => {
+            *slot = Some(task);
+            None
+        }
+    }
+}
+
 /// Starts a thread whose crashes are left to whoever waits for it.
 pub fn spawn(work: impl FnOnce() + Send + 'static) -> io::Result<()> {
     let thread = thread::Builder::new().name(THREAD.into());

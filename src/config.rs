@@ -97,6 +97,7 @@ mod tests {
         let source = |name: &str, is_ticked| SourceState {
             name: name.into(),
             is_ticked,
+            is_loading: false,
             note: None,
         };
         let mut config = Config {

@@ -411,7 +411,7 @@ mod tests {
     use super::super::{KeptBy, add_folders};
     use super::*;
     use crate::browser::Browser;
-    use crate::browser::testing::{enter, go_to, search};
+    use crate::browser::testing::{enter, go_to, search, settle};
     use crate::collection::testing::{DEADLINE, TempFolder, collection_contract_tests, wait_until};
     use retro_catalog::{File, Layout, Names, Platform, Source, Verdict};
     use std::fs;
@@ -871,10 +871,7 @@ mod tests {
         let (collections, finder) = library(&[folder.path().join("Music")], None);
         let mut browser = Browser::new(collections, &[]).with_finder(finder);
         browser.prepare(false);
-        wait_until(|| {
-            browser.poll();
-            !browser.is_busy()
-        });
+        settle(&mut browser);
         assert_eq!(search(&mut browser, "delta"), None);
         let view = browser.view();
         assert_eq!(view.len, 1);
@@ -935,18 +932,12 @@ mod tests {
         let library = library(&[root], None);
         let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
         browser.prepare(false);
-        wait_until(|| {
-            browser.poll();
-            !browser.is_busy()
-        });
+        settle(&mut browser);
         assert!(browser.sources()[0].note.is_some());
         folder.write("drive/a.sid", sid("Delta", "", 1));
         browser.tick(0, false);
         browser.tick(0, true);
-        wait_until(|| {
-            browser.poll();
-            !browser.is_busy()
-        });
+        settle(&mut browser);
         assert_eq!(browser.view().len, 1);
         assert_eq!(search(&mut browser, "delta"), None);
         assert_eq!(browser.view().len, 1);

@@ -8,7 +8,7 @@ use crate::browser::News;
 use crate::collection::{Collection, Entry};
 use crate::list::{Item, List, Place};
 use crate::search::items;
-use crate::task::Task;
+use crate::task::{Task, take_done};
 use std::sync::Arc;
 
 /// A collection, as the user chooses it.
@@ -18,7 +18,9 @@ pub struct SourceState {
     pub name: String,
     /// Whether it is browsed and searched.
     pub is_ticked: bool,
-    /// That it is still loading, or why it is missing.
+    /// Whether any of it is on its way.
+    pub is_loading: bool,
+    /// Why some of it is missing, as far as is known.
     pub note: Option<String>,
 }
 
@@ -65,63 +67,11 @@ struct Top {
     problem: Option<String>,
 }
 
-const LOADING: &str = "still loading";
-
 impl Index {
-    /// Whether it has just arrived, or what to tell if it will not.
-    fn poll(&mut self) -> Result<bool, Option<News>> {
-        let Some(loading) = self.loading.take() else {
-            return Ok(false);
-        };
-        match loading.poll() {
-            Err(loading) => {
-                self.loading = Some(loading);
-                Ok(false)
-            }
-            Ok(Ok(())) => {
-                self.problem = None;
-                self.is_here = true;
-                Ok(true)
-            }
-            Ok(Err(why)) => {
-                let news = News::Problem(format!("Refresh failed: {why}"));
-                self.problem = Some(why.to_string());
-                Err(self.is_refresh.then_some(news))
-            }
-        }
-    }
-
     fn why_missing(&self) -> Option<&str> {
         match self.loading {
-            Some(_) => Some(LOADING),
+            Some(_) => Some("still loading"),
             None => self.problem.as_deref(),
-        }
-    }
-}
-
-impl Top {
-    /// Whether there is something else now, or what to tell if it cannot be listed.
-    fn poll(&mut self) -> Result<bool, Option<News>> {
-        let Some(loading) = self.loading.take() else {
-            return Ok(false);
-        };
-        match loading.poll() {
-            Err(loading) => {
-                self.loading = Some(loading);
-                Ok(false)
-            }
-            Ok(Ok(entries)) => {
-                self.problem = None;
-                self.is_asked = false;
-                let is_new = self.entries.as_ref() != Some(&entries);
-                self.entries = Some(entries);
-                Ok(is_new)
-            }
-            Ok(Err(why)) => {
-                let news = News::Problem(format!("Could not open: {why}"));
-                self.problem = Some(why.to_string());
-                Err(std::mem::take(&mut self.is_asked).then_some(news))
-            }
         }
     }
 }
@@ -132,9 +82,6 @@ impl Source {
     }
 
     fn note(&self) -> Option<&str> {
-        if self.is_loading() {
-            return Some(LOADING);
-        }
         let problem = self.index.problem.as_ref().or(self.top.problem.as_ref());
         problem.map(String::as_str)
     }
@@ -168,6 +115,7 @@ impl Sources {
         let states = sources.map(|(source, collection)| SourceState {
             name: collection.name().into(),
             is_ticked: source.is_ticked,
+            is_loading: source.is_loading(),
             note: source.note().map(Into::into),
         });
         states.collect()
@@ -253,19 +201,14 @@ impl Sources {
     pub fn poll(&mut self) -> (bool, Option<News>) {
         let mut is_new = false;
         for source in 0..self.all.len() {
-            if let Some(news) = self.poll_index(source) {
-                return (is_new, Some(news));
+            let news = self.poll_index(source);
+            if news.is_some() {
+                return (is_new, news);
             }
-            let was_loading = self.all[source].top.loading.is_some();
-            let result = self.all[source].top.poll();
-            if was_loading && self.all[source].top.loading.is_none() {
-                self.opened(source);
-                self.retry_index(source);
-            }
-            match result {
-                Ok(is_other) => is_new |= is_other,
-                Err(None) => {}
-                Err(news) => return (is_new, news),
+            let (is_other, news) = self.poll_top(source);
+            is_new |= is_other;
+            if news.is_some() {
+                return (is_new, news);
             }
         }
         (is_new, None)
@@ -273,19 +216,41 @@ impl Sources {
 
     fn poll_index(&mut self, source: usize) -> Option<News> {
         let index = &mut self.all[source].index;
-        let was_loading = index.loading.is_some();
-        let arrived = index.poll();
-        let is_over = was_loading && index.loading.is_none();
+        let result = take_done(&mut index.loading)?;
+        index.is_here |= result.is_ok();
+        index.problem = result.err().map(|why| why.to_string());
+        let why = index.problem.as_ref().filter(|_| index.is_refresh);
+        let news = why.map(|why| News::Problem(format!("Refresh failed: {why}")));
         let refresh_next = index.refresh_next;
-        if is_over {
-            // Even a failed one may have brought something.
-            self.edition += 1;
-            self.list_again(source);
-        }
-        if is_over && refresh_next {
+        // Even a failed one may have brought something.
+        self.edition += 1;
+        self.list_again(source);
+        if refresh_next {
             self.load_index(source, true);
         }
-        arrived.err().flatten()
+        news
+    }
+
+    fn poll_top(&mut self, source: usize) -> (bool, Option<News>) {
+        let top = &mut self.all[source].top;
+        let Some(result) = take_done(&mut top.loading) else {
+            return (false, None);
+        };
+        let is_asked = std::mem::take(&mut top.is_asked);
+        let (is_new, problem) = match result {
+            Ok(entries) => {
+                let is_new = top.entries.as_ref() != Some(&entries);
+                top.entries = Some(entries);
+                (is_new, None)
+            }
+            Err(why) => (false, Some(why.to_string())),
+        };
+        let why = problem.as_ref().filter(|_| is_asked);
+        let news = why.map(|why| News::Problem(format!("Could not open: {why}")));
+        top.problem = problem;
+        self.opened(source);
+        self.retry_index(source);
+        (is_new, news)
     }
 
     /// The top may be here because the index could be loaded after all.

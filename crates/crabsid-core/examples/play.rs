@@ -38,7 +38,7 @@ fn wait(session: &mut Session) -> Option<Duration> {
 
 /// Waits until the list of tunes is there.
 fn load(session: &mut Session) {
-    while session.sources().iter().any(|source| source.note.is_some()) {
+    while session.sources().iter().any(|source| source.is_loading) {
         let Some(again_in) = wait(session) else {
             return;
         };

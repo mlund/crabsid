@@ -116,11 +116,15 @@ fn draw_sources(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState
     panel.draw(frame, area, app.scheme(), &rows);
 }
 
-/// A tick box with what may be wrong.
+/// A tick box with how it is going.
 fn source_row(source: &SourceState) -> Row {
     let tick = if source.is_ticked { 'x' } else { ' ' };
+    let about = match source.is_loading {
+        true => Some("loading".into()),
+        false => source.note.clone(),
+    };
     Row {
-        about: source.note.clone(),
+        about,
         ..Row::new(&format!("[{tick}] {}", source.name), Kind::Tune)
     }
 }
@@ -931,13 +935,14 @@ mod tests {
     }
 
     macro_rules! source_row_tests {
-        ($($name:ident: $is_ticked:expr, $note:expr => $label:expr;)*) => {$(
+        ($($name:ident: $is_ticked:expr, $is_loading:expr, $note:expr => $label:expr;)*) => {$(
             #[test]
             fn $name() {
                 let note: Option<&str> = $note;
                 let source = SourceState {
                     name: "HVSC".into(),
                     is_ticked: $is_ticked,
+                    is_loading: $is_loading,
                     note: note.map(Into::into),
                 };
                 assert_eq!(label(&source_row(&source)), $label);
@@ -946,8 +951,9 @@ mod tests {
     }
 
     source_row_tests! {
-        ticked_source: true, None => "[x] HVSC";
-        source_with_a_problem: false, Some("no answer") => "[ ] HVSC - no answer";
+        ticked_source: true, false, None => "[x] HVSC";
+        source_on_its_way: true, true, Some("no answer") => "[x] HVSC - loading";
+        source_with_a_problem: false, false, Some("no answer") => "[ ] HVSC - no answer";
     }
 
     #[test]

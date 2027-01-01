@@ -365,7 +365,7 @@ mod tests {
     /// An app whose collections are ready, with one of them having an index.
     fn app_with_index(shelves: Vec<Box<dyn Collection>>) -> App {
         let mut app = App::new(config(Playlist::default(), shelves));
-        let is_loading = |it: &SourceState| it.note.as_deref() == Some("still loading");
+        let is_loading = |it: &SourceState| it.is_loading;
         update_until(&mut app, |app| {
             !app.session.sources().iter().any(is_loading)
         });

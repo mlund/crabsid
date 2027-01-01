@@ -151,9 +151,12 @@ fn sources_arrive_by_themselves() {
     );
     let notes = |session: &Session| {
         let sources = session.sources().into_iter();
-        sources.map(|it| it.note).collect::<Vec<_>>()
+        sources
+            .map(|it| (it.is_loading, it.note))
+            .collect::<Vec<_>>()
     };
-    let expected = [Some("still loading".into()), Some("broken".into()), None];
+    let broken = (false, Some("broken".into()));
+    let expected = [(true, None), broken.clone(), (false, None)];
     wait_until(|| {
         session.update();
         notes(&session) == expected
@@ -161,7 +164,7 @@ fn sources_arrive_by_themselves() {
     assert_eq!(names(&session), ["0 a", "0 b", "0 c*"]);
     gate.open();
     settle(&mut session);
-    assert_eq!(notes(&session), [None, Some("broken".into()), None]);
+    assert_eq!(notes(&session), [(false, None), broken, (false, None)]);
     // Nobody asked for it in particular.
     assert_eq!(session.take_notice(), None);
 }
@@ -367,7 +370,7 @@ fn music_from_the_top_goes_on_in_what_is_ticked_later() {
 
 #[test]
 fn source_that_fails_is_told_when_asked_for() {
-    let mut session = started(vec![Box::new(Failing), Shelf::plain("Ape", &["0 a"])], &[]);
+    let mut session = started(vec![Fake::failing(), Shelf::plain("Ape", &["0 a"])], &[]);
     settle(&mut session);
     assert_eq!(session.take_notice(), None);
     assert_eq!(session.sources()[0].note.as_deref(), Some("no answer"));
@@ -380,52 +383,66 @@ fn source_that_fails_is_told_when_asked_for() {
     }
 }
 
-/// As an archive without a network.
-struct Failing;
+/// Without tunes to load. Both are told how many indexes were loaded before.
+struct Fake {
+    list: fn(usize) -> io::Result<Vec<collection::Entry>>,
+    prepare: fn(usize) -> io::Result<()>,
+    indexes: std::sync::atomic::AtomicUsize,
+}
 
-impl Collection for Failing {
-    fn name(&self) -> &'static str {
-        "Failing"
+impl Fake {
+    fn boxed(
+        list: fn(usize) -> io::Result<Vec<collection::Entry>>,
+        prepare: fn(usize) -> io::Result<()>,
+    ) -> Box<dyn Collection> {
+        Box::new(Self {
+            list,
+            prepare,
+            indexes: 0.into(),
+        })
     }
-    fn list(&self, _: &str) -> io::Result<Vec<collection::Entry>> {
-        Err(io::Error::other("no answer"))
-    }
-    fn fetch(&self, _: &str) -> io::Result<crate::engine::Module> {
-        Err(io::Error::other("no answer"))
-    }
-    fn locate(&self, _: &str) -> Option<String> {
-        None
+
+    /// As an archive without a network.
+    fn failing() -> Box<dyn Collection> {
+        Self::boxed(|_| no_answer(), |_| Ok(()))
     }
 }
 
-/// Has another tune each time it is asked.
-struct Growing(std::sync::atomic::AtomicUsize, io::Result<()>);
+fn no_answer<T>() -> io::Result<T> {
+    Err(io::Error::other("no answer"))
+}
 
-impl Collection for Growing {
+/// One tune for each of the `indexes`.
+fn growing(indexes: usize) -> io::Result<Vec<collection::Entry>> {
+    let names = (0..indexes).map(|i| collection::Entry::at(&i.to_string(), Kind::Tune));
+    Ok(names.collect())
+}
+
+impl Collection for Fake {
     fn name(&self) -> &'static str {
-        "Growing"
+        "Fake"
     }
-    fn list(&self, folder: &str) -> io::Result<Vec<collection::Entry>> {
-        let count = self.0.load(std::sync::atomic::Ordering::SeqCst);
-        let names = (0..count).map(|i| collection::Entry::new(folder, &i.to_string(), Kind::Tune));
-        Ok(names.collect())
+    fn list(&self, _: &str) -> io::Result<Vec<collection::Entry>> {
+        (self.list)(self.indexes.load(std::sync::atomic::Ordering::SeqCst))
     }
     fn fetch(&self, _: &str) -> io::Result<crate::engine::Module> {
-        Err(io::ErrorKind::NotFound.into())
+        no_answer()
     }
     fn locate(&self, _: &str) -> Option<String> {
         None
     }
     fn prepare(&self, _: bool) -> io::Result<()> {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.1.as_ref().copied().map_err(|why| why.kind().into())
+        let before = self
+            .indexes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        (self.prepare)(before)
     }
 }
 
 #[test]
 fn refresh_shows_what_is_new_at_the_top() {
     for is_ticked in [true, false] {
-        let mut session = started(vec![Box::new(Growing(0.into(), Ok(())))], &[]);
+        let mut session = started(vec![Fake::boxed(growing, |_| Ok(()))], &[]);
         settle(&mut session);
         assert_eq!(names(&session), ["0"]);
         session.tick(0, is_ticked);
@@ -554,7 +571,7 @@ fn opened_row_keeps_the_cursor() {
 #[test]
 fn failure_of_a_source_left_behind_is_no_news() {
     let gate = Gate::default();
-    let late = Late(Box::new(Failing), gate.clone());
+    let late = Late(Fake::failing(), gate.clone());
     let mut session = started(vec![Box::new(late), Shelf::plain("Ape", &["0 a"])], &[]);
     session.tick_only(0);
     session.tick_only(1);
@@ -591,8 +608,7 @@ fn search_asked_for_tells_what_it_left_out() {
 // As when one file of a folder cannot be read.
 #[test]
 fn partly_failed_index_still_shows_what_is_new() {
-    let failed = Err(io::ErrorKind::PermissionDenied.into());
-    let mut session = started(vec![Box::new(Growing(0.into(), failed))], &[]);
+    let mut session = started(vec![Fake::boxed(growing, |_| no_answer())], &[]);
     settle(&mut session);
     let before = names(&session).len();
     session.refresh();
@@ -601,36 +617,13 @@ fn partly_failed_index_still_shows_what_is_new() {
     assert!(session.sources()[0].note.is_some());
 }
 
-/// Its first index fails, but not the next.
-struct Flaky(std::sync::atomic::AtomicUsize);
-
-impl Collection for Flaky {
-    fn name(&self) -> &'static str {
-        "Flaky"
-    }
-    fn list(&self, _: &str) -> io::Result<Vec<collection::Entry>> {
-        Ok(vec![collection::Entry::at("0 a", Kind::Tune)])
-    }
-    fn fetch(&self, _: &str) -> io::Result<crate::engine::Module> {
-        Err(io::ErrorKind::NotFound.into())
-    }
-    fn locate(&self, _: &str) -> Option<String> {
-        None
-    }
-    fn prepare(&self, _: bool) -> io::Result<()> {
-        match self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
-            0 => Err(io::Error::other("no answer")),
-            _ => Ok(()),
-        }
-    }
-}
-
 // Invariant: a source that works has no old error beside it.
 #[test]
 fn index_that_works_after_all_has_no_problem() {
-    let mut session = started(vec![Box::new(Flaky(0.into()))], &[]);
+    let prepare = |before| if before == 0 { no_answer() } else { Ok(()) };
+    let mut session = started(vec![Fake::boxed(|_| growing(1), prepare)], &[]);
     settle(&mut session);
-    assert_eq!(names(&session), ["0 a"]);
+    assert_eq!(names(&session), ["0"]);
     assert_eq!(session.sources()[0].note, None);
 }
 
