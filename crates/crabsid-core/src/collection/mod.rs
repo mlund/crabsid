@@ -359,6 +359,11 @@ pub mod testing {
             self.0.1.notify_all();
         }
 
+        /// Lets nobody through from now on.
+        pub fn close(&self) {
+            *self.0.0.lock().unwrap() = false;
+        }
+
         /// How many have come so far, whether they are through or not.
         pub fn guests(&self) -> usize {
             self.1.load(Ordering::SeqCst)

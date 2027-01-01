@@ -289,12 +289,8 @@ fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
                 format!("{} / {}", tune.subsong, tune.subsongs),
                 Style::default().fg(scheme.accent),
             ),
-            Span::styled("  ", Style::default()),
-            Span::styled(
-                kind.join(" \u{b7} "),
-                Style::default().fg(scheme.text_secondary),
-            ),
             status,
+            Span::styled(format!("  {}", kind.join(" \u{b7} ")), label),
         ]),
     ]
 }

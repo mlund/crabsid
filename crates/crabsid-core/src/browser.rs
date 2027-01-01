@@ -612,7 +612,7 @@ impl Browser {
         let Some((collection, path)) = known.or_else(|| places.first()) else {
             return folder_of(track.source()?).map(Into::into);
         };
-        let folder = folder_of(path).unwrap_or_default();
+        let (folder, _) = path.rsplit_once('/').unwrap_or_default();
         Some(crumbs(
             self.sources.collections()[*collection].name(),
             folder,
@@ -714,9 +714,13 @@ fn crumbs(name: &str, path: &str) -> String {
     steps.join(" \u{203a} ")
 }
 
-/// Without the name of the file at the end of a path or URL.
+/// The folder of a file on any system, or of a URL.
 fn folder_of(source: &str) -> Option<&str> {
-    source.rsplit_once(['/', '\\']).map(|(folder, _)| folder)
+    let query = source.contains("://").then(|| source.find(['?', '#']));
+    let path = &source[..query.flatten().unwrap_or(source.len())];
+    let end = path.rfind(['/', '\\'])?;
+    // The top has no other name.
+    Some(&path[..end.max(1)])
 }
 
 /// What to show for `item`.

@@ -90,6 +90,8 @@ struct Current {
     track: Track,
     /// Its file or URL.
     source: String,
+    /// That of the playlist it is from, if it still is there.
+    row: Option<usize>,
 }
 
 /// A track on its way.
@@ -181,7 +183,7 @@ impl Queue {
         let Self::Playlist { last, next, passed } = self else {
             return;
         };
-        let moved = |other: usize| (other != row).then(|| other - usize::from(other > row));
+        let moved = |other| without(row, other);
         *next -= usize::from(row < *next);
         *last = last.and_then(moved);
         *passed = passed.iter().filter_map(|it| moved(*it)).collect();
@@ -218,6 +220,11 @@ impl Queue {
             *row = moved;
         }
     }
+}
+
+/// Where the row `other` is once `row` is gone.
+fn without(row: usize, other: usize) -> Option<usize> {
+    (other != row).then(|| other - usize::from(other > row))
 }
 
 /// Play time, without pauses.
@@ -291,6 +298,7 @@ impl Sequencer {
                 let current = entry.map(|entry| Current {
                     track: Track::from_source(&entry.source),
                     source: entry.source.clone(),
+                    row: Some(index),
                 });
                 (Some(Queue::from(index)), Stage::Playing, None, current)
             }
@@ -355,8 +363,11 @@ impl Sequencer {
                 let source = module.source.clone();
                 let outcome = self.play(&module, pending.asked, pending.saved);
                 if outcome.is_ok() {
-                    let track = track.clone();
-                    self.current = Some(Current { track, source });
+                    self.current = Some(Current {
+                        track: track.clone(),
+                        source,
+                        row: self.queue_row(),
+                    });
                 }
                 outcome
             }
@@ -556,6 +567,7 @@ impl Sequencer {
     pub fn replace_playlist(&mut self, playlist: Playlist) -> bool {
         self.arrangement = Arrangement::plain(playlist.len());
         self.playlist = playlist;
+        self.move_current(|_| None);
         self.active = Some(Queue::Unplayed);
         self.asked = None;
         self.replaced = None;
@@ -623,6 +635,7 @@ impl Sequencer {
         for queue in self.queues() {
             queue.forget(row);
         }
+        self.move_current(|other| without(row, other));
         true
     }
 
@@ -635,6 +648,7 @@ impl Sequencer {
         for queue in self.queues() {
             queue.rearrange(&old, &new);
         }
+        self.move_current(|row| new.row_of(old.item(row)?));
     }
 
     /// Plays on in the order of `list` if the music comes from the same place.
@@ -740,8 +754,14 @@ impl Sequencer {
     /// The row of the playlist that the current tune is from, if it is. Unlike
     /// [`queue_row`](Self::queue_row), this never is an entry yet to arrive.
     pub fn playing_row(&self) -> Option<usize> {
-        let row = self.queue_row()?;
-        (self.entry(row)?.source == self.track()?.source()?).then_some(row)
+        self.current.as_ref()?.row
+    }
+
+    /// Keeps the current tune at its entry when the rows of the playlist move.
+    fn move_current(&mut self, moved: impl FnOnce(usize) -> Option<usize>) {
+        if let Some(current) = &mut self.current {
+            current.row = current.row.and_then(moved);
+        }
     }
 }
 
