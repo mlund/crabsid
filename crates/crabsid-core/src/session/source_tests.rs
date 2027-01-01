@@ -222,6 +222,12 @@ fn cursor_stays_when_others_are_ticked() {
     // It is gone, so the cursor can only stay near.
     tick(&mut session, 1, false);
     assert_eq!(selected(&session).as_deref(), Some("0 c*"));
+    // With nothing left, it starts anew in the first row.
+    tick(&mut session, 0, false);
+    for (source, expected) in [(1, "a"), (0, "b")] {
+        tick(&mut session, source, true);
+        assert_eq!(selected(&session).as_deref(), Some(expected));
+    }
 }
 
 #[test]
@@ -374,6 +380,10 @@ fn source_that_fails_is_told_when_asked_for() {
     settle(&mut session);
     assert_eq!(session.take_notice(), None);
     assert_eq!(session.sources()[0].note.as_deref(), Some("no answer"));
+    for is_ticked in [false, true] {
+        tick(&mut session, 0, is_ticked);
+        assert_eq!(session.take_notice(), None);
+    }
     for _ in 0..2 {
         session.tick_only(0);
         settle(&mut session);
@@ -646,4 +656,39 @@ fn folder_from_the_results_leads_back_to_them() {
     tick(&mut session, 1, false);
     assert_eq!(session.view().title, "Search: 0 (3 found)");
     assert_eq!(found_in(&session), ["Shelf"]);
+}
+
+#[test]
+fn cancelled_search_keeps_earlier_results() {
+    let mut session = open();
+    search(&mut session, "0");
+    session.search("x");
+    assert!(session.cancel());
+    settle(&mut session);
+    assert_eq!(session.view().title, "Search: 0 (6 found)");
+}
+
+// Invariant: nothing is loaded or looked up again without a reason.
+#[test]
+fn what_is_known_is_not_asked_again() {
+    let gate = Gate::default();
+    gate.open();
+    let late = Late(Shelf::plain("Late", &["0 a"]), gate.clone());
+    let shelf = Shelf::gated("Shelf", &["b/0 x"], &gate);
+    let mut session = started(vec![Box::new(late), shelf], &[]);
+    settle(&mut session);
+    let listed = gate.guests();
+    for is_ticked in [false, true] {
+        tick(&mut session, 0, is_ticked);
+    }
+    assert_eq!(gate.guests(), listed);
+
+    session.add("Shelf://b/0 x", None);
+    session.sort_playlist(Some(Order {
+        by: Column::Title,
+        is_reversed: false,
+    }));
+    let lookups = gate.lookups();
+    enter(&mut session, "b");
+    assert_eq!(gate.lookups(), lookups);
 }

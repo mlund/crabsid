@@ -453,7 +453,7 @@ impl Browser {
             left_out,
         } = results;
         // New results take the place of old ones.
-        if !self.is_asked && self.is_repeat(list.place()) {
+        if self.is_repeat(list.place()) {
             // It is no news then.
             let left_out = left_out.map(|it| format!("Not searched: {it}"));
             self.renew(list, left_out.or(note), sorting);
@@ -473,14 +473,15 @@ impl Browser {
         here.replace(list, sorting);
     }
 
-    /// Whether `place` has results for what is on screen already.
+    /// Whether `place` has the results on screen, searched again because of a tick. Going
+    /// anywhere else would have stopped that.
     fn is_repeat(&self, place: &Place) -> bool {
-        matches!(place, Place::Results { .. }) && self.here().list.place().is_like(place)
+        !self.is_asked && matches!(place, Place::Results { .. })
     }
 
     /// Tells why there is nothing to search in. What was found in other sources goes.
     fn show_none(&mut self, place: Place, why: &io::Error) -> Option<String> {
-        if !self.is_asked && self.is_repeat(&place) {
+        if self.is_repeat(&place) {
             let note = format!("Not searched: {why}");
             self.renew(List::new(place, vec![]), Some(note), None);
             return None;
@@ -630,7 +631,6 @@ impl Listing {
         let is_moved = self.selected.is_some();
         (self.list, self.sorting) = (list, sorting);
         if is_moved {
-            let row = row.filter(|_| self.list.len() > 0);
             let nearest = row.map(|row| self.list.arrangement().nearest(row));
             self.selected = moved.or(nearest);
         }
