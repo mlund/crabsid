@@ -76,6 +76,9 @@ enum Queue {
         last: Option<usize>,
         /// The entry to play next; past the end once the last has played.
         next: usize,
+        /// Entries whose turn was over although they never played, as the user gave them
+        /// up.
+        passed: Vec<usize>,
     },
     /// The row of the latest one that played, or was about to.
     Listing { list: List, row: usize },
@@ -116,6 +119,7 @@ impl Queue {
         Self::Playlist {
             last: Some(row),
             next: row + 1,
+            passed: vec![],
         }
     }
 
@@ -133,41 +137,45 @@ impl Queue {
         if self.next() != Some(row) {
             return;
         }
-        let last = match *self {
-            Self::Playlist { last, .. } => last,
-            _ => None,
+        if let Self::Playlist { next, passed, .. } = self {
+            *next += 1;
+            passed.push(row);
+            return;
+        }
+        *self = Self::Playlist {
+            last: None,
+            next: row + 1,
+            passed: vec![row],
         };
-        let next = row + 1;
-        *self = Self::Playlist { last, next };
     }
 
     /// Keeps its place although the playlist entry in `row` is gone.
     fn forget(&mut self, row: usize) {
-        let Self::Playlist { last, next } = self else {
+        let Self::Playlist { last, next, passed } = self else {
             return;
         };
-        if row < *next {
-            *next -= 1;
-        }
-        *last = match *last {
-            Some(last) if last == row => None,
-            Some(last) if last > row => Some(last - 1),
-            other => other,
-        };
+        let moved = |other: usize| (other != row).then(|| other - usize::from(other > row));
+        *next -= usize::from(row < *next);
+        *last = last.and_then(moved);
+        *passed = passed.iter().filter_map(|it| moved(*it)).collect();
     }
 
     /// Goes on after the same entry of the playlist when its rows have moved from `old` to
     /// `new`. If that entry is gone, the next one stays the next.
     fn rearrange(&mut self, old: &Arrangement, new: &Arrangement) {
-        let Self::Playlist { last, next } = self else {
+        let Self::Playlist { last, next, passed } = self else {
             return;
         };
         let moved = |row: usize| new.row_of(old.item(row)?);
         *last = last.and_then(moved);
+        *passed = passed.iter().filter_map(|it| moved(*it)).collect();
         *next = match *last {
             Some(last) => last + 1,
             None => moved((*next).min(old.len().saturating_sub(1))).unwrap_or(0),
         };
+        while passed.contains(next) {
+            *next += 1;
+        }
     }
 
     /// Goes on in `list` if that is where the music comes from and still has the tune.

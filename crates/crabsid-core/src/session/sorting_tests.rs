@@ -9,6 +9,14 @@ use super::*;
 use crate::arrangement::Column;
 use crate::collection::testing::{Gate, Shelf, TempFolder};
 use proptest::prelude::*;
+use retro_catalog::Source;
+
+const SONGLENGTHS: &str = "[Database]
+; /MUSICIANS/X/Zed/1.sid
+00112233445566778899aabbccddeeff=0:10
+; /MUSICIANS/X/Ann/2.sid
+00112233445566778899aabbccddeefe=0:10
+";
 
 const fn by(by: Column) -> Option<Order> {
     Some(Order {
@@ -309,6 +317,30 @@ fn playlist_goes_on_after_its_current_entry_was_removed() {
     assert_eq!(next(&mut session, 2), ["0 c", "0 a"]);
 }
 
+// Invariant: what the user gave up does not come back by sorting.
+#[test]
+fn passed_entry_stays_passed() {
+    let orders = [by(Column::Title), down(Column::Title), None];
+    for count in 1..=orders.len() {
+        let mut session = with_playlist(&["0 b", "0 a", "0 c", "0 d", "0 e"]);
+        play_entry(&mut session, "0 b");
+        session.play_entry(1);
+        session.cancel();
+        // Goes, and the others keep their places.
+        session.remove_entry(4);
+        for order in &orders[..count] {
+            session.sort_playlist(*order);
+        }
+        let expected = match count {
+            1 => ["0 c", "0 d"],
+            // After "0 b" comes only the one given up, as the last.
+            2 => ["0 a", "0 a"],
+            _ => ["0 c", "0 d"],
+        };
+        assert_eq!(next(&mut session, 2), expected, "{count}");
+    }
+}
+
 #[test]
 fn unplayed_playlist_starts_at_its_first_row() {
     let shelf = Shelf::with_index("Shelf", &["0 b", "0 a"]);
@@ -389,6 +421,43 @@ fn late_details_sort_again() {
     settle(&mut session);
     assert_eq!(on_screen(&session), ["0 2 by ann", "0 1 by zed"]);
     assert_eq!(playlist(&session), ["0 2 by ann", "0 1 by zed"]);
+}
+
+// As without a start that loads them.
+#[test]
+fn index_that_comes_with_a_folder_sorts_again() {
+    let folder = TempFolder::new();
+    folder.write("DOCUMENTS/Songlengths.md5", SONGLENGTHS);
+    folder.write("DOCUMENTS/STIL.txt", "");
+    let root = format!("file://{}", folder.path().display());
+    let tunes = ["Zed/1.sid", "Ann/2.sid"];
+    let mut entries = Playlist::default();
+    for tune in tunes {
+        entries.add(&format!("{root}/MUSICIANS/X/{tune}"), None);
+    }
+    let archive = Archive::new("HVSC", &root, Source::hvsc);
+    let (collections, finder) = collection::open(vec![archive], None);
+    let mut session = Session::assemble(Parts {
+        player: Player::new(Box::new(|_, _| Err(EngineError::UnknownFormat))),
+        collections,
+        finder: Some(finder),
+        playlist: entries,
+        default_length: Duration::from_secs(1),
+        start: sequencer::Start::Idle,
+        plays_on: false,
+    });
+    session.sort_playlist(by(Column::Author));
+    assert_eq!(playlist(&session), ["1.sid", "2.sid"]);
+    session.open_selected();
+    settle(&mut session);
+    let authors = session
+        .playlist_rows(0..2)
+        .into_iter()
+        .map(|row| row.author);
+    assert_eq!(
+        authors.collect::<Vec<_>>(),
+        [Some("Ann".into()), Some("Zed".into())]
+    );
 }
 
 // Invariant: a frame costs only the rows on screen.

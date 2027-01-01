@@ -37,7 +37,7 @@ pub struct Browser {
     tune: Option<Loading<Track, Module>>,
     /// The order that the user wants things in.
     order: Option<Order>,
-    /// Counts the indexes that arrived, as each may change what is known.
+    /// Counts what may have changed what is known, such as an index that arrives.
     edition: usize,
     /// What is on screen, in its new order.
     sorted: Option<Resorting>,
@@ -63,13 +63,18 @@ struct Index {
     refresh_next: bool,
     /// Why there is none.
     problem: Option<String>,
+    /// Whether it has been loaded.
+    is_here: bool,
 }
 
 impl Index {
     fn poll(&mut self) -> Option<News> {
         match self.loading.take()?.poll() {
             Err(loading) => self.loading = Some(loading),
-            Ok(Ok(())) => self.problem = None,
+            Ok(Ok(())) => {
+                self.problem = None;
+                self.is_here = true;
+            }
             Ok(Err(why)) => {
                 let news = News::Problem(format!("Refresh failed: {why}"));
                 self.problem = Some(why.to_string());
@@ -428,6 +433,12 @@ impl Browser {
                 return None;
             }
         };
+        if let Place::Folder { collection, .. } = place
+            && !self.indexes[collection].is_here
+        {
+            // It may have loaded the index to look in.
+            self.edition += 1;
+        }
         let is_search = matches!(place, Place::Results { .. });
         let problem = match results {
             Ok((results, sorting)) => self

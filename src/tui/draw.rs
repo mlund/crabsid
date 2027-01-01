@@ -710,7 +710,10 @@ fn centered_rect(percent_x: u16, percent_y: u16, area: Rect) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TuiConfig;
     use super::*;
+    use crabsid_core::Playlist;
+    use crabsid_core::testing::{First, Shelf, session, wait_until};
     use ratatui::{Terminal, backend::TestBackend};
 
     macro_rules! scope_grid_tests {
@@ -808,6 +811,48 @@ mod tests {
         ];
         for line in expected {
             assert!(screen.contains(line), "{screen}");
+        }
+    }
+
+    /// The screen of an app in a folder, with both panels sorted by author.
+    fn sorted_screen() -> String {
+        const TUNES: [&str; 3] = ["0 one by Zed", "0 two by Ann", "0 three"];
+        let mut playlist = Playlist::default();
+        for tune in TUNES {
+            playlist.add(&format!("Shelf://{tune}"), None);
+        }
+        let shelf = Shelf::with_index("Shelf", &TUNES);
+        let mut app = App::new(TuiConfig {
+            session: session(playlist, vec![shelf], First::Idle),
+            color_scheme: 0,
+        });
+        let order = Some(Order {
+            by: Column::Author,
+            is_reversed: false,
+        });
+        app.session.open_selected();
+        app.session.sort(order);
+        app.session.sort_playlist(order);
+        wait_until(|| {
+            app.update();
+            let first = app.session.rows(0..1);
+            !app.session.view().is_top && first[0].title.contains("Ann")
+        });
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        terminal.draw(|frame| draw(frame, &mut app)).unwrap();
+        terminal.backend().to_string()
+    }
+
+    #[test]
+    fn panels_show_their_rows_in_order() {
+        let screen = sorted_screen();
+        let panel = |line: &str| line.chars().skip(1).take(32).collect::<String>();
+        let lines: Vec<_> = screen.lines().map(panel).collect();
+        for top in [1, 11] {
+            assert!(lines[top].contains("0 two by Ann* - Ann"), "{screen}");
+            assert!(lines[top + 1].contains("0 one by Zed* - Zed"), "{screen}");
+            assert!(lines[top + 2].contains("0 three*"), "{screen}");
+            assert!(lines[top + 8].ends_with(" by author ┘"), "{screen}");
         }
     }
 
