@@ -870,7 +870,11 @@ fn columns_are_there_from_the_start() {
     });
     assert!(!app.is_playlist());
     fit(&mut app, 80, 24);
-    assert!(screen(&app, 80, 24).contains("Author (3)"));
+    // Their names follow when the source has loaded.
+    wait_until(|| {
+        app.update();
+        screen(&app, 80, 24).contains("Author (3)")
+    });
     assert!(app.session.source().is_some());
 }
 
