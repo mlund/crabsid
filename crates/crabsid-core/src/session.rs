@@ -11,6 +11,7 @@ use crate::arrangement::{Arrangement, Order, Row};
 use crate::browser::{Browser, News, Sorting, View};
 use crate::collection::{self, Archive, Collection, Finder, Kind, LocalFiles};
 use crate::engine::{EngineError, Frame, TuneInfo, Voices};
+use crate::facets::{Facet, FacetView, Name};
 use crate::platform;
 use crate::player::Player;
 use crate::playlist::{Playlist, PlaylistEntry};
@@ -569,6 +570,36 @@ impl Session {
         self.browser.sort(order);
     }
 
+    /// Whether to offer names to narrow the list by. What was picked is in force only
+    /// then, so turn it off when they are out of sight.
+    pub fn show_facets(&mut self, is_on: bool) {
+        self.browser.show_facets(is_on);
+    }
+
+    /// `None` where there are no names, as in a folder, or while they are being
+    /// collected.
+    pub fn facet(&self, facet: Facet) -> Option<FacetView> {
+        self.browser.facet(facet)
+    }
+
+    /// Those of `rows` that the [`facet`](Self::facet) has.
+    pub fn names(&self, facet: Facet, rows: Range<usize>) -> Vec<Name> {
+        self.browser.names(facet, rows)
+    }
+
+    /// Leaves only tunes with the name in `row`, or the last one if there are fewer. It
+    /// lasts for what is shown later, but where no tune has it, it counts as
+    /// [`Name::All`].
+    pub fn pick(&mut self, facet: Facet, row: usize) {
+        self.browser.pick(facet, row);
+    }
+
+    /// Picks the first name that starts with `text`, in any case. Says whether there is
+    /// any.
+    pub fn jump(&mut self, facet: Facet, text: &str) -> bool {
+        self.browser.jump(facet, text)
+    }
+
     /// Selects a row of the [`view`](Self::view), or its last one if there are
     /// fewer.
     pub fn select(&mut self, row: usize) {
@@ -732,6 +763,8 @@ fn start_first(
     Ok(row)
 }
 
+#[cfg(test)]
+mod facet_tests;
 #[cfg(test)]
 mod playing_tests;
 #[cfg(test)]
