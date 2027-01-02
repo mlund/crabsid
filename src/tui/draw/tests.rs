@@ -639,3 +639,32 @@ fn anything_can_be_drawn_at_any_size() {
         }
     }
 }
+
+// Invariant: an album is told once, in its column or else after the title.
+#[test]
+fn hidden_albums_follow_the_title() {
+    let shelf = Shelf::with_index("Shelf", &["0 a in Game"]);
+    let app = with(Playlist::default(), vec![shelf]);
+    let after_title = |width| screen(&app, width, 24).contains("0 a in Game* - Game");
+    assert!(after_title(50) && !after_title(100));
+    assert!(screen(&app, 100, 24).contains(" Game  "));
+}
+
+// Titles are more useful than sources where there is no room for both.
+#[test]
+fn hidden_sources_leave_titles_alone() {
+    let shelves = ["One", "Two"].map(|name| Shelf::with_index(name, &["0 a"]));
+    let app = with(Playlist::default(), shelves.into());
+    let screen = screen(&app, 80, 24);
+    assert!(
+        screen.contains("0 a*") && !screen.contains("0 a* -"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn player_names_the_author_from_the_list() {
+    let screen = after(&[KeyCode::Enter], 80, 24);
+    let player: Vec<_> = screen.lines().take(2).collect();
+    assert!(player[1].contains("Zed"), "{screen}");
+}

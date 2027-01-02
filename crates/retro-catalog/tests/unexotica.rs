@@ -696,3 +696,30 @@ fn albums_share_songs() {
         assert!(tune.id.to_string().contains(&archive));
     }
 }
+
+// Invariant: a song that is only known by its checksum is looked for in its archive, and
+// anything else there is refused.
+#[test]
+fn checksums_lead_to_archives() {
+    let unexotica = Unexotica::new(Cautious);
+    let checksum = unexotica.search(&Query::new("starlord mars1")).tunes[0].checksum;
+    let id: TuneId = format!("md5:{}", checksum.unwrap()).parse().unwrap();
+    let host = serving(archive(&[("Starlord/mars1.dat", b"other music")]));
+    // Nobody can make up music with the checksum of another, but the archive is opened.
+    assert!(now(Unexotica::new(&host).catalog.load(&id)).is_err());
+    assert_eq!(host.all_kept().len(), 1);
+}
+
+// Invariant: a song that is newer than the list is known by its path.
+#[test]
+fn unlisted_songs_have_names() {
+    let unexotica = Unexotica::new(Cautious);
+    let id = unexotica
+        .catalog
+        .at(&unexotica.source, &lord("Starlord/mod.new"));
+    let tune = unexotica.catalog.tune(&id.unwrap()).unwrap();
+    assert_eq!(
+        (&*tune.title, tune.album.as_deref()),
+        ("new", Some(LORD_NAME))
+    );
+}

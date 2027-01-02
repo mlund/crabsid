@@ -48,22 +48,33 @@ fn main() {
         let path = file.strip_prefix(root).expect("a file below it");
         let path = path.to_str().expect("a readable path").replace('\\', "/");
         let bytes = fs::read(&file).expect("a readable file");
-        let album = albums.get(&Checksum::of(&bytes));
-        if let Some(album) = album.filter(|_| catalog.at(&modland, &path).is_some()) {
-            println!("{path}\t{album}");
+        let known = albums.get(&Checksum::of(&bytes));
+        if let Some(known) = known.filter(|_| catalog.at(&modland, &path).is_some()) {
+            println!("{path}\t{}", best(known, &path));
         }
     }
 }
 
-/// The first album that has each song.
-fn albums() -> HashMap<Checksum, String> {
+/// The longest of the `albums` that is in the `path` of their song, or else the first.
+fn best<'a>(albums: &'a [String], path: &str) -> &'a str {
+    let letters = |name: &str| -> String {
+        let letters = name.chars().filter(|it| it.is_alphanumeric());
+        letters.flat_map(char::to_lowercase).collect()
+    };
+    let path = letters(path);
+    let named = albums.iter().filter(|album| path.contains(&letters(album)));
+    named.max_by_key(|album| album.len()).unwrap_or(&albums[0])
+}
+
+/// Every album that has each song.
+fn albums() -> HashMap<Checksum, Vec<String>> {
     let mut catalog = Catalog::new(Nothing);
     catalog.add(Source::unexotica("nowhere", |_, _| Verdict::No));
     let songs = catalog.search(&Query::default(), usize::MAX);
     let songs = songs.expect("bundled songs").tunes.into_iter();
-    let mut albums = HashMap::new();
+    let mut albums: HashMap<_, Vec<_>> = HashMap::new();
     for (checksum, album) in songs.filter_map(|song| Some((song.checksum?, song.album?))) {
-        albums.entry(checksum).or_insert(album);
+        albums.entry(checksum).or_default().push(album);
     }
     albums
 }

@@ -125,6 +125,11 @@ impl Source {
         !matches!(self.kind, Kind::Archive(_) | Kind::Unexotica(_))
     }
 
+    /// Whether its tunes are in archives, so that none has an address to download.
+    pub(crate) const fn is_packed(&self) -> bool {
+        matches!(self.kind, Kind::Unexotica(_))
+    }
+
     fn new(root: &str, kind: Kind) -> Self {
         Self {
             id: SourceId::new(root.trim_end_matches('/')),

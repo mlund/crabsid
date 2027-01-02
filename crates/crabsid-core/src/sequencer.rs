@@ -82,7 +82,12 @@ enum Queue {
         passed: Vec<usize>,
     },
     /// The row of the latest one that played, or was about to.
-    Listing { list: List, row: usize },
+    Listing {
+        list: List,
+        row: usize,
+        /// The last one on screen without the tune, as looking for it is slow.
+        without: Option<List>,
+    },
 }
 
 /// What the player has.
@@ -209,15 +214,24 @@ impl Queue {
 
     /// Goes on in `list` if that is where the music comes from and still has the tune.
     fn follow(&mut self, list: &List) {
-        let Self::Listing { list: old, row } = self else {
+        let Self::Listing {
+            list: old,
+            row,
+            without,
+        } = self
+        else {
             return;
         };
-        if !old.place().is_like(list.place()) || old.is(list) {
+        let is_known = without.as_ref().is_some_and(|it| it.shares_items(list));
+        if is_known || !old.place().is_like(list.place()) || old.is(list) {
             return;
         }
         if let Some(moved) = old.track(*row).and_then(|track| list.row_of(&track)) {
             *old = list.clone();
             *row = moved;
+            *without = None;
+        } else {
+            *without = Some(list.clone());
         }
     }
 }
@@ -426,7 +440,7 @@ impl Sequencer {
                 let pending = Pending::entry(self.entry(row)?);
                 (pending, Cue::Entry(row))
             }
-            Queue::Listing { list, row } => {
+            Queue::Listing { list, row, .. } => {
                 let from = list.track(*row)?;
                 let (next, track) = list.after(*row)?;
                 *row = next;
@@ -506,7 +520,11 @@ impl Sequencer {
             Choice::Listing { list, row } => {
                 let track = list.track(row)?;
                 Pending {
-                    chosen: Some(Queue::Listing { list, row }),
+                    chosen: Some(Queue::Listing {
+                        list,
+                        row,
+                        without: None,
+                    }),
                     ..Pending::new(track)
                 }
             }
@@ -916,6 +934,23 @@ mod tests {
         assert_eq!(desk.next(), "two");
         assert_eq!(desk.sequencer.info().subsong, 2);
         assert_eq!(desk.next(), "b");
+    }
+
+    // Invariant: the music goes on where it was while the list on screen lacks the tune,
+    // and follows as soon as one has it.
+    #[test]
+    fn lists_without_the_tune_are_left_alone() {
+        let mut desk = Desk::with(&[], Start::Idle);
+        desk.choose_in(&["a", "b"], 0);
+        desk.arrive().unwrap();
+        let without = List::of_tunes("folder", &["x", "y"]);
+        for _ in 0..2 {
+            desk.sequencer.follow(&without);
+        }
+        assert_eq!(desk.next(), "b");
+        desk.sequencer
+            .follow(&List::of_tunes("folder", &["b", "z"]));
+        assert_eq!(desk.next(), "z");
     }
 
     // Invariant: the end of a tune moves on once, however long loading takes.

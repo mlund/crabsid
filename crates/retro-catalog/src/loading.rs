@@ -6,7 +6,7 @@
 use crate::names::Target;
 use crate::sid::is_sid;
 use crate::table::name;
-use crate::{Catalog, Checksum, Host, Loaded, Source, SourceId, TuneId, wrong};
+use crate::{Catalog, Checksum, Host, Loaded, Location, Source, SourceId, TuneId, wrong};
 use std::io;
 
 /// One of several places with the same file.
@@ -38,7 +38,10 @@ impl<H: Host> Catalog<H> {
         let copies = self.copies(checksum);
         let (copy, bytes) = match self.at_hand(&copies, checksum).await {
             Some(found) => found,
-            None => self.download_exact(&copies, checksum).await?,
+            None => match self.download_exact(&copies, checksum).await {
+                Ok(found) => found,
+                Err(why) => return self.load_packed(checksum).await.ok_or(why),
+            },
         };
         Ok(loaded(best_origin(&copies, copy), bytes))
     }
@@ -59,9 +62,27 @@ impl<H: Host> Catalog<H> {
         Ok(loaded(address, bytes))
     }
 
-    /// Everywhere that a file with this checksum is known to be.
+    /// What has this checksum, from the first archive that can be had.
+    async fn load_packed(&self, checksum: Checksum) -> Option<Loaded> {
+        for place in self.index().locations(checksum) {
+            let Some(source) = self.source(&place.source).filter(|it| it.is_packed()) else {
+                continue;
+            };
+            let loaded = source.load(&self.host, &place.path).await;
+            if let Some(Ok(loaded)) = loaded
+                && loaded.checksum == checksum
+            {
+                return Some(loaded);
+            }
+        }
+        None
+    }
+
+    /// Everywhere that a file with this checksum is known to be, by itself.
     fn copies(&self, checksum: Checksum) -> Vec<Copy> {
+        let is_packed = |it: &Location| self.source(&it.source).is_some_and(Source::is_packed);
         let locations = self.index().locations(checksum).into_iter();
+        let locations = locations.filter(|it| !is_packed(it));
         let copies = locations.map(|it| Copy {
             is_local: self.source(&it.source).is_some_and(Source::is_local),
             address: it.origin,

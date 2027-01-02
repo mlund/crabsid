@@ -8,9 +8,9 @@ use crate::namesakes::{namesakes, stem};
 use crate::table::name;
 use crate::unzip::unzip;
 use crate::{File, Layout, Names, Platform};
-use std::collections::{HashMap, HashSet};
-use std::io;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
+use std::{io, mem};
 
 /// The list of all files, and the only one in its archive.
 const LIST: &str = "allmods.zip";
@@ -71,14 +71,16 @@ impl Layout for Modland {
 
     /// Tunes of one composer that start with the same name are from the same game.
     fn compare(&self, tunes: &mut [Names]) {
-        let shared = shared_starts(tunes);
+        let games = games(tunes);
         for tune in tunes {
-            let Some((start, rest)) = game_and_part(tune, &shared) else {
-                continue;
-            };
-            let (start, rest) = (start.to_string(), rest.to_string());
-            tune.album.get_or_insert(start);
-            tune.title = rest;
+            let start = start_of(tune);
+            let game = start.as_ref().and_then(|start| games.get(start));
+            if let Some(game) = game.filter(|game| game.is_better_for(tune)) {
+                tune.album = Some(game.name.clone());
+            }
+            let is_of_game = game.is_some_and(|it| tune.album.as_ref() == Some(&it.name));
+            let part = part(tune, is_of_game).map(Into::into);
+            tune.title = part.unwrap_or_else(|| mem::take(&mut tune.title));
         }
     }
 
@@ -99,39 +101,82 @@ impl Layout for Modland {
     }
 }
 
-/// A composer with a start of titles, both in simple letters.
+/// A composer with the start of a title, both in simple letters.
 type Start = (String, String);
 
-fn start_of(tune: &Names, start: &str) -> Start {
-    let author = tune.author.as_deref().unwrap_or_default();
-    (letters(author), letters(start))
+/// `None` if the title has no parts, or starts with the composer.
+fn start_of(tune: &Names) -> Option<Start> {
+    let (start, _) = tune.title.split_once(PART)?;
+    let author = letters(tune.author.as_deref().unwrap_or_default());
+    let start = letters(start);
+    (!start.is_empty() && start != author).then_some((author, start))
 }
 
-/// The starts that several `tunes` have, other than the composer's own name.
-fn shared_starts(tunes: &[Names]) -> HashSet<Start> {
-    let (mut once, mut shared) = (HashSet::new(), HashSet::new());
-    for tune in tunes {
-        let Some((start, _)) = tune.title.split_once(PART) else {
-            continue;
+/// What tunes with the same start are from.
+struct Game {
+    name: String,
+    /// Whether a list or a folder has the name, and not only the titles.
+    is_listed: bool,
+}
+
+impl Game {
+    /// Than the album that `tune` has. One that fits its title stays, as of a sequel.
+    fn is_better_for(&self, tune: &Names) -> bool {
+        let (Some(album), Some((_, start))) = (&tune.album, start_of(tune)) else {
+            return true;
         };
-        let start = start_of(tune, start);
-        let is_name = !start.1.is_empty() && start.0 != start.1;
-        if is_name && !once.insert(start.clone()) {
-            shared.insert(start);
+        self.is_listed && !is_about(&letters(album), &start)
+    }
+}
+
+/// Every start that tells a game: one that is in a known album, or that several have.
+fn games(tunes: &[Names]) -> HashMap<Start, Game> {
+    let mut alike: HashMap<Start, Vec<&Names>> = HashMap::new();
+    for tune in tunes {
+        if let Some(start) = start_of(tune) {
+            alike.entry(start).or_default().push(tune);
         }
     }
-    shared
+    let games = alike.into_iter();
+    games
+        .filter_map(|(start, tunes)| Some((game(&start.1, &tunes)?, start)))
+        .map(|(game, start)| (start, game))
+        .collect()
 }
 
-/// The title of `tune` in two, if it starts with its album or a start that is `shared`.
-fn game_and_part<'a>(tune: &'a Names, shared: &HashSet<Start>) -> Option<(&'a str, &'a str)> {
-    let Some(album) = &tune.album else {
-        let parts = tune.title.split_once(PART)?;
-        return shared.contains(&start_of(tune, parts.0)).then_some(parts);
-    };
-    let ends = tune.title.match_indices(PART).map(|(at, _)| at);
-    let mut parts = ends.map(|end| (&tune.title[..end], &tune.title[end + PART.len()..]));
-    parts.find(|(start, _)| letters(start) == letters(album))
+/// What all `tunes` with this `start` are from. The same file may be in several games, so
+/// most of them decide.
+fn game(start: &str, tunes: &[&Names]) -> Option<Game> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    let albums = tunes.iter().filter_map(|tune| tune.album.as_deref());
+    for album in albums.filter(|album| is_about(&letters(album), start)) {
+        *counts.entry(album).or_default() += 1;
+    }
+    let listed = counts.into_iter().max_by_key(|(_, count)| *count);
+    let listed = listed.map(|(album, _)| album);
+    let title = || tunes[0].title.split_once(PART).map(|(start, _)| start);
+    let name = listed.or_else(|| title().filter(|_| tunes.len() > 1))?;
+    Some(Game {
+        name: name.to_string(),
+        is_listed: listed.is_some(),
+    })
+}
+
+/// Whether `album` may be a longer or the same name for what titles `start` with.
+fn is_about(album: &str, start: &str) -> bool {
+    /// Fewer letters are in too many names.
+    const TELLING: usize = 4;
+    album == start || start.len() >= TELLING && album.contains(start)
+}
+
+/// The title without the album it starts with, or without its first part if that
+/// `is_game`.
+fn part(tune: &Names, is_game: bool) -> Option<&str> {
+    let album = letters(tune.album.as_deref()?);
+    let mut parts = tune.title.match_indices(PART).map(|(at, _)| at);
+    let end = parts.find(|end| letters(&tune.title[..*end]) == album);
+    let first = || tune.title.find(PART).filter(|_| is_game);
+    Some(&tune.title[end.or_else(first)? + PART.len()..])
 }
 
 /// A name without what people write in different ways.

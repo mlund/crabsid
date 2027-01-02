@@ -243,6 +243,12 @@ impl Browser {
         if basis.0 != self.sources.ticked() {
             return None;
         }
+        // Or the rows would jump back to an order that the user has left.
+        let order = |sorting: Sorting| sorting.map(|(order, _)| order);
+        if order(sorting) != order(self.sorting()) {
+            self.gathered = None;
+            return None;
+        }
         match result {
             Ok(list) => self.trail[0].replace(list, sorting),
             Err(why) => return Some(News::Problem(format!("Could not list: {why}"))),
@@ -913,6 +919,7 @@ pub mod testing {
 mod tests {
     use super::testing::{arrival, enter, go_to, rows, search, settle, start_selected};
     use super::*;
+    use crate::arrangement::Column;
     use crate::collection::testing::{Gate, Shelf, wait_until};
     use crate::collection::{Found, Gap, Hit, TuneId};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1461,6 +1468,35 @@ mod tests {
         assert_screen!(browser, "A", all[..2], Some(0));
     }
 
+    // Invariant: rows never go back to an order that the user has left.
+    #[test]
+    fn lists_arrive_in_the_latest_order() {
+        let shelves = vec![
+            Shelf::with_index("A", &["b", "a"]),
+            Shelf::with_index("B", &["d", "c"]),
+        ];
+        let finder = FakeFinder {
+            members: 2,
+            hits: vec![(0, "b"), (0, "a"), (1, "d"), (1, "c")],
+            gaps: vec![],
+            searches: Arc::default(),
+        };
+        let mut browser = Browser::new(shelves, &[]).with_finder(Box::new(finder));
+        prepare(&mut browser);
+        go_to(&mut browser, 0);
+        browser.tick(1, true);
+        browser.sort(Some(Order {
+            by: Column::Title,
+            is_reversed: false,
+        }));
+        poll_until(&mut browser, |browser| {
+            let rows = rows(browser);
+            let is_new = rows.len() == 4;
+            assert!(!is_new || rows.is_sorted(), "{rows:?}");
+            is_new
+        });
+    }
+
     // Invariant: a tune is the same row whether it was found or browsed to.
     #[test]
     fn cursor_follows_found_tunes_in_their_folder() {
@@ -1507,6 +1543,27 @@ mod tests {
         left_out: [gap(1, true)] => Some("B"), None;
         one_of_each:
             [gap(0, false), gap(1, true)] => Some("B"), Some("Partly searched: A");
+    }
+
+    macro_rules! top_tests {
+        ($($name:ident: $gaps:expr => $expected:expr;)*) => {$(
+            // Invariant: what an index does not have yet is listed from the source itself,
+            // and nothing is there twice.
+            #[test]
+            fn $name() {
+                let (mut browser, _) = browser_with(&[(0, "found")], &$gaps);
+                prepare(&mut browser);
+                let labels: Vec<_> = rows(&browser).into_iter().map(|(label, _)| label).collect();
+                assert_eq!(labels, $expected);
+            }
+        )*};
+    }
+
+    // C is never searched, so its tune is always there.
+    top_tests! {
+        top_has_what_was_found: [] => ["found*", "one*"];
+        top_of_indexes_in_part: [gap(0, false), gap(1, false)] => ["found*", "one*"];
+        top_without_an_index: [gap(1, true)] => ["found*", "one*", "one*"];
     }
 
     // Invariant: a search names every collection that it left out.
