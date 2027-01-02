@@ -49,7 +49,7 @@ mod tests {
     /// Nobody answers there.
     const OFFLINE: &str = "ftp://127.0.0.1:9/UnExoticA";
     /// In the catalog's index.
-    const GOLF: &str = "Game/Fulton_Douglas/Will_Harveys_Zany_Golf.lha";
+    const GOLF: &str = "Game/Robotham_Paul/Starlord.lha";
     const TEXT: &[u8] = b"Just some text, longer than the shortest of modules may be.";
 
     fn archive(root: &str) -> Archive {
@@ -66,7 +66,7 @@ mod tests {
     }
 
     /// What its archive is called.
-    const ZANY_GOLF: &str = "Will Harveys Zany Golf";
+    const STARLORD: &str = "Starlord";
 
     /// As after a start without a network.
     fn offline(caches: &TempFolder) -> (Box<dyn Collection>, Box<dyn Finder>) {
@@ -95,24 +95,21 @@ mod tests {
     #[test]
     fn leads_from_the_top_to_a_playing_tune() {
         let golf = lha(&[
-            (
-                "Will_Harveys_Zany_Golf/mod.golf",
-                &tracker_module("Zany", NORMAL),
-            ),
-            ("Will_Harveys_Zany_Golf/a.fp", TEXT),
+            ("Starlord/mod.golf", &tracker_module("Zany", NORMAL)),
+            ("Starlord/a.fp", TEXT),
         ]);
         let caches = kept(&golf);
         let mut browser = browser(&caches);
         go_to(&mut browser, 0);
-        assert!(choose(&mut browser, ZANY_GOLF).is_none());
+        assert!(choose(&mut browser, STARLORD).is_none());
         let inside = browser.rows(0..1, None).remove(0);
         let known = (
             &*inside.title,
             inside.author.as_deref(),
             inside.format.as_deref(),
         );
-        assert_eq!(known, ("golf", Some("Fulton Douglas"), Some("Protracker")));
-        const PLACE: &str = "UnExoticA \u{203a} Will Harveys Zany Golf";
+        assert_eq!(known, ("golf", Some("Robotham Paul"), Some("Protracker")));
+        const PLACE: &str = "UnExoticA \u{203a} Starlord";
         assert_eq!(browser.view().title, PLACE);
         let (list, row) = browser.enter().unwrap();
         // The folder in it, of the same name, is not worth telling.
@@ -132,16 +129,16 @@ mod tests {
         let mut browser = browser(&caches);
         go_to(&mut browser, 0);
         for is_at_top in [true, false] {
-            assert_eq!(search(&mut browser, "fulton golf"), None);
-            assert_eq!(rows(&browser), [(ZANY_GOLF.into(), Kind::Archive)]);
+            assert_eq!(search(&mut browser, "robotham starlord"), None);
+            assert_eq!(rows(&browser), [(STARLORD.into(), Kind::Archive)]);
             assert!(enter(&mut browser).unwrap().is_none());
             assert_eq!(enter(&mut browser).unwrap().unwrap().bytes, TEXT);
             browser.up();
-            assert_eq!(browser.view().title, "Search: fulton golf (1 found)");
+            assert_eq!(browser.view().title, "Search: robotham starlord (1 found)");
             browser.close_search();
             assert_eq!(browser.view().is_top, is_at_top);
             if is_at_top {
-                choose(&mut browser, ZANY_GOLF);
+                choose(&mut browser, STARLORD);
             }
         }
     }

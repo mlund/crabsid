@@ -29,6 +29,9 @@ const LARGEST_FILE: u64 = 8 * 1024 * 1024;
 
 pub struct Modland;
 
+/// Before the name of whoever else made the tunes in a folder.
+const TOGETHER: &str = "coop-";
+
 impl Layout for Modland {
     fn list(&self) -> &str {
         LIST
@@ -47,8 +50,12 @@ impl Layout for Modland {
     fn tune(&self, path: &str) -> Option<Names> {
         let (folder, format) = format_of(path)?;
         let (_, below_format) = path.split_once('/')?;
-        let composer = below_format.split_once('/').map(|(composer, _)| composer);
+        let mut folders = below_format.split('/');
+        folders.next_back();
+        let composer = folders.next();
+        let album = folders.find(|it| !it.starts_with(TOGETHER));
         Some(Names {
+            album: album.map(Into::into),
             title: format.title(name(path))?.to_string(),
             author: composer.filter(|it| *it != UNKNOWN).map(Into::into),
             format: folder,
@@ -128,14 +135,29 @@ fn format_of(path: &str) -> Option<(&'static str, &'static Format)> {
     Some((folder, format))
 }
 
-/// Formats of files from elsewhere: those that Modland does not have, and the most common
-/// of several that share a tag.
-const ELSEWHERE: [(&str, &str); 5] = [
-    ("jcb", "Jason Brooke"),
-    ("ksm", "Kefrens Sound Machine"),
-    ("med", "OctaMED"),
-    ("mod", "Protracker"),
-    ("p4x", "The Player 4"),
+/// Formats of files from elsewhere: those that Modland does not have or tags in another
+/// way, and the most common of several that share a tag.
+const ELSEWHERE: [(&str, &str); 15] = [
+    ("Alcatraz Packer", "alp"),
+    ("AMOS", "abk"),
+    ("Andrew Parton", "bye"),
+    ("Cinemaware", "cin"),
+    ("Future Composer 1.3", "fc13"),
+    ("Future Composer 1.4", "fc14"),
+    ("Jason Brooke", "jcb"),
+    ("Jesper Olsen", "jo"),
+    ("Martin Walker", "mw"),
+    ("OctaMED", "med"),
+    // With those that were packed by other programs.
+    (
+        "Protracker",
+        "mod ac1d chan di hmc ksm np2 np3 p41a p4x p5x p60 p60a p6x pha pp10 pp21 pp30 pr1 \
+         prom pru2 prun st26 tp3 unic",
+    ),
+    ("Richard Joseph", "rjp"),
+    ("Sierra AGI", "agi"),
+    ("Sonix", "smus snx tiny"),
+    ("Sound Control", "sct"),
 ];
 
 /// The title and format that a file called `tag.title` has, wherever it is from. Only
@@ -145,7 +167,10 @@ pub fn tagged(name: &str) -> Option<(&str, Option<&'static str>)> {
         .split_once('.')
         .filter(|(_, title)| !title.is_empty())?;
     let is_it = |it: &str| it.eq_ignore_ascii_case(tag);
-    if let Some((_, format)) = ELSEWHERE.iter().find(|(it, _)| is_it(it)) {
+    if let Some((format, _)) = ELSEWHERE
+        .iter()
+        .find(|(_, tags)| tags.split(' ').any(is_it))
+    {
         return Some((title, Some(format)));
     }
     let formats = BY_FOLDER.iter();
@@ -179,7 +204,7 @@ mod tests {
             ),
             ("CUST.title", Some(("title", Some("Delitracker Custom")))),
             ("med.MENU.BIN", Some(("MENU.BIN", Some("OctaMED")))),
-            ("p4x.ingame_1", Some(("ingame_1", Some("The Player 4")))),
+            ("p4x.ingame_1", Some(("ingame_1", Some("Protracker")))),
             ("1943.title", None),
             ("mod.", None),
             ("title", None),

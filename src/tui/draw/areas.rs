@@ -191,6 +191,7 @@ const TIME: u16 = 5;
 /// How wide the columns of a list are; those without room have no width.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Columns {
+    pub album: u16,
     pub title: u16,
     pub author: u16,
     pub format: u16,
@@ -200,13 +201,14 @@ pub struct Columns {
 
 impl Columns {
     /// For a list this wide. The title takes what the others leave. In narrow ones the
-    /// source goes first, then the format, the author, and the time.
+    /// source goes first, then the format, the album, the author, and the time.
     pub fn of(width: u16, has_source: bool) -> Self {
-        const SHORTEST_TITLE: u16 = 16;
+        const SHORTEST_TITLE: u16 = 20;
         let all = Self {
             title: 0,
-            author: (width / 5).clamp(13, 30),
-            format: (width / 7).clamp(12, 20),
+            album: (width / 6).clamp(12, 30),
+            author: (width / 6).clamp(12, 30),
+            format: (width / 7).clamp(10, 20),
             time: TIME,
             source: if has_source {
                 (width / 9).clamp(9, 17)
@@ -219,11 +221,21 @@ impl Columns {
             format: 0,
             ..without_source
         };
-        let only_time = Self {
-            author: 0,
+        let without_album = Self {
+            album: 0,
             ..without_format
         };
-        let choices = [all, without_source, without_format, only_time];
+        let only_time = Self {
+            author: 0,
+            ..without_album
+        };
+        let choices = [
+            all,
+            without_source,
+            without_format,
+            without_album,
+            only_time,
+        ];
         let fits = |it: &Self| width >= it.others() + SHORTEST_TITLE;
         let chosen = choices.into_iter().find(fits).unwrap_or_default();
         Self {
@@ -234,6 +246,7 @@ impl Columns {
 
     pub const fn width(&self, column: Column) -> u16 {
         match column {
+            Column::Album => self.album,
             Column::Title => self.title,
             Column::Author => self.author,
             Column::Format => self.format,
@@ -244,7 +257,7 @@ impl Columns {
 
     /// All but the title, with the gaps.
     fn others(&self) -> u16 {
-        let columns = [self.author, self.format, self.time, self.source];
+        let columns = [self.album, self.author, self.format, self.time, self.source];
         let columns = columns.into_iter().filter(|width| *width > 0);
         MARK + GAP + columns.map(|width| width + GAP).sum::<u16>()
     }
@@ -368,21 +381,22 @@ mod tests {
         ($($name:ident: $width:expr, $has_source:expr => $columns:expr;)*) => {$(
             #[test]
             fn $name() {
-                let Columns { title, author, format, time, source } =
+                let Columns { album, author, title, format, time, source } =
                     Columns::of($width, $has_source);
-                assert_eq!([title, author, format, time, source], $columns);
+                assert_eq!([album, author, title, format, time, source], $columns);
             }
         )*};
     }
 
     column_tests! {
-        list_of_a_usual_window: 62, true => [17, 13, 12, 5, 9];
-        list_of_one_source: 62, false => [27, 13, 12, 5, 0];
-        source_goes_first: 60, true => [25, 13, 12, 5, 0];
-        then_the_format: 50, true => [28, 13, 0, 5, 0];
-        then_the_author: 35, true => [27, 0, 0, 5, 0];
-        then_the_time: 20, true => [18, 0, 0, 0, 0];
-        wide_list: 102, true => [46, 20, 14, 5, 11];
+        list_of_a_usual_window: 62, true => [12, 12, 28, 0, 5, 0];
+        list_with_all: 80, true => [13, 13, 22, 11, 5, 9];
+        source_goes_first: 70, true => [12, 12, 25, 10, 5, 0];
+        then_the_format: 60, true => [12, 12, 26, 0, 5, 0];
+        then_the_album: 45, true => [0, 12, 24, 0, 5, 0];
+        then_the_author: 35, true => [0, 0, 27, 0, 5, 0];
+        then_the_time: 20, true => [0, 0, 18, 0, 0, 0];
+        wide_list: 102, true => [17, 17, 31, 14, 5, 11];
     }
 
     macro_rules! scope_grid_tests {

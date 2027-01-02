@@ -9,10 +9,10 @@ use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
 use crate::modland::Modland;
 use crate::sid;
-use crate::table::{Table, words};
+use crate::table::Table;
 use crate::turns::Turns;
 use crate::unexotica::{self, Unexotica};
-use crate::{Entry, Host, Loaded, Tune, Verdict};
+use crate::{Entry, Folder, Host, Loaded, Tune, Verdict};
 use std::io;
 use std::sync::Arc;
 
@@ -201,7 +201,7 @@ impl Source {
     /// What people call a folder with this `name`.
     pub(crate) fn folder_name(&self, name: &str) -> String {
         match &self.kind {
-            Kind::Unexotica(_) => words(name),
+            Kind::Unexotica(_) => unexotica::folder_name(name),
             Kind::Hvsc(_) | Kind::Files(_) | Kind::Archive(_) => name.to_string(),
         }
     }
@@ -220,6 +220,14 @@ impl Source {
     pub(crate) fn describe(&self, path: &str) -> Option<Tune> {
         let is_in_archive = matches!(self.kind, Kind::Unexotica(_)) && self.is_tune(path);
         is_in_archive.then(|| unexotica::describe(self.id(), path))
+    }
+
+    /// What the `path` of an archive tells.
+    pub(crate) fn folder(&self, path: &str) -> Option<Folder> {
+        match &self.kind {
+            Kind::Unexotica(_) => unexotica::folder(self.id(), path),
+            Kind::Hvsc(_) | Kind::Files(_) | Kind::Archive(_) => None,
+        }
     }
 
     /// Whether its files are the user's own, which are read where they are.

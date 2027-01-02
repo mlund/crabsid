@@ -230,6 +230,8 @@ pub struct Tune {
     pub title: String,
     /// Who made it, as the source writes it: often the surname first.
     pub author: Option<String>,
+    /// What it belongs to, such as a game or a demo, if known.
+    pub album: Option<String>,
     /// More about it, such as the name of a subsong, or whose music it covers.
     pub about: Option<String>,
     /// The kind of file, if known.
@@ -299,7 +301,7 @@ pub enum Entry {
         /// The last part of the path.
         name: String,
         /// The same for each copy of a file.
-        tune: Tune,
+        tune: Box<Tune>,
     },
 }
 
@@ -387,9 +389,9 @@ impl<H: Host> Catalog<H> {
         })
     }
 
-    /// What is known about an archive at `path` of a source, without opening it.
+    /// What the `path` of an archive in a source tells about it, without opening it.
     pub fn folder(&self, source: &SourceId, path: &str) -> Option<Folder> {
-        self.index().folder_at(source, path)
+        self.source(source)?.folder(path)
     }
 
     /// Whatever is at `origin`, if that can be a tune in one of the sources, which

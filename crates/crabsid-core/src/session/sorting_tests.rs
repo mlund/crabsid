@@ -543,6 +543,7 @@ fn only_rows_on_screen_are_looked_up() {
 fn rows_tell_what_is_known() {
     let mut session = with_playlist(&["0 long x by me.mod"]);
     let expected = Row {
+        album: None,
         title: "0 long x by me.mod*".into(),
         author: Some("me.mod".into()),
         about: None,

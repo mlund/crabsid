@@ -233,7 +233,7 @@ fn folders_come_first() {
     let tune = |path: &str| Entry::Tune {
         path: path.into(),
         name: path.rsplit('/').next().unwrap().into(),
-        tune: catalog.tune(path).unwrap(),
+        tune: Box::new(catalog.tune(path).unwrap()),
     };
     let top = [folder("DEMOS"), folder("MUSICIANS")];
     assert_eq!(catalog.browse("").unwrap(), top);

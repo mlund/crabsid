@@ -26,6 +26,8 @@ pub struct Row {
     /// What the source calls it, if anything.
     pub title: Option<String>,
     pub author: Option<String>,
+    /// What it belongs to, such as a game.
+    pub album: Option<String>,
     pub note: Option<Arc<Note>>,
     /// Only if the source tells, as nobody downloads everything to find out.
     pub checksum: Option<Checksum>,
@@ -103,6 +105,7 @@ impl Row {
             path: path.to_string(),
             title,
             author,
+            album: None,
             note: None,
             checksum: Some(checksum),
             format: Some(sid::FORMAT),
@@ -119,11 +122,20 @@ impl Row {
             path: path.to_string(),
             title: Some(names.title),
             author: names.author,
+            album: names.album,
             note: None,
             checksum: None,
             format: Some(names.format),
             platform: names.platform,
             lengths: vec![],
+        }
+    }
+
+    /// A song that was found in an archive, where its `path` leads to.
+    pub fn packed(path: &str, names: Names, format: Option<&'static str>) -> Self {
+        Self {
+            format,
+            ..Self::listed(path, names)
         }
     }
 
@@ -137,6 +149,7 @@ impl Row {
                 Names {
                     title,
                     author,
+                    album: None,
                     format: "",
                     platform,
                 },

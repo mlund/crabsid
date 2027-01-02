@@ -51,10 +51,11 @@ pub enum Popup {
     ColorScheme,
 }
 
-/// What to sort by, in the order that the key goes through.
-const COLUMNS: [Column; 5] = [
-    Column::Title,
+/// The columns from left to right, which is also the order to sort by them.
+pub const COLUMNS: [Column; 6] = [
+    Column::Album,
     Column::Author,
+    Column::Title,
     Column::Format,
     Column::Length,
     Column::Source,
@@ -1281,14 +1282,15 @@ mod tests {
 
     sort_key_tests! {
         nothing_to_reverse: "O" => None::<&str>, None;
-        first_by_title: "o" => Some("by title"), Some("0 a");
+        first_by_album: "o" => Some("by album"), None;
         then_by_author: "oo" => Some("by author"), Some("0 b");
         reversed: "ooO" => Some("by author, reversed"), Some("0 a");
         reversed_twice: "ooOO" => Some("by author"), Some("0 b");
-        then_by_format: "ooo" => Some("by format"), Some("0 a");
-        then_by_length: "oooo" => Some("by length"), None;
-        then_by_source: "ooooo" => Some("by source"), None;
-        at_last_as_it_was: "oooooo" => None::<&str>, None;
+        then_by_title: "ooo" => Some("by title"), Some("0 a");
+        then_by_format: "oooo" => Some("by format"), Some("0 a");
+        then_by_length: "ooooo" => Some("by length"), None;
+        then_by_source: "oooooo" => Some("by source"), None;
+        at_last_as_it_was: "ooooooo" => None::<&str>, None;
     }
 
     fn search(app: &mut App, query: &str) {

@@ -411,6 +411,7 @@ impl Collection for Shelf {
         Some(Details {
             title: tune.title,
             author: tune.author,
+            album: tune.album,
             about: tune.about,
             format: tune.format.map(Into::into),
             lengths: tune.lengths,
@@ -748,6 +749,7 @@ mod tests {
 
         fn tune(&self, path: &str) -> Option<Names> {
             path.ends_with(".song").then(|| Names {
+                album: None,
                 title: path.into(),
                 author: Some("Me".into()),
                 format: "Song",
@@ -780,7 +782,7 @@ mod tests {
     // archives, and only tunes can be played.
     #[test]
     fn found_archives_are_between_the_tunes_of_others() {
-        let folders = ["x/monkey_a.sid", "x/monkey_b.sid"].map(|name| {
+        let folders = ["x/starlord_a.sid", "x/starlord_b.sid"].map(|name| {
             let folder = TempFolder::new();
             folder.write(name, sid(name, "", 1));
             folder
@@ -792,7 +794,7 @@ mod tests {
         add_folders(&mut archives, &[folders[1].path().into()], &[]);
         let library = open(archives, None);
         prepare(&library);
-        let hits = search_all(&*library.1, "monkey").hits;
+        let hits = search_all(&*library.1, "starlord").hits;
         assert!(hits.is_sorted_by_key(|hit| hit.collection));
         let kinds = hits.iter().map(|hit| (hit.collection, hit.entry.kind));
         let kinds: std::collections::BTreeSet<_> = kinds.collect();

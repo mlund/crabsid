@@ -135,6 +135,8 @@ impl<T> From<Vec<T>> for Found<T> {
 pub struct Details {
     pub title: String,
     pub author: Option<String>,
+    /// What it belongs to, such as a game.
+    pub album: Option<String>,
     pub about: Option<String>,
     pub format: Option<String>,
     /// Of each subsong.
@@ -509,6 +511,7 @@ pub mod testing {
             self.is_ready().then(|| Details {
                 title: format!("{name}*"),
                 author: after(" by "),
+                album: after(" in "),
                 format: after("."),
                 lengths: vec![Self::LENGTH * if name.contains("long") { 2 } else { 1 }],
                 ..Details::default()

@@ -11,14 +11,17 @@ use crate::namesakes::stem;
 use crate::source::Snapshot;
 use crate::table::{self, Row, Table, is_plain, name, words};
 use crate::{
-    Checksum, Companion, Entry, Host, Loaded, Location, Platform, SourceId, Tune, TuneId, Verdict,
+    Checksum, Companion, Entry, Folder, Host, Loaded, Location, Names, Platform, SourceId, Tune,
+    TuneId, Verdict,
 };
 use std::collections::HashSet;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 /// Every archive there was at the last crawl, as the server has no such list.
 const INDEX: &str = include_str!("unexotica.txt");
+/// The songs in nearly all of them, with checksums. Made by an example of crabsid-core.
+const SONGS: &str = include_str!("unexotica_songs.txt");
 const COMMENT: char = '#';
 /// Before the size of an archive.
 const SEPARATOR: char = '\t';
@@ -34,17 +37,26 @@ const UNSURE_NAME: &str = "Perhaps music";
 type Judge = dyn Fn(&str, &[u8]) -> Verdict + Send + Sync;
 
 pub struct Unexotica {
-    /// All archives, as folders.
+    /// All songs, and as folders the archives of which nobody has listed them.
     table: Arc<Table>,
     judge: Box<Judge>,
 }
 
+/// The same for every mirror.
+static TABLE: LazyLock<Arc<Table>> = LazyLock::new(|| {
+    let mut listed = HashSet::new();
+    let mut rows = songs(SONGS, &mut listed);
+    let unlisted = archives(INDEX).filter(|path| !listed.contains(path));
+    rows.extend(
+        unlisted.map(|path| Row::folder(path, table::title(path), composer(path), Platform::Amiga)),
+    );
+    Arc::new(Table::new(rows))
+});
+
 impl Unexotica {
     pub fn new(judge: impl Fn(&str, &[u8]) -> Verdict + Send + Sync + 'static) -> Self {
-        let rows = archives(INDEX)
-            .map(|path| Row::folder(path, table::title(path), composer(path), Platform::Amiga));
         Self {
-            table: Arc::new(Table::new(rows.collect())),
+            table: Arc::clone(&TABLE),
             judge: Box::new(judge),
         }
     }
@@ -206,30 +218,85 @@ fn tune(id: &SourceId, path: &str) -> Entry {
     Entry::Tune {
         path: path.to_string(),
         name: name(path).to_string(),
-        tune: describe(id, path),
+        tune: Box::new(describe(id, path)),
     }
 }
 
 /// What the `path` of a tune tells about it, whether its archive has been opened or not.
 pub fn describe(id: &SourceId, path: &str) -> Tune {
+    let row = song(path);
     let location = Location {
         source: id.clone(),
         path: path.to_string(),
         origin: id.origin(path),
     };
-    let name = name(path);
-    let (title, format) = tagged(name).unwrap_or((name, None));
     Tune {
         id: TuneId::at(id, path),
-        title: words(title),
-        author: split(path).and_then(|(archive, _)| composer(archive)),
+        title: row.title.unwrap_or_default(),
+        author: row.author,
+        album: row.album,
         about: None,
-        format,
-        platform: Platform::Amiga,
+        format: row.format,
+        platform: row.platform,
         lengths: vec![],
         checksum: None,
         locations: vec![location],
     }
+}
+
+/// What people call a folder, or an archive, with this `name`.
+pub fn folder_name(name: &str) -> String {
+    match is_archive(name) {
+        true => table::title(name),
+        false => words(name),
+    }
+}
+
+/// What the `path` of an archive tells about it.
+pub fn folder(source: &SourceId, path: &str) -> Option<Folder> {
+    is_archive(path).then(|| Folder {
+        source: source.clone(),
+        path: path.to_string(),
+        name: table::title(path),
+        author: composer(path),
+    })
+}
+
+/// The songs in a `list` with lines such as `archive`, and below it `<TAB>MD5<TAB>path`.
+/// Adds each archive to those `listed`.
+fn songs<'a>(list: &'a str, listed: &mut HashSet<&'a str>) -> Vec<Row> {
+    let mut archive = "";
+    let mut rows = vec![];
+    for line in list.lines().filter(|line| !line.starts_with(COMMENT)) {
+        let Some((checksum, path)) = line
+            .strip_prefix(SEPARATOR)
+            .and_then(|it| it.split_once(SEPARATOR))
+        else {
+            archive = line;
+            listed.insert(archive);
+            continue;
+        };
+        let mut row = song(&format!("{archive}/{path}"));
+        row.checksum = checksum.parse().ok();
+        rows.push(row);
+    }
+    rows
+}
+
+/// What the `path` of a song tells.
+fn song(path: &str) -> Row {
+    let Some((archive, _)) = split(path) else {
+        return Row::folder(path, name(path).into(), None, Platform::Amiga);
+    };
+    let (title, format) = tagged(name(path)).unwrap_or((name(path), None));
+    let names = Names {
+        title: words(title),
+        author: composer(archive),
+        album: Some(table::title(archive)),
+        format: "",
+        platform: Platform::Amiga,
+    };
+    Row::packed(path, names, format)
 }
 
 fn archives(index: &str) -> impl Iterator<Item = &str> {

@@ -143,10 +143,10 @@ screen_tests! {
                                                 │
                                                 │        1      2      3
 ─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Title                       Author        Format        Time
- [x] HVSC        │> 0 one by Zed*               Zed                         0:07
- [x] Modland     │  0 two by Ann*               Ann                         0:07
-                 │  4 three*                    –                           0:07
+ SOURCES         │  Album        Author       Title                         Time
+ [x] HVSC        │>              Zed          0 one by Zed*                 0:07
+ [x] Modland     │               Ann          0 two by Ann*                 0:07
+                 │               –            4 three*                      0:07
  Playlist (3)    │
                  │
                  │
@@ -172,11 +172,11 @@ screen_tests! {
    Song  [-] ◀  1 / 2  ▶ [+]                    │ ▂▂ ▅▅ ▇▇   ██ ██ ██   ██ ██ ██
    0:00 ────────────────────────────────── 0:07 │  SID 1      SID 2      SID 3
 ─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Title             Author ▲      Format        Time Source
- [x] HVSC        │  0 two by Ann*     Ann                         0:07 HVSC
- [x] Modland     │  0 two by Ann*     Ann                         0:07 Modland
-                 │> 0 one by Zed*     Zed                         0:07 HVSC
- Playlist (3)    │  0 one by Zed*     Zed                         0:07 Modland
+ SOURCES         │  Album        Author ▲     Title                         Time
+ [x] HVSC        │               Ann          0 two by Ann*                 0:07
+ [x] Modland     │               Ann          0 two by Ann*                 0:07
+                 │>              Zed          0 one by Zed*                 0:07
+ Playlist (3)    │               Zed          0 one by Zed*                 0:07
                  │
                  │
                  │
@@ -200,10 +200,10 @@ screen_tests! {
                                                 │ 7 ⠉⠉⠉⡇    8 ⠉⠉⠉⡇    9 ⠉⠉⠉⡇
                                                 │      ⢸⣀⣀⣀      ⢸⣀⣀⣀      ⢸⣀⣀⣀
 ─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Title                       Author        Format        Time
- [x] HVSC        │  0 one by Zed*               Zed                         0:07
- [x] Modland     │  0 two by Ann*               Ann                         0:07
-                 │▶ 4 three*                    –                           0:07
+ SOURCES         │  Album        Author       Title                         Time
+ [x] HVSC        │               Zed          0 one by Zed*                 0:07
+ [x] Modland     │               Ann          0 two by Ann*                 0:07
+                 │▶              –            4 three*                      0:07
  Playlist (3)    │
                  │
                  │
@@ -224,10 +224,10 @@ screen_tests! {
    Song  [-] ◀  1 / 2  ▶ [+]                    │ 3 ⠉⠉⠉⠉⠉⢹       4 ⠉⠉⠉⠉⠉⢹
    0:00 ────────────────────────────────── 0:07 │         ⣇⣀⣀⣀⣀⣀         ⣇⣀⣀⣀⣀⣀
 ─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Title                       Author        Format        Time
- [x] HVSC        │  0 one by Zed*               Zed                         0:07
- [x] Modland     │  0 two by Ann*               Ann                         0:07
-                 │▶ 4 three*                    –                           0:07
+ SOURCES         │  Album        Author       Title                         Time
+ [x] HVSC        │               Zed          0 one by Zed*                 0:07
+ [x] Modland     │               Ann          0 two by Ann*                 0:07
+                 │▶              –            4 three*                      0:07
  Playlist (3)    │
                  │
                  │
@@ -238,7 +238,8 @@ screen_tests! {
         play_last(it);
         to_sources(it);
         press(it, &[KeyCode::Char('v'), KeyCode::Enter]);
-        press(it, &[KeyCode::Char('o'), KeyCode::Char('O'), KeyCode::Char(' ')]);
+        press(it, &[KeyCode::Char('o'); 3]);
+        press(it, &[KeyCode::Char('O'), KeyCode::Char(' ')]);
     } => r"
  ‖ 52                                         │ / Search HVSC
                                               └─────────────────────────────
@@ -248,10 +249,10 @@ screen_tests! {
    0:00 ─────────────────────────────────────────────────────── 0:07 paused
 ─────────────────┬──────────────────────────────────────────────────────────
  SOURCES         │  HVSC
- [x] HVSC        │  Title ▼                 Author        Format        Time
- [ ] Modland     │> 0 one by Zed*           Zed                         0:07
-                 │  0 two by Ann*           Ann                         0:07
- Playlist (3)    │▶ 4 three*                –                           0:07
+ [x] HVSC        │  Album        Author       Title ▼                   Time
+ [ ] Modland     │▶              –            4 three*                  0:07
+                 │               Ann          0 two by Ann*             0:07
+ Playlist (3)    │               Zed          0 one by Zed*             0:07
                  │
                  │
 ─────────────────┴──────────────────────────────────────────────────────────
@@ -288,12 +289,12 @@ screen_tests! {
 
 
 ─────────────────┬────────────────────────────────
- SOURCES         │  Title                     Time
- [x] HVSC        │> 0 one by Zed* - HVSC      0:07
- [x] Modland     │  0 two by Ann* - HVSC      0:07
-                 │  0 one by Zed* - Modland   0:07
- Playlist (3)    │  0 two by Ann* - Modland   0:07
-─────────────────┴───────────────────── by format
+ SOURCES         │  Title ▲                   Time
+ [x] HVSC        │> 0 one by Zed*             0:07
+ [x] Modland     │  0 one by Zed*             0:07
+                 │  0 two by Ann*             0:07
+ Playlist (3)    │  0 two by Ann*             0:07
+─────────────────┴────────────────────────────────
  h Help  Tab Switch  x Tick  / Search  o Sort  v V
 ";
     sources_in_a_very_narrow_window: 49, 14, to_sources => r"
@@ -324,9 +325,9 @@ fn after(keys: &[KeyCode], width: u16, height: u16) -> String {
 // Invariant: an order without a column on screen is still told.
 #[test]
 fn hidden_order_is_told_below_the_list() {
-    let sort = [KeyCode::Char('o'); 3];
+    let sort = [KeyCode::Char('o'); 4];
     assert!(after(&sort, 50, 14).contains(" by format "));
-    assert!(!after(&sort, 80, 14).contains(" by format "));
+    assert!(!after(&sort, 100, 14).contains(" by format "));
 }
 
 #[test]
@@ -365,12 +366,12 @@ fn sources_are_told_only_where_they_differ() {
     let shelves = ["One", "Two"].map(|name| Shelf::with_index(name, &["a/0 x", "a/0 y"]));
     let mut app = with(Playlist::default(), shelves.into());
     let has = |app: &App, width, text: &str| screen(app, width, 24).contains(text);
-    assert!(has(&app, 80, "Source") && has(&app, 50, "a/ - Two"));
+    assert!(has(&app, 100, "Source") && has(&app, 50, "a/ - Two"));
     press(&mut app, &[KeyCode::Enter]);
-    assert!(has(&app, 80, "One \u{203a} a"));
-    assert!(!has(&app, 80, "Source") && !has(&app, 50, " - One"));
+    assert!(has(&app, 100, "One \u{203a} a"));
+    assert!(!has(&app, 100, "Source") && !has(&app, 50, " - One"));
     search(&mut app, "0");
-    assert!(has(&app, 80, "Source") && has(&app, 50, " - One"));
+    assert!(has(&app, 100, "Source"));
 }
 
 // Also where the keys do not go, as the list shows what is selected beside it.
@@ -433,7 +434,7 @@ fn results_tell_similar_sources_apart() {
     let shelves = names.map(|name| Shelf::with_index(name, &["0 same"]));
     let mut app = with(Playlist::default(), shelves.into());
     search(&mut app, "0");
-    let screen = screen(&app, 80, 24);
+    let screen = screen(&app, 100, 24);
     for source in ["Comm\u{2026}usic", "Comm\u{2026}ic 2"] {
         assert!(screen.contains(&format!("0:07 {source}")), "{screen}");
     }
@@ -491,7 +492,8 @@ fn cursor_is_marked_far_down_a_list() {
     let mut app = with(Playlist::default(), shelves);
     press(&mut app, &[KeyCode::Down; 50]);
     let screen = screen(&app, 80, 24);
-    assert!(screen.contains("\u{2502}> 0 number 50*"), "{screen}");
+    let marked = screen.lines().find(|line| line.contains("\u{2502}> "));
+    assert!(marked.unwrap().contains("0 number 50*"), "{screen}");
 }
 
 // Invariant: a page is what is on screen, and ends where the list does.

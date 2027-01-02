@@ -15,6 +15,8 @@ pub struct Row {
     pub title: String,
     /// Who made it, often the surname first.
     pub author: Option<String>,
+    /// What it belongs to, such as a game or a demo.
+    pub album: Option<String>,
     /// More about it, such as whose music it covers.
     pub about: Option<String>,
     /// The kind of file.
@@ -37,6 +39,7 @@ impl Row {
         Self {
             title: name.to_string(),
             author: None,
+            album: None,
             about: None,
             format: None,
             length: None,
@@ -62,6 +65,7 @@ impl Row {
                 .filter(|title| !title.is_empty())
                 .unwrap_or(self.title),
             author: details.author,
+            album: details.album,
             about: details.about,
             format: details.format,
             ..self
@@ -72,6 +76,8 @@ impl Row {
 /// What rows can be sorted by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Column {
+    /// [`Row::album`]
+    Album,
     /// [`Row::title`]
     Title,
     /// [`Row::author`]
@@ -190,6 +196,7 @@ impl Key {
             // Little is known of folders but their names.
             _ if is_folder => Some(text(row.title)),
             Column::Title => Some(text(row.title)),
+            Column::Album => row.album.map(text),
             Column::Author => row.author.map(text),
             Column::Format => row.format.map(text),
             Column::Length => row.length.map(Value::Length),

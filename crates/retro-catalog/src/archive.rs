@@ -80,6 +80,8 @@ pub trait Layout: Send + Sync {
 pub struct Names {
     /// What it is called.
     pub title: String,
+    /// What it belongs to, such as a game, if the path tells.
+    pub album: Option<String>,
     /// Who made it, if known.
     pub author: Option<String>,
     /// The kind of file.

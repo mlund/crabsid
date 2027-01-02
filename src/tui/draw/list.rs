@@ -5,7 +5,7 @@
 
 use super::areas::{Areas, Columns, GAP, MARK, cut_left, cut_top};
 use super::{clock, highlight, shortened};
-use crate::tui::app::{App, Focus};
+use crate::tui::app::{App, COLUMNS, Focus};
 use crate::tui::theme::ColorScheme;
 use crabsid_core::{Column, Kind, Order, Row, Session, SourceState};
 use ratatui::{
@@ -20,15 +20,6 @@ use std::time::Duration;
 
 /// A tune without this may still have it.
 const UNKNOWN: &str = "\u{2013}";
-
-/// The columns from left to right.
-const COLUMNS: [Column; 5] = [
-    Column::Title,
-    Column::Author,
-    Column::Format,
-    Column::Length,
-    Column::Source,
-];
 
 /// What to show, apart from the rows.
 pub struct Content {
@@ -200,6 +191,7 @@ impl Look<'_> {
         let text = |it: &'a Option<String>| it.as_deref().unwrap_or_default();
         match column {
             Column::Title => self.title(row, quiet).into(),
+            Column::Album => text(&row.album).into(),
             Column::Author => row.author.as_deref().unwrap_or(unknown).into(),
             Column::Format => Text::styled(text(&row.format), quiet),
             Column::Length => {
@@ -214,9 +206,10 @@ impl Look<'_> {
 
     /// With what best tells it from others.
     fn title<'a>(&self, row: &'a Row, quiet: Style) -> Line<'a> {
-        let about = match self.names_source {
+        let hidden_album = row.album.as_ref().filter(|_| self.columns.album == 0);
+        let about = match self.names_source && row.kind == Kind::Folder {
             true => row.source.as_deref(),
-            false => row.about.as_deref(),
+            false => hidden_album.or(row.about.as_ref()).map(String::as_str),
         };
         let mut title = Line::raw(label(row));
         if let Some(about) = about {
@@ -236,6 +229,7 @@ const fn alignment(column: Column) -> Alignment {
 /// With a space for the arrow, except where there is no more room.
 const fn heading(column: Column) -> &'static str {
     match column {
+        Column::Album => "Album ",
         Column::Title => "Title ",
         Column::Author => "Author ",
         Column::Format => "Format ",
@@ -298,6 +292,7 @@ pub fn draw_remarks(frame: &mut Frame, areas: &Areas, content: &Content, scheme:
 /// What to call an order.
 pub fn order_name(order: Order) -> String {
     let column = match order.by {
+        Column::Album => "album",
         Column::Title => "title",
         Column::Author => "author",
         Column::Format => "format",

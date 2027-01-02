@@ -41,3 +41,7 @@ testing = []
 name = "play"
 # Its only archive has C64 tunes.
 required-features = ["cpal", "c64"]
+
+[[example]]
+name = "unexotica_songs"
+required-features = ["amiga"]

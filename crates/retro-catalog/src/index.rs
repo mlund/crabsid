@@ -123,7 +123,7 @@ impl<'a> Index<'a> {
         Entry::Tune {
             path: row.path.clone(),
             name: name.to_string(),
-            tune: self.tune(place),
+            tune: Box::new(self.tune(place)),
         }
     }
 
@@ -179,12 +179,16 @@ impl<'a> Index<'a> {
     }
 
     /// Every place with the same file, in order. Without a checksum, nobody can tell
-    /// whether there are others.
+    /// whether there are others. Songs of an album stay there, or it would have gaps, and
+    /// what they need is packed with them.
     fn copies(&self, place: Place) -> impl Iterator<Item = Place> {
-        let checksum = self.row(place).checksum;
+        let row = self.row(place);
+        let checksum = row.checksum.filter(|_| row.album.is_none());
         let alone = checksum.is_none().then_some(place);
         let copies = checksum.into_iter();
-        copies.flat_map(|it| self.with_checksum(it)).chain(alone)
+        let copies = copies.flat_map(|it| self.with_checksum(it));
+        let copies = copies.filter(|it| self.row(*it).album.is_none());
+        copies.chain(alone)
     }
 
     fn with_checksum(&self, checksum: Checksum) -> impl Iterator<Item = Place> {
@@ -203,12 +207,6 @@ impl<'a> Index<'a> {
             source: source.id().clone(),
             path,
         }
-    }
-
-    pub fn folder_at(&self, source: &SourceId, path: &str) -> Option<Folder> {
-        let shelf = self.shelf(source)?;
-        let place = (shelf, self.shelves[shelf].table.position(path)?);
-        self.row(place).is_folder.then(|| self.folder(place))
     }
 
     /// One that has to be opened.
@@ -237,6 +235,7 @@ impl<'a> Index<'a> {
             id: self.id(place),
             title: main.title.clone().unwrap_or_else(|| title(&main.path)),
             author: from_any(|row| row.author.as_ref()),
+            album: from_any(|row| row.album.as_ref()),
             about: from_any(|row| row.note.as_ref()?.about.as_ref()),
             format: main.format,
             platform: main.platform,
@@ -249,7 +248,8 @@ impl<'a> Index<'a> {
     fn id(&self, place: Place) -> TuneId {
         let row = self.row(place);
         let by_place = || TuneId::at(self.shelves[place.0].source.id(), &row.path);
-        row.checksum.map_or_else(by_place, TuneId::of)
+        let checksum = row.checksum.filter(|_| row.album.is_none());
+        checksum.map_or_else(by_place, TuneId::of)
     }
 }
 

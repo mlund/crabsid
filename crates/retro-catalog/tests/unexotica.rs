@@ -10,17 +10,19 @@ use host::{Fake, MUSIC, now};
 use lha::{archive, joined, latin1_archive, newer_archive};
 use proptest::prelude::*;
 use retro_catalog::{
-    Catalog, Entry, Found, Host, Listing, Loaded, Platform, Query, Source, SourceId, TuneId,
-    Verdict,
+    Catalog, Checksum, Entry, Found, Host, Listing, Loaded, Platform, Query, Source, SourceId,
+    TuneId, Verdict,
 };
 use std::collections::HashMap;
 use std::io;
 
 const ROOT: &str = "ftp://example.org/pub/UnExoticA";
-/// In the bundled index.
-const GOLF: &str = "Game/Fulton_Douglas/Will_Harveys_Zany_Golf.lha";
-const IMMORTAL: &str = "Game/Fulton_Douglas/Immortal.lha";
-const GOLF_NAME: &str = "Will Harveys Zany Golf";
+/// In the bundled index, but without a list of their songs.
+const LORD: &str = "Game/Robotham_Paul/Starlord.lha";
+const SPACE: &str = "Game/Robotham_Paul/Space_1889.lha";
+const ASHES: &str = "Game/Robotham_Paul/Ashes_of_Empire.lha";
+const DAWN: &str = "Game/Robotham_Paul/Dawn_Patrol.lha";
+const LORD_NAME: &str = "Starlord";
 const APART: &str = ":unsure";
 
 const TEXT: &[u8] = b"some music";
@@ -66,17 +68,17 @@ impl<H: Host> Unexotica<H> {
     }
 }
 
-/// A server where `GOLF` has these bytes.
+/// A server where `LORD` has these bytes.
 fn serving(golf: impl AsRef<[u8]>) -> Fake {
-    Fake::default().with(&address(GOLF), golf)
+    Fake::default().with(&address(LORD), golf)
 }
 
 fn address(path: &str) -> String {
     format!("{ROOT}/{path}")
 }
 
-fn golf(path: &str) -> String {
-    format!("{GOLF}/{path}")
+fn lord(path: &str) -> String {
+    format!("{LORD}/{path}")
 }
 
 /// An archive of files with these names.
@@ -99,13 +101,13 @@ fn folder(path: &str, name: &str) -> Entry {
 /// What is in `folder` of an archive with these files. Folders end with a `/`.
 fn listed(names: &[&str], folder: &str) -> io::Result<Vec<String>> {
     let host = serving(named(names));
-    let entries = Unexotica::new(&host).open(format!("{GOLF}/{folder}").trim_end_matches('/'))?;
+    let entries = Unexotica::new(&host).open(format!("{LORD}/{folder}").trim_end_matches('/'))?;
     let inside = |entry: &Entry| {
         let end = match entry {
             Entry::Folder { .. } => "/",
             Entry::Tune { .. } => "",
         };
-        let path = path(entry).strip_prefix(GOLF).unwrap();
+        let path = path(entry).strip_prefix(LORD).unwrap();
         format!("{}{end}", &path[1..])
     };
     Ok(entries.iter().map(inside).collect())
@@ -151,20 +153,26 @@ fn names_are_for_people() {
     let unexotica = Unexotica::new(&host);
     let tops = [folder("Demo", "Demo"), folder("Game", "Game")];
     assert_eq!(unexotica.browse(""), tops);
-    let composer = folder("Game/Fulton_Douglas", "Fulton Douglas");
+    let composer = folder("Game/Robotham_Paul", "Robotham Paul");
     assert!(unexotica.browse("Game").contains(&composer));
-    let archives = [folder(IMMORTAL, "Immortal"), folder(GOLF, GOLF_NAME)];
-    assert_eq!(unexotica.browse("Game/Fulton_Douglas"), archives);
+    let archives = [
+        folder(ASHES, "Ashes of Empire"),
+        folder(DAWN, "Dawn Patrol"),
+        folder("Game/Robotham_Paul/MegaTraveller_2.lha", "MegaTraveller 2"),
+        folder(SPACE, "Space 1889"),
+        folder(LORD, LORD_NAME),
+    ];
+    assert_eq!(unexotica.browse("Game/Robotham_Paul"), archives);
 
-    let inside = unexotica.open(GOLF).unwrap();
+    let inside = unexotica.open(LORD).unwrap();
     // Whoever packed these chose their names.
-    assert_eq!(inside[0], folder(&golf("D_E"), "D_E"));
-    assert_eq!(inside[2], folder(&golf(APART), "Perhaps music"));
+    assert_eq!(inside[0], folder(&lord("D_E"), "D_E"));
+    assert_eq!(inside[2], folder(&lord(APART), "Perhaps music"));
     let Entry::Tune { name, tune, .. } = &inside[1] else {
         panic!("{inside:?}");
     };
     assert_eq!((&**name, &*tune.title), ("fp.a_b", "a b"));
-    assert_eq!(tune.author.as_deref(), Some("Fulton Douglas"));
+    assert_eq!(tune.author.as_deref(), Some("Robotham Paul"));
     assert_eq!(
         (tune.format, tune.platform),
         (Some("Future Player"), Platform::Amiga)
@@ -183,15 +191,15 @@ fn missing_things_are_not_found() {
     let host = serving(named(&["fp.a"]));
     let unexotica = Unexotica::new(&host);
     let is_missing = |why: io::Error| why.kind() == io::ErrorKind::NotFound;
-    let inside = [golf("None"), golf(".."), golf(APART), golf("")];
+    let inside = [lord("None"), lord(".."), lord(APART), lord("")];
     for folder in ["Game/Nobody", "Games", "Game/../x.lha", r"Game\..\..\x.lha"]
         .into_iter()
         .chain(inside.iter().map(String::as_str))
     {
         assert!(is_missing(unexotica.open(folder).unwrap_err()), "{folder}");
     }
-    let inside = [golf("fp.b"), golf("../fp.a"), golf("")];
-    for path in ["Game", GOLF, "../x.lha/fp.a", r"Game\..\..\x.lha/fp.a"]
+    let inside = [lord("fp.b"), lord("../fp.a"), lord("")];
+    for path in ["Game", LORD, "../x.lha/fp.a", r"Game\..\..\x.lha/fp.a"]
         .into_iter()
         .chain(inside.iter().map(String::as_str))
     {
@@ -203,7 +211,7 @@ fn missing_things_are_not_found() {
 fn folders_can_be_opened_like_those_of_other_sources() {
     let host = serving(named(&[]));
     let unexotica = Unexotica::new(&host);
-    for folder in ["", "Game", "Game/Fulton_Douglas"] {
+    for folder in ["", "Game", "Game/Robotham_Paul"] {
         assert_eq!(unexotica.open(folder).unwrap(), unexotica.browse(folder));
     }
 }
@@ -233,12 +241,12 @@ fn looking_around_needs_no_network() {
     for refresh in [false, true] {
         now(unexotica.catalog.prepare(&unexotica.source, refresh)).unwrap();
     }
-    for folder in ["", "Game", "Game/Fulton_Douglas"] {
+    for folder in ["", "Game", "Game/Robotham_Paul"] {
         assert!(!unexotica.browse(folder).is_empty());
     }
     // Only opening tells what is in there.
-    assert!(unexotica.browse(GOLF).is_empty());
-    assert_eq!(unexotica.search(&Query::new("zany golf")).total, 1);
+    assert!(unexotica.browse(LORD).is_empty());
+    assert_eq!(unexotica.search(&Query::new("starlord")).total, 1);
 }
 
 fn found(query: &Query) -> Vec<String> {
@@ -260,27 +268,30 @@ macro_rules! search_tests {
 }
 
 fn of_format(format: &str) -> Query {
-    let mut query = Query::new("zany golf");
+    let mut query = Query::new("starlord");
     query.format = Some(format.into());
     query
 }
 
 fn for_platform(platform: Platform) -> Query {
-    let mut query = Query::new("zany golf");
+    let mut query = Query::new("starlord");
     query.platform = Some(platform);
     query
 }
 
 search_tests! {
-    by_title: Query::new("Zany Golf") => [GOLF],
-    by_file_name: Query::new("zany_golf") => [GOLF],
-    by_composer: Query::new("FULTON DOUGLAS") => [IMMORTAL, GOLF],
-    by_path: Query::new("fulton_douglas/imm") => [IMMORTAL],
-    by_words_in_any_order: Query::new("huelsbeck monkey") => ["Game/Huelsbeck_Chris/Monkey_Island.lha"],
+    by_title: Query::new("StarLord") => [LORD],
+    by_file_name: Query::new("starlord.lha") => [LORD],
+    by_composer: Query::new("CALLET NEPTUNE") => [
+        "Game/Callet_Charles/Operation_Neptune.lha",
+        "Game/Callet_Charles/Project_Neptune.lha",
+    ],
+    by_path: Query::new("robotham_paul/spa") => [SPACE],
+    by_words_in_any_order: Query::new("lord paul") => [LORD],
     without_matches: Query::new("no such game") => [""; 0],
     // Tracks from CDs, which no player for an Amiga plays.
     without_cd_audio: Query::new("_cdda") => [""; 0],
-    by_platform: for_platform(Platform::Amiga) => [GOLF],
+    by_platform: for_platform(Platform::Amiga) => [LORD],
     without_other_platforms: for_platform(Platform::C64) => [""; 0],
     // Nobody knows the formats of what is in an archive.
     without_formats: of_format("Protracker") => [""; 0],
@@ -291,14 +302,14 @@ search_tests! {
 fn found_archives_open() {
     let host = serving(named(&["fp.a"]));
     let unexotica = Unexotica::new(&host);
-    let found = unexotica.search(&Query::new("zany golf")).folders.remove(0);
-    assert_eq!(found.name, GOLF_NAME);
-    assert_eq!(found.author.as_deref(), Some("Fulton Douglas"));
+    let found = unexotica.search(&Query::new("starlord")).folders.remove(0);
+    assert_eq!(found.name, LORD_NAME);
+    assert_eq!(found.author.as_deref(), Some("Robotham Paul"));
     let folder_at = |path: &str| unexotica.catalog.folder(&unexotica.source, path);
-    assert_eq!(folder_at(GOLF).as_ref(), Some(&found));
-    assert_eq!(folder_at("Game/Nobody.lha"), None);
+    assert_eq!(folder_at(LORD).as_ref(), Some(&found));
+    assert_eq!(folder_at("Game/Nobody"), None);
     let entries = now(unexotica.catalog.open(&found.source, &found.path)).unwrap();
-    assert_eq!(path(&entries[0]), golf("fp.a"));
+    assert_eq!(path(&entries[0]), lord("fp.a"));
 }
 
 // Invariant: a search never returns a `TuneId` that is an archive, and nothing else does.
@@ -306,8 +317,8 @@ fn found_archives_open() {
 fn archives_are_no_tunes() {
     let unexotica = Unexotica::new(Cautious);
     let everything = unexotica.search(&Query::default());
-    assert!(everything.tunes.is_empty());
-    assert_eq!(everything.folders.len(), 1921);
+    assert!(everything.tunes.len() > 8000);
+    assert_eq!(everything.folders.len(), 53);
     for folder in everything.folders {
         let address = address(&folder.path);
         assert_eq!(unexotica.catalog.at(&unexotica.source, &folder.path), None);
@@ -321,7 +332,7 @@ fn archives_are_no_tunes() {
 #[test]
 fn limits_count_archives() {
     let found = Unexotica::new(Cautious).catalog;
-    let found = found.search(&Query::new("game"), 3).unwrap();
+    let found = found.search(&Query::new("cd32"), 3).unwrap();
     assert_eq!(found.folders.len(), 3);
     assert!(found.total > 3);
 }
@@ -331,12 +342,12 @@ fn one_search_finds_archives_and_tunes() {
     let host = serving(named(&["fp.a"]));
     host.write(
         &format!("{MUSIC}/golf.sid"),
-        host::sid::named(b"Golf", b"Me", b"1987"),
+        host::sid::named(b"Starlord", b"Me", b"1987"),
     );
     let Unexotica { mut catalog, .. } = Unexotica::new(&host);
     let files = catalog.add(Source::files(MUSIC));
     now(catalog.prepare(&files, false)).unwrap();
-    let found = catalog.search(&Query::new("golf"), 10).unwrap();
+    let found = catalog.search(&Query::new("starlord"), 10).unwrap();
     assert_eq!(found.tunes.len(), 1);
     assert_eq!(found.total, 1 + found.folders.len());
 }
@@ -367,7 +378,7 @@ macro_rules! address_tests {
         $(
             #[test]
             fn $name() {
-                assert_all_load(&serving(named(&[$file])), GOLF);
+                assert_all_load(&serving(named(&[$file])), LORD);
             }
         )*
     };
@@ -399,15 +410,15 @@ proptest! {
     #[test]
     fn oddly_named_tunes_load(names in prop::collection::vec(odd_names(), 1..5)) {
         let names: Vec<_> = names.iter().map(String::as_str).collect();
-        assert_all_load(&serving(named(&names)), GOLF);
+        assert_all_load(&serving(named(&names)), LORD);
     }
 }
 
 #[test]
 fn address_is_that_on_the_server() {
     let host = serving(named(&["Golf/fp.a b#1"]));
-    let tune = Unexotica::new(&host).load(&golf("Golf/fp.a b#1")).unwrap();
-    assert_eq!(tune.origin, address(&golf("Golf/fp.a b%231")));
+    let tune = Unexotica::new(&host).load(&lord("Golf/fp.a b#1")).unwrap();
+    assert_eq!(tune.origin, address(&lord("Golf/fp.a b%231")));
     assert_eq!((&*tune.name, &*tune.bytes), ("fp.a b#1", TEXT));
 }
 
@@ -447,7 +458,7 @@ fn endless_folders_open() {
     const DEPTH: usize = 30_000;
     let folders = b"a\xFF".repeat(DEPTH);
     let host = serving(newer_archive(&folders, b"fp.a", TEXT));
-    let entries = Unexotica::new(&host).open(GOLF).unwrap();
+    let entries = Unexotica::new(&host).open(LORD).unwrap();
     assert!(path(&entries[0]).ends_with("/a/a/fp.a"));
 }
 
@@ -466,7 +477,7 @@ fn tunes_come_with_all_below_their_folder() {
         &latin1_archive(b"A/Instruments/fl\xFBte", b"accented"),
         &archive(&[("A/Instruments/fl%fbte", b"literal")]),
     ]));
-    let tune = Unexotica::new(&host).load(&golf("A/fp.a")).unwrap();
+    let tune = Unexotica::new(&host).load(&lord("A/fp.a")).unwrap();
     let expected: [(&str, &[u8]); 5] = [
         ("smpl.a", b"samples"),
         ("Instruments/x/bass", b"bass"),
@@ -488,7 +499,7 @@ fn first_of_two_files_counts() {
         ("fp.b", TEXT),
     ]));
     let unexotica = Unexotica::new(&host);
-    let entries = unexotica.open(GOLF).unwrap();
+    let entries = unexotica.open(LORD).unwrap();
     assert_eq!(entries.len(), 1);
     let tune = unexotica.load(path(&entries[0])).unwrap();
     assert_eq!(tune.bytes, b"first");
@@ -498,9 +509,9 @@ fn first_of_two_files_counts() {
 #[test]
 fn newer_archives_open() {
     let host = serving(newer_archive(b"Golf\xFFIn\xFF", b"fp.\xFB", TEXT));
-    let entries = Unexotica::new(&host).open(GOLF).unwrap();
-    assert_eq!(path(&entries[0]), golf("Golf/In/fp.\u{fb}"));
-    assert_all_load(&host, GOLF);
+    let entries = Unexotica::new(&host).open(LORD).unwrap();
+    assert_eq!(path(&entries[0]), lord("Golf/In/fp.\u{fb}"));
+    assert_all_load(&host, LORD);
 }
 
 // Invariant: an archive is downloaded once, also across restarts and refreshes.
@@ -508,17 +519,17 @@ fn newer_archives_open() {
 fn opened_archives_stay() {
     let bytes = named(&["fp.a", "fp.b"]);
     let host = serving(&bytes);
-    assert_eq!(Unexotica::new(&host).open(GOLF).unwrap().len(), 2);
+    assert_eq!(Unexotica::new(&host).open(LORD).unwrap().len(), 2);
     assert_eq!(host.downloads(), 1);
 
     let later = Unexotica::new(&host);
     now(later.catalog.prepare(&later.source, true)).unwrap();
-    assert_eq!(later.open(GOLF).unwrap().len(), 2);
-    assert_eq!(later.load(&golf("fp.b")).unwrap().bytes, TEXT);
+    assert_eq!(later.open(LORD).unwrap().len(), 2);
+    assert_eq!(later.load(&lord("fp.b")).unwrap().bytes, TEXT);
     assert_eq!(host.downloads(), 0);
     // As it came, and by the name that earlier versions of a program may know.
-    assert_eq!(host.all_kept(), [address(GOLF)]);
-    assert_eq!(now((&host).kept(&address(GOLF))), Some(bytes));
+    assert_eq!(host.all_kept(), [address(LORD)]);
+    assert_eq!(now((&host).kept(&address(LORD))), Some(bytes));
 }
 
 /// What a server or a disk may have instead of `sound`.
@@ -537,11 +548,11 @@ fn damaged_downloads_are_not_kept() {
     for bad in damaged(&sound) {
         let host = serving(bad);
         let unexotica = Unexotica::new(&host);
-        assert!(unexotica.open(GOLF).is_err());
-        assert!(unexotica.load(&golf("fp.a")).is_err());
+        assert!(unexotica.open(LORD).is_err());
+        assert!(unexotica.load(&lord("fp.a")).is_err());
         assert!(host.all_kept().is_empty());
-        host.serve(&address(GOLF), &sound);
-        assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+        host.serve(&address(LORD), &sound);
+        assert_eq!(unexotica.open(LORD).unwrap().len(), 1);
     }
 }
 
@@ -552,11 +563,11 @@ fn downloads_cut_between_files_are_not_kept() {
     let first = named(&["fp.a"]);
     let host = serving(&first[..first.len() - 1]);
     let unexotica = Unexotica::new(&host);
-    assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+    assert_eq!(unexotica.open(LORD).unwrap().len(), 1);
     assert!(host.all_kept().is_empty());
-    host.serve(&address(GOLF), &sound);
-    assert_eq!(unexotica.open(GOLF).unwrap().len(), 2);
-    assert_eq!(host.all_kept(), [address(GOLF)]);
+    host.serve(&address(LORD), &sound);
+    assert_eq!(unexotica.open(LORD).unwrap().len(), 2);
+    assert_eq!(host.all_kept(), [address(LORD)]);
 }
 
 #[test]
@@ -565,19 +576,19 @@ fn archives_damaged_on_disk_are_downloaded_again() {
     for bad in damaged(&sound) {
         let host = serving(&sound);
         let unexotica = Unexotica::new(&host);
-        unexotica.open(GOLF).unwrap();
+        unexotica.open(LORD).unwrap();
         host.damage(|bytes| bytes.clone_from(&bad));
-        assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+        assert_eq!(unexotica.open(LORD).unwrap().len(), 1);
         // The new download took its place.
         host.go_offline();
-        assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+        assert_eq!(unexotica.open(LORD).unwrap().len(), 1);
     }
 }
 
 // Not every program writes an end, but the index has the size.
 #[test]
 fn archives_without_an_end_are_kept_if_they_are_as_long_as_they_should_be() {
-    const SIZE: usize = 46641;
+    const SIZE: usize = 98321;
     let without_end = |length| {
         let mut bytes = archive(&[("fp.a", &vec![1; length])]);
         bytes.pop();
@@ -586,10 +597,10 @@ fn archives_without_an_end_are_kept_if_they_are_as_long_as_they_should_be() {
     let length = SIZE - without_end(0).len();
     for (length, is_kept) in [(length, true), (length - 1, false), (length + 1, false)] {
         let host = serving(without_end(length));
-        assert_eq!(Unexotica::new(&host).open(GOLF).unwrap().len(), 1);
+        assert_eq!(Unexotica::new(&host).open(LORD).unwrap().len(), 1);
         assert_eq!(host.all_kept().len(), usize::from(is_kept));
         host.go_offline();
-        assert_eq!(Unexotica::new(&host).open(GOLF).is_ok(), is_kept);
+        assert_eq!(Unexotica::new(&host).open(LORD).is_ok(), is_kept);
     }
 }
 
@@ -598,26 +609,26 @@ fn archives_without_an_end_are_kept_if_they_are_as_long_as_they_should_be() {
 fn archives_cut_between_files_on_disk_are_downloaded_again() {
     let host = serving_after_a_cut();
     let unexotica = Unexotica::new(&host);
-    assert_eq!(unexotica.open(GOLF).unwrap().len(), 2);
+    assert_eq!(unexotica.open(LORD).unwrap().len(), 2);
     // The new download took its place.
     host.go_offline();
-    assert_eq!(unexotica.open(GOLF).unwrap().len(), 2);
+    assert_eq!(unexotica.open(LORD).unwrap().len(), 2);
 }
 
 #[test]
 fn archives_cut_between_files_on_disk_do_without_a_better_one() {
     let host = serving_after_a_cut();
-    host.serve(&address(GOLF), b"<html>Busy</html>");
+    host.serve(&address(LORD), b"<html>Busy</html>");
     let unexotica = Unexotica::new(&host);
-    assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+    assert_eq!(unexotica.open(LORD).unwrap().len(), 1);
     host.go_offline();
-    assert_eq!(unexotica.open(GOLF).unwrap().len(), 1);
+    assert_eq!(unexotica.open(LORD).unwrap().len(), 1);
 }
 
-/// A server with two files in `GOLF`, of which only the first is on disk.
+/// A server with two files in `LORD`, of which only the first is on disk.
 fn serving_after_a_cut() -> Fake {
     let host = serving(named(&["fp.a", "fp.b"]));
-    Unexotica::new(&host).open(GOLF).unwrap();
+    Unexotica::new(&host).open(LORD).unwrap();
     let first = named(&["fp.a"]);
     host.damage(|bytes| *bytes = first[..first.len() - 1].to_vec());
     host
@@ -627,14 +638,14 @@ fn serving_after_a_cut() -> Fake {
 #[test]
 fn large_archives_open() {
     let host = serving(archive(&[("fp.a", &vec![1; 2 * 1024 * 1024])]));
-    assert_eq!(Unexotica::new(&host).open(GOLF).unwrap().len(), 1);
+    assert_eq!(Unexotica::new(&host).open(LORD).unwrap().len(), 1);
 }
 
 #[test]
 fn full_disks_are_no_problem() {
     let host = serving(named(&["fp.a"]));
     host.has_full_disk.set(true);
-    assert_all_load(&host, GOLF);
+    assert_all_load(&host, LORD);
 }
 
 // A program tells by this that there is no use in trying others.
@@ -642,7 +653,7 @@ fn full_disks_are_no_problem() {
 fn silence_is_passed_on() {
     let host = serving(named(&["fp.a"]));
     host.is_silent.set(true);
-    let why = Unexotica::new(&host).open(GOLF).unwrap_err();
+    let why = Unexotica::new(&host).open(LORD).unwrap_err();
     assert_eq!(why.kind(), io::ErrorKind::TimedOut);
 }
 
@@ -674,4 +685,50 @@ fn opening_prepares_other_sources() {
     let hvsc = catalog.add(Source::hvsc("https://example.org"));
     let why = now(catalog.open(&hvsc, "")).unwrap_err();
     assert_eq!(why.to_string(), "offline");
+}
+
+/// Title, album and checksum of what a search finds.
+fn songs(query: &str) -> Vec<(String, String, Option<Checksum>)> {
+    let found = Unexotica::new(Cautious).search(&Query::new(query));
+    let tunes = found.tunes.into_iter();
+    let songs = tunes.map(|it| (it.title, it.album.unwrap(), it.checksum));
+    songs.collect()
+}
+
+#[test]
+fn listed_songs_need_no_opening() {
+    let known = |title: &str, checksum: &str| {
+        let checksum = checksum.parse().unwrap();
+        (title.into(), "Hate 2".into(), Some(checksum))
+    };
+    let expected = [
+        known("Hate 2", "28d017fff75b387ecdbc21ebd7a25462"),
+        known("hate 2-intro", "7fa1c3b238fd07fea0a4f47065c803f2"),
+        known("Hate 2", "3ef131e606810021bd16785b9b25f74e"),
+        known("hate 2-intro", "f7ca89c6ec291c53dfc8f537b78c72a9"),
+    ];
+    assert_eq!(songs("aho_mika/hate_2"), expected);
+}
+
+// Invariant: an album has all its songs, also those of another, and each loads from its
+// own archive, with what it needs there.
+#[test]
+fn albums_share_songs() {
+    let shared = songs("time_runners tens");
+    let tens: Checksum = "127dad664b24bdc67bbb0873aa1fdbac".parse().unwrap();
+    let shared = shared
+        .iter()
+        .filter(|(.., checksum)| *checksum == Some(tens));
+    let albums: Vec<_> = shared.map(|(_, album, _)| album.as_str()).collect();
+    assert_eq!(
+        albums,
+        ["Time Runners 26", "Time Runners 27", "Time Runners 28"]
+    );
+    let found = Unexotica::new(Cautious).search(&Query::new("time_runners tens"));
+    for tune in found.tunes {
+        assert_eq!(tune.locations.len(), 1);
+        let archive = tune.album.unwrap().replace(' ', "_");
+        assert!(tune.locations[0].path.contains(&archive));
+        assert!(tune.id.to_string().contains(&archive));
+    }
 }
