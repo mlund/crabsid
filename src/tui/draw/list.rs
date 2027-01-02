@@ -3,11 +3,11 @@
 
 //! The one list, of whatever the side column is on.
 
-use super::areas::{Columns, GAP, MARK, cut_top};
+use super::areas::{Areas, Columns, GAP, MARK, cut_left, cut_top};
 use super::{clock, highlight};
 use crate::tui::app::{App, Focus};
 use crate::tui::theme::ColorScheme;
-use crabsid_core::{Column, Kind, Order, Row, SourceState};
+use crabsid_core::{Column, Kind, Order, Row, Session, SourceState};
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Rect},
@@ -20,95 +20,104 @@ use std::ops::Range;
 /// A tune without this may still have it.
 const UNKNOWN: &str = "\u{2013}";
 
-pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
-    let content = match app.is_playlist() {
-        true => playlist(app),
-        false => browser(app, sources),
-    };
-    content.draw(frame, area, app);
-}
+/// The columns from left to right.
+const COLUMNS: [Column; 5] = [
+    Column::Title,
+    Column::Author,
+    Column::Format,
+    Column::Length,
+    Column::Source,
+];
 
 /// What to show, apart from the rows.
-struct Content {
+pub struct Content {
     /// Where the user is, unless another panel tells.
     title: Option<String>,
+    /// What may be missing.
+    note: Option<String>,
     order: Option<Order>,
     selected: Option<usize>,
     has_source: bool,
     /// Instead of rows, if there are none.
     hint: &'static str,
-    is_playlist: bool,
-}
-
-fn playlist(app: &App) -> Content {
-    Content {
-        title: None,
-        order: app.session.playlist_order(),
-        selected: app.session.selected_entry(),
-        has_source: false,
-        hint: "Nothing here yet: a adds the tune that plays",
-        is_playlist: true,
-    }
-}
-
-fn browser(app: &App, sources: &[SourceState]) -> Content {
-    let view = app.session.view();
-    let ticked = sources.iter().filter(|it| it.is_ticked).count();
-    // A folder is in only one.
-    let has_many = ticked > 1 && (view.is_top || view.query.is_some());
-    let title = view.query.is_none().then_some(view.title);
-    Content {
-        title: title.filter(|_| ticked > 0),
-        order: view.order,
-        selected: view.selected,
-        has_source: has_many,
-        hint: if ticked == 0 {
-            "Tick a source to browse"
-        } else {
-            ""
-        },
-        is_playlist: false,
-    }
+    /// Looks up those on screen.
+    rows: fn(&Session, Range<usize>) -> Vec<Row>,
 }
 
 impl Content {
-    fn draw(&self, frame: &mut Frame, area: Rect, app: &App) {
-        let scheme = app.scheme();
-        let mut area = area;
-        if let Some(title) = &self.title {
-            let place = Rect {
-                x: area.x + (MARK + GAP).min(area.width),
-                width: area.width.saturating_sub(MARK + GAP),
-                ..cut_top(&mut area, 1)
-            };
-            let style = Style::default().fg(scheme.title).bold();
-            super::draw_tail(frame, place, Line::styled(title.as_str(), style));
+    /// That of whatever the side column is on.
+    pub fn of(app: &App, sources: &[SourceState]) -> Self {
+        match app.is_playlist() {
+            true => Self::playlist(&app.session),
+            false => Self::browser(&app.session, sources),
         }
-        let heading = cut_top(&mut area, 1);
-        let rows = window(self.selected, area.height.into());
-        let first = rows.start;
-        let rows = match self.is_playlist {
-            true => app.session.playlist_rows(rows),
-            false => app.session.rows(rows),
-        };
-        if rows.is_empty() {
-            let hint = format!("  {}", self.hint);
-            let quiet = Style::default().fg(scheme.text_secondary);
-            frame.render_widget(Line::styled(hint, quiet), area);
-            return;
-        }
-        let columns = Columns::of(area.width, self.has_source);
-        let table = Look {
-            columns,
-            selected: self.selected.map(|row| row - first),
-            is_focused: app.focus == Focus::List,
-            // They may have folders of the same name.
-            names_source: self.has_source && columns.source == 0,
-            scheme,
-        };
-        frame.render_widget(table.heading(self.order), heading);
-        frame.render_widget(table.body(&rows), area);
     }
+
+    fn playlist(session: &Session) -> Self {
+        Self {
+            title: None,
+            note: None,
+            order: session.playlist_order(),
+            selected: session.selected_entry(),
+            has_source: false,
+            hint: "Nothing here yet: a adds the tune that plays",
+            rows: Session::playlist_rows,
+        }
+    }
+
+    fn browser(session: &Session, sources: &[SourceState]) -> Self {
+        let view = session.view();
+        let ticked = sources.iter().filter(|it| it.is_ticked).count();
+        let title = view.query.is_none().then_some(view.title);
+        Self {
+            title: title.filter(|_| ticked > 0),
+            note: view.note,
+            order: view.order,
+            selected: view.selected,
+            // A folder is in only one.
+            has_source: ticked > 1 && (view.is_top || view.query.is_some()),
+            hint: match ticked {
+                0 => "Tick a source to browse",
+                _ => "",
+            },
+            rows: Session::rows,
+        }
+    }
+}
+
+pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) {
+    let scheme = app.scheme();
+    let mut area = area;
+    if let Some(title) = &content.title {
+        let place = Rect {
+            x: area.x + (MARK + GAP).min(area.width),
+            width: area.width.saturating_sub(MARK + GAP),
+            ..cut_top(&mut area, 1)
+        };
+        let style = Style::default().fg(scheme.title).bold();
+        super::draw_tail(frame, place, Line::styled(title.as_str(), style));
+    }
+    let heading = cut_top(&mut area, 1);
+    let rows = window(content.selected, area.height.into());
+    let first = rows.start;
+    let rows = (content.rows)(&app.session, rows);
+    if rows.is_empty() {
+        let hint = format!("  {}", content.hint);
+        let quiet = Style::default().fg(scheme.text_secondary);
+        frame.render_widget(Line::styled(hint, quiet), area);
+        return;
+    }
+    let columns = Columns::of(area.width, content.has_source);
+    let table = Look {
+        columns,
+        selected: content.selected.map(|row| row - first),
+        is_focused: app.focus == Focus::List,
+        // They may have folders of the same name.
+        names_source: content.has_source && columns.source == 0,
+        scheme,
+    };
+    frame.render_widget(table.heading(content.order), heading);
+    frame.render_widget(table.body(&rows), area);
 }
 
 /// The rows that fit in `height`. Keeps the selection in the middle, with context on both
@@ -131,53 +140,29 @@ struct Look<'a> {
 impl Look<'_> {
     /// Cells for the columns that there are, after one for the mark.
     fn table<'a>(&self, rows: impl IntoIterator<Item = TableRow<'a>>) -> Table<'a> {
-        let widths = self.widths().into_iter().filter(|width| *width > 0);
+        let widths = COLUMNS.map(|column| self.columns.width(column));
+        let widths = widths.into_iter().filter(|width| *width > 0);
         let widths = std::iter::once(MARK).chain(widths);
         Table::new(rows, widths.map(Constraint::Length)).column_spacing(GAP)
     }
 
-    const fn widths(&self) -> [u16; 5] {
-        let Columns {
-            title,
-            author,
-            format,
-            time,
-            source,
-        } = self.columns;
-        [title, author, format, time, source]
-    }
-
-    /// A row of `cells`, without those that have no column.
-    fn row<'a>(&self, mark: &'static str, cells: [Text<'a>; 5]) -> TableRow<'a> {
-        let cells = cells.into_iter().zip(self.widths());
-        let cells = cells.filter(|(_, width)| *width > 0);
-        let cells = cells.map(|(cell, _)| Cell::from(cell));
+    /// A row with a `cell` for each column that there is.
+    fn row<'a>(&self, mark: &'static str, cell: impl Fn(Column) -> Text<'a>) -> TableRow<'a> {
+        let columns = COLUMNS.into_iter().filter(|it| self.columns.width(*it) > 0);
+        let cells = columns.map(|column| Cell::from(cell(column).alignment(alignment(column))));
         TableRow::new(std::iter::once(Cell::from(mark)).chain(cells))
     }
 
     fn heading(&self, order: Option<Order>) -> Table<'static> {
-        const COLUMNS: [(&str, Column); 5] = [
-            ("Title", Column::Title),
-            ("Author", Column::Author),
-            ("Format", Column::Format),
-            ("Time", Column::Length),
-            ("Source", Column::Source),
-        ];
-        let cells = COLUMNS.map(|(name, column)| {
+        let cell = |column| {
             let arrow = match order {
                 Some(order) if order.by == column => arrow(order),
                 _ => "",
             };
-            let space = match column {
-                // There is no more room.
-                Column::Length => "",
-                _ if arrow.is_empty() => "",
-                _ => " ",
-            };
-            Text::from(format!("{name}{space}{arrow}")).alignment(alignment(column))
-        });
+            Text::from(format!("{}{arrow}", heading(column)))
+        };
         let style = Style::default().fg(self.scheme.text_secondary).bold();
-        self.table([self.row("", cells).style(style)])
+        self.table([self.row("", cell).style(style)])
     }
 
     fn body<'a>(&self, rows: &'a [Row]) -> Table<'a> {
@@ -194,15 +179,32 @@ impl Look<'_> {
                 (false, Kind::Folder) => Style::default().fg(self.scheme.accent),
                 (false, Kind::Tune) => Style::default().fg(self.scheme.text_primary),
             };
-            self.row(mark, self.cells(row, is_selected)).style(style)
+            self.row(mark, |column| self.cell(row, column, is_selected))
+                .style(style)
         }))
     }
 
-    fn cells<'a>(&self, row: &'a Row, is_selected: bool) -> [Text<'a>; 5] {
+    fn cell<'a>(&self, row: &'a Row, column: Column, is_selected: bool) -> Text<'a> {
         let quiet = match is_selected {
             true => Style::default(),
             false => Style::default().fg(self.scheme.text_secondary),
         };
+        let unknown = match row.kind {
+            Kind::Folder => "",
+            Kind::Tune => UNKNOWN,
+        };
+        let text = |it: &'a Option<String>| it.as_deref().unwrap_or_default();
+        match column {
+            Column::Title => self.title(row, quiet).into(),
+            Column::Author => row.author.as_deref().unwrap_or(unknown).into(),
+            Column::Format => Text::styled(text(&row.format), quiet),
+            Column::Length => Text::styled(row.length.map_or_else(|| unknown.into(), clock), quiet),
+            Column::Source => Text::styled(text(&row.source), quiet),
+        }
+    }
+
+    /// With what best tells it from others.
+    fn title<'a>(&self, row: &'a Row, quiet: Style) -> Line<'a> {
         let about = match self.names_source {
             true => row.source.as_deref(),
             false => row.about.as_deref(),
@@ -211,19 +213,7 @@ impl Look<'_> {
         if let Some(about) = about {
             title.push_span(Span::styled(format!(" - {about}"), quiet));
         }
-        let unknown = match row.kind {
-            Kind::Folder => "",
-            Kind::Tune => UNKNOWN,
-        };
-        let time = row.length.map_or_else(|| unknown.into(), clock);
-        let text = |it: &'a Option<String>| it.as_deref().unwrap_or_default();
-        [
-            title.into(),
-            row.author.as_deref().unwrap_or(unknown).into(),
-            Text::styled(text(&row.format), quiet),
-            Text::styled(time, quiet).alignment(alignment(Column::Length)),
-            Text::styled(text(&row.source), quiet),
-        ]
+        title
     }
 }
 
@@ -231,6 +221,17 @@ const fn alignment(column: Column) -> Alignment {
     match column {
         Column::Length => Alignment::Right,
         _ => Alignment::Left,
+    }
+}
+
+/// With a space for the arrow, except where there is no more room.
+const fn heading(column: Column) -> &'static str {
+    match column {
+        Column::Title => "Title ",
+        Column::Author => "Author ",
+        Column::Format => "Format ",
+        Column::Length => "Time",
+        Column::Source => "Source ",
     }
 }
 
@@ -250,22 +251,22 @@ fn label(row: &Row) -> String {
     }
 }
 
-/// What else to say about the list: what it may lack, and an order without a column here.
-pub fn remarks(app: &App, width: u16, sources: &[SourceState]) -> Vec<String> {
-    let (content, note) = match app.is_playlist() {
-        true => (playlist(app), None),
-        false => (browser(app, sources), app.session.view().note),
-    };
-    let columns = Columns::of(width, content.has_source);
-    let is_hidden = |order: &Order| match order.by {
-        Column::Title => columns.title == 0,
-        Column::Author => columns.author == 0,
-        Column::Format => columns.format == 0,
-        Column::Length => columns.time == 0,
-        Column::Source => columns.source == 0,
-    };
+/// Tells what the list may lack, and an order without a column here. The line below the
+/// list has room for it.
+pub fn draw_remarks(frame: &mut Frame, areas: &Areas, content: &Content, scheme: &ColorScheme) {
+    let columns = Columns::of(areas.list.width, content.has_source);
+    let is_hidden = |order: &Order| columns.width(order.by) == 0;
     let order = content.order.filter(is_hidden).map(order_name);
-    note.into_iter().chain(order).collect()
+    let remarks: Vec<_> = content.note.clone().into_iter().chain(order).collect();
+    if remarks.is_empty() || areas.list.is_empty() {
+        return;
+    }
+    let mut area = areas.above_footer;
+    let before = areas.list.x - area.x;
+    cut_left(&mut area, before);
+    let quiet = Style::default().fg(scheme.text_secondary);
+    let remarks = Span::styled(format!(" {} ", remarks.join(", ")), quiet);
+    frame.render_widget(Line::from(remarks).right_aligned(), area);
 }
 
 /// What to call an order.

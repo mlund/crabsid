@@ -1379,7 +1379,7 @@ mod tests {
     #[test]
     fn backspace_removes_only_in_the_playlist_itself() {
         let mut app = app_behind(&Gate::default(), &["0 a"]);
-        add_to_playlist(&mut app, &["0 a"]);
+        add_to_playlist(&mut app, &["0 a", "0 b"]);
         press(
             &mut app,
             &[KeyCode::Backspace, KeyCode::Tab, KeyCode::Backspace],
@@ -1388,11 +1388,21 @@ mod tests {
             &mut app,
             &[KeyCode::Down, KeyCode::Backspace, KeyCode::Left],
         );
-        assert_eq!(app.session.playlist().len(), 1);
+        assert_eq!(app.session.playlist().len(), 2);
         press(&mut app, &[KeyCode::Enter, KeyCode::Left]);
-        assert_eq!(app.session.playlist().len(), 1);
-        press(&mut app, &[KeyCode::Backspace]);
+        assert_eq!(app.session.playlist().len(), 2);
+        press(&mut app, &[KeyCode::Backspace; 2]);
         assert!(app.session.playlist().is_empty());
+    }
+
+    #[test]
+    fn keys_of_the_list_leave_its_folder_from_there_only() {
+        let mut app = app_browsing(&["a/0 x"]);
+        press(&mut app, &[KeyCode::Enter, KeyCode::Tab]);
+        press(&mut app, &[KeyCode::Left, KeyCode::Backspace]);
+        assert_eq!(titles(&app), ["0 x*"]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Left]);
+        assert_eq!(titles(&app), ["a"]);
     }
 
     #[test]

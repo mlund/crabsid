@@ -38,11 +38,8 @@ pub fn draw_search(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
         Span::styled(query, Style::default().fg(scheme.text_primary)),
     ]);
     frame.render_widget(query, area);
-    let found = Line::styled(format!("  {} found ", view.len), quiet);
-    let width = u16::try_from(found.width()).unwrap_or(u16::MAX);
-    let mut rest = area;
-    super::areas::cut_left(&mut rest, area.width.saturating_sub(width));
-    frame.render_widget(found, rest);
+    let found = Span::styled(format!("  {} found ", view.len), quiet);
+    frame.render_widget(Line::from(found).right_aligned(), area);
 }
 
 /// What a search would cover.

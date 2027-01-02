@@ -380,6 +380,20 @@ fn sources_are_told_only_where_they_differ() {
     assert!(has(&app, 80, "Source") && has(&app, 50, " - One"));
 }
 
+// Also where the keys do not go, as the list shows what is selected beside it.
+#[test]
+fn selection_stands_out() {
+    let app = app(&["HVSC"]);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let color = |x, y| buffer[(x, y)].bg;
+    let (selected, other) = (app.scheme().highlight_bg, app.scheme().background);
+    // The playlist, its first entry, and the second.
+    let colors = [color(2, 12), color(21, 10), color(21, 11)];
+    assert_eq!(colors, [selected, selected, other]);
+}
+
 // Invariant: the cursor is on screen, however many sources there are.
 #[test]
 fn many_sources_scroll() {

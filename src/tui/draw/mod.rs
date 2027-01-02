@@ -13,10 +13,10 @@ mod visual;
 
 use super::app::{App, Focus};
 use super::theme::ColorScheme;
-use areas::{Areas, cut_left};
+use areas::Areas;
 #[cfg(test)]
 pub use list::order_name;
-use list::{draw_list, remarks};
+use list::{Content, draw_list, draw_remarks};
 use player::draw_player;
 use popups::{draw_footer, draw_popup};
 use ratatui::{
@@ -46,13 +46,9 @@ pub fn draw(frame: &mut Frame, app: &App) {
     draw_search(frame, areas.search, app, &sources);
     draw_visual(frame, &areas, app);
     draw_side(frame, areas.side, app, &sources);
-    draw_list(frame, areas.list, app, &sources);
-    draw_remarks(
-        frame,
-        &areas,
-        &remarks(app, areas.list.width, &sources),
-        scheme,
-    );
+    let content = Content::of(app, &sources);
+    draw_list(frame, areas.list, app, &content);
+    draw_remarks(frame, &areas, &content, scheme);
     draw_footer(frame, areas.footer, app, &sources);
     draw_popup(frame, app);
 }
@@ -67,38 +63,22 @@ fn draw_lines(frame: &mut Frame, areas: &Areas, style: Style) {
                 .set_style(style);
         }
     };
-    for rule in areas.rules {
+    for rule in areas.rules() {
         for Position { x, y } in rule.positions() {
             join(Some(x), Some(y), "\u{2500}");
         }
     }
-    for post in areas.posts.into_iter().filter(|post| !post.is_empty()) {
+    for post in areas.posts().into_iter().filter(|post| !post.is_empty()) {
         for Position { x, y } in post.positions() {
             join(Some(x), Some(y), "\u{2502}");
         }
         join(Some(post.x), post.y.checked_sub(1), "\u{2577}");
         join(Some(post.x), Some(post.bottom()), "\u{2575}");
     }
-    let [_, _, search] = areas.rules;
+    let search = areas.below_search;
     if !search.is_empty() {
         join(search.x.checked_sub(1), Some(search.y), "\u{2576}");
     }
-}
-
-/// What there is to say about the list, in the line below it, which takes no room.
-fn draw_remarks(frame: &mut Frame, areas: &Areas, remarks: &[String], scheme: &ColorScheme) {
-    let [_, mut below, _] = areas.rules;
-    if remarks.is_empty() || areas.list.is_empty() {
-        return;
-    }
-    let before = areas.list.x - below.x;
-    cut_left(&mut below, before);
-    let quiet = Style::default().fg(scheme.text_secondary);
-    let line = Line::styled(format!(" {} ", remarks.join(", ")), quiet);
-    let width = u16::try_from(line.width()).unwrap_or(u16::MAX);
-    let before = below.width.saturating_sub(width);
-    cut_left(&mut below, before);
-    frame.render_widget(line, below);
 }
 
 /// Draws `line`, or only its end if there is no room, as that tells the most.

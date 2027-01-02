@@ -4,8 +4,8 @@
 //! Where everything goes, for any size of window.
 
 use crate::tui::app::Visual;
+use crabsid_core::Column;
 use ratatui::layout::Rect;
-use std::cmp::Ordering;
 
 /// For the title, the author and four lines about the tune.
 const PLAYER: u16 = 6;
@@ -45,9 +45,13 @@ pub struct Areas {
     pub side: Rect,
     pub list: Rect,
     pub footer: Rect,
-    /// Lines between them, a cell wide or high.
-    pub rules: [Rect; 3],
-    pub posts: [Rect; 2],
+    /// Lines between them, a cell high.
+    pub below_player: Rect,
+    pub above_footer: Rect,
+    pub below_search: Rect,
+    /// And a cell wide.
+    pub beside_search: Rect,
+    pub beside_side: Rect,
 }
 
 impl Areas {
@@ -56,62 +60,55 @@ impl Areas {
     pub fn of(window: Rect, wanted: Visual, voices: usize, is_side: bool) -> Self {
         let mut rest = window;
         let footer = cut_bottom(&mut rest, FOOTER);
-        let below = cut_bottom(&mut rest, RULE);
+        let above_footer = cut_bottom(&mut rest, RULE);
         let (height, shown) = player(window, wanted, voices);
         let top = cut_top(&mut rest, height);
-        let above = cut_top(&mut rest, RULE);
-        let (side, post, list) = lower(rest, is_side);
-        let areas = Self {
+        let below_player = cut_top(&mut rest, RULE);
+        let (side, beside_side, list) = lower(rest, is_side);
+        Self {
+            shown,
             side,
+            beside_side,
             list,
             footer,
-            shown,
+            below_player,
+            above_footer,
             ..Self::upper(top, shown != Visual::Off)
-        };
-        let [beside, _] = areas.posts;
-        Self {
-            rules: [above, below, areas.rules[0]],
-            posts: [beside, post],
-            ..areas
         }
     }
 
     /// The player, and what is on its right.
     fn upper(top: Rect, has_visual: bool) -> Self {
-        let mut right = top;
+        let mut visual = top;
         // Two fifths leave room for a composer with a long name.
-        let mut left = cut_left(&mut right, top.width - top.width / 5 * 2);
-        let mut post = cut_left(&mut right, RULE);
-        let search = cut_top(&mut right, 1);
-        let rule = cut_top(&mut right, RULE);
-        let name = cut_top(&mut left, NAME);
-        if has_visual {
-            return Self {
-                name,
-                facts: left,
-                search,
-                visual: right,
-                rules: [rule, Rect::default(), Rect::default()],
-                posts: [post, Rect::default()],
-                ..Self::default()
-            };
+        let mut facts = cut_left(&mut visual, top.width - top.width / 5 * 2);
+        let mut beside_search = cut_left(&mut visual, RULE);
+        let search = cut_top(&mut visual, 1);
+        let below_search = cut_top(&mut visual, RULE);
+        let name = cut_top(&mut facts, NAME);
+        if !has_visual {
+            facts = top;
+            cut_top(&mut facts, NAME);
+            beside_search = cut_top(&mut beside_search, search.height);
+            visual = Rect::default();
         }
-        let mut facts = top;
-        cut_top(&mut facts, NAME);
-        // The corner belongs to the rule.
-        let corner = cut_bottom(&mut post, top.height.saturating_sub(1));
-        let rule = Rect {
-            height: rule.height.min(corner.height),
-            ..rule
-        };
         Self {
             name,
             facts,
             search,
-            rules: [rule, Rect::default(), Rect::default()],
-            posts: [post, Rect::default()],
+            visual,
+            below_search,
+            beside_search,
             ..Self::default()
         }
+    }
+
+    pub const fn rules(&self) -> [Rect; 3] {
+        [self.below_player, self.above_footer, self.below_search]
+    }
+
+    pub const fn posts(&self) -> [Rect; 2] {
+        [self.beside_search, self.beside_side]
     }
 }
 
@@ -130,10 +127,7 @@ fn player(window: Rect, wanted: Visual, voices: usize) -> (u16, Visual) {
     }
     let rows = u16::try_from(voices.div_ceil(scopes_per_row(voices))).unwrap_or(u16::MAX);
     let needed = rows.saturating_mul(SCOPE).saturating_add(NAME);
-    let has_room = match needed.cmp(&height) {
-        Ordering::Less | Ordering::Equal => true,
-        Ordering::Greater => needed <= room(COMFORTABLE_LIST),
-    };
+    let has_room = needed <= height || needed <= room(COMFORTABLE_LIST);
     if voices > MOST_SCOPES || !has_room {
         return (height, Visual::Vu);
     }
@@ -238,6 +232,16 @@ impl Columns {
         }
     }
 
+    pub const fn width(&self, column: Column) -> u16 {
+        match column {
+            Column::Title => self.title,
+            Column::Author => self.author,
+            Column::Format => self.format,
+            Column::Length => self.time,
+            Column::Source => self.source,
+        }
+    }
+
     /// All but the title, with the gaps.
     fn others(&self) -> u16 {
         let columns = [self.author, self.format, self.time, self.source];
@@ -262,13 +266,11 @@ mod tests {
             side,
             list,
             footer,
-            rules,
-            posts,
             ..
         } = *areas;
         let panels = [name, facts, search, visual, side, list, footer];
-        let panels = panels.into_iter().chain(rules).chain(posts);
-        panels.filter(|area| !area.is_empty()).collect()
+        let all = panels.into_iter().chain(areas.rules()).chain(areas.posts());
+        all.filter(|area| !area.is_empty()).collect()
     }
 
     fn of(width: u16, height: u16, visual: Visual, voices: usize) -> Areas {

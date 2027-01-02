@@ -30,7 +30,7 @@ pub fn draw_visual(frame: &mut Frame, areas: &Areas, app: &App) {
     }
     let title = Style::default().fg(app.scheme().title);
     if let Some(name) = title_of(app.vu_meter.group) {
-        frame.render_widget(Line::styled(name, title), areas.rules[2]);
+        frame.render_widget(Line::styled(name, title), areas.below_search);
     }
 }
 
