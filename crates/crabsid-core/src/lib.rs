@@ -82,7 +82,7 @@ pub use arrangement::{Column, Order, Row};
 pub use audio::{AudioOutput, AudioStream};
 pub use browser::View;
 pub use collection::{Archive, KeptBy, Kind};
-pub use engine::{EngineError, Frame, Trace, TuneInfo, Voice, Voices};
+pub use engine::{EngineError, Frame, Trace, TuneInfo, Voice, VoiceGroup, Voices};
 pub use platform::Settings as PlatformSettings;
 #[cfg(feature = "amiga")]
 pub use platform::amiga_judge;

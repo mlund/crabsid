@@ -527,6 +527,7 @@ fn rows_tell_what_is_known() {
         subsong: None,
         source: Some("Shelf".into()),
         kind: Kind::Tune,
+        is_playing: false,
     };
     assert_eq!(session.rows(0..9), std::slice::from_ref(&expected));
     assert_eq!(session.playlist_rows(0..9), [expected]);

@@ -11,7 +11,7 @@ use super::{
     path_on_disk, read,
 };
 use crate::engine::{Module, TuneInfo};
-use retro_catalog::{Catalog, Folder, Host, Listing, Query, SourceId, Tune, TuneId};
+use retro_catalog::{Catalog, Folder, Host, Listing, Location, Query, SourceId, Tune, TuneId};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
@@ -113,6 +113,14 @@ impl Library {
         members.position(|member| member.source == *source)
     }
 
+    /// Where `source` is, even if the system spells its path in another way.
+    fn locate(&self, source: &str) -> Option<Location> {
+        let roots = self.members.iter().map(|it| &it.archive.root);
+        let mut respelled = roots.filter_map(|root| respell(source, root));
+        let found = self.catalog.locate(source);
+        found.or_else(|| respelled.find_map(|it| self.catalog.locate(&it)))
+    }
+
     /// The ID of whatever is at `path` of a member.
     fn id(&self, member: usize, path: &str) -> Option<TuneId> {
         self.catalog.at(&self.members[member].source, path)
@@ -143,6 +151,14 @@ impl Library {
             _ => Err(why),
         })
     }
+}
+
+/// The path `source` as the catalog has it, if it is below `root`: with slashes, where
+/// Windows has others.
+fn respell(source: &str, root: &str) -> Option<String> {
+    let path = Path::new(source).strip_prefix(root).ok()?;
+    let parts: Option<Vec<_>> = path.iter().map(|part| part.to_str()).collect();
+    Some(format!("{root}/{}", parts?.join("/")))
 }
 
 impl Finder for Arc<Library> {
@@ -177,6 +193,12 @@ impl Finder for Arc<Library> {
             hits,
             gaps: self.gaps(&found.incomplete),
         }
+    }
+
+    fn identify(&self, source: &str) -> Option<TuneId> {
+        let place = self.locate(source)?;
+        let id = self.catalog.at(&place.source, &place.path)?;
+        Some(self.catalog.tune(&id)?.id)
     }
 
     fn fetch(&self, tune: &TuneId, collection: usize, path: &str) -> io::Result<Module> {
@@ -355,7 +377,7 @@ impl Collection for Shelf {
     }
 
     fn locate(&self, source: &str) -> Option<String> {
-        let place = self.catalog().locate(source)?;
+        let place = self.library.locate(source)?;
         (place.source == self.member().source).then_some(place.path)
     }
 
@@ -767,7 +789,7 @@ mod tests {
         go_to(&mut browser, 0);
         assert!(enter(&mut browser).unwrap().is_none());
         for _ in ["browsed to", "found"] {
-            let row = browser.rows(0..1).remove(0);
+            let row = browser.rows(0..1, None).remove(0);
             assert_eq!(
                 (&*row.title, row.author.as_deref()),
                 ("Me/x.song", Some("Me"))
@@ -912,17 +934,46 @@ mod tests {
         let mut browser = Browser::new(library.0, &[]).with_finder(library.1);
         assert_eq!(search(&mut browser, "sid"), None);
         let titles = |browser: &Browser| {
-            let rows = browser.rows(0..9).into_iter();
+            let rows = browser.rows(0..9, None).into_iter();
             rows.map(|row| row.title).collect::<Vec<_>>()
         };
         let selected =
             |browser: &Browser| titles(browser)[browser.view().selected.unwrap()].clone();
         let row = titles(&browser).iter().position(|it| it == "Shared");
         browser.select(row.unwrap());
+        let (list, row) = browser.enter().unwrap();
+        let playing = list.track(row);
         browser.tick(0, false);
         crate::browser::testing::arrival(&mut browser).unwrap();
         assert_eq!(titles(&browser), ["Own", "Shared"]);
+        let rows = browser
+            .rows(0..9, playing.as_ref().map(|it| (it, "")))
+            .into_iter();
+        let marks: Vec<_> = rows.map(|row| row.is_playing).collect();
+        assert_eq!(marks, [false, true]);
         assert_eq!(selected(&browser), "Shared");
+    }
+
+    // Invariant: however the system spells a path, it leads to the tune.
+    #[test]
+    fn paths_are_located_in_any_spelling() {
+        let folder = TempFolder::new();
+        folder.write("sub/a.sid", sid("Delta", "", 1));
+        let library = library(&[folder.path().into()], None);
+        prepare(&library);
+        let root = folder.path().display();
+        let native = folder.path().join("sub").join("a.sid");
+        for source in [
+            format!("{root}/sub/a.sid"),
+            format!("{root}/./sub//a.sid"),
+            native.display().to_string(),
+        ] {
+            let path = library.0[0].locate(&source);
+            assert_eq!(path.as_deref(), Some("sub/a.sid"), "{source}");
+            assert!(library.1.identify(&source).is_some(), "{source}");
+        }
+        let outside = format!("{root}x/sub/a.sid");
+        assert_eq!(library.0[0].locate(&outside), None);
     }
 
     #[test]

@@ -27,6 +27,8 @@ pub struct Row {
     pub source: Option<String>,
     /// Whether to open or to play it.
     pub kind: Kind,
+    /// Whether the music is from here now.
+    pub is_playing: bool,
 }
 
 impl Row {
@@ -41,6 +43,7 @@ impl Row {
             subsong: None,
             source: None,
             kind,
+            is_playing: false,
         }
     }
 

@@ -261,10 +261,9 @@ fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
         )
     };
 
-    let hardware = match tune.hardware.as_str() {
-        "" => String::new(),
-        name => format!("[{name}]"),
-    };
+    let kind = [tune.format.as_str(), tune.hardware.as_str()];
+    let kind: Vec<_> = kind.into_iter().filter(|it| !it.is_empty()).collect();
+    let origin = app.session.origin().unwrap_or_default();
 
     vec![
         Line::from(vec![
@@ -280,10 +279,9 @@ fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
         ]),
         Line::from(vec![
             Span::styled("Released: ", label),
-            Span::styled(
-                tune.released.clone(),
-                Style::default().fg(scheme.text_secondary),
-            ),
+            Span::styled(tune.released.clone(), label),
+            Span::styled("  ", label),
+            Span::styled(origin, label),
         ]),
         Line::from(vec![
             Span::styled("Song:     ", label),
@@ -291,9 +289,8 @@ fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
                 format!("{} / {}", tune.subsong, tune.subsongs),
                 Style::default().fg(scheme.accent),
             ),
-            Span::styled("  ", Style::default()),
-            Span::styled(hardware, Style::default().fg(scheme.text_secondary)),
             status,
+            Span::styled(format!("  {}", kind.join(" \u{b7} ")), label),
         ]),
     ]
 }

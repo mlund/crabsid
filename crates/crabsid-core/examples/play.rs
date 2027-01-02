@@ -74,6 +74,7 @@ fn play(session: &mut Session) {
         if now != playing {
             let (song, songs) = (tune.subsong, tune.subsongs);
             println!("{} by {} ({song}/{songs})", tune.title, tune.author);
+            println!("  {}", session.origin().unwrap_or_default());
             playing = now;
         }
         thread::sleep(again_in);

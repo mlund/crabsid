@@ -235,7 +235,7 @@ fn folder_stays_while_its_source_is_ticked() {
     let mut session = open();
     enter(&mut session, "b");
     tick(&mut session, 1, false);
-    assert_eq!(session.view().title, "Shelf: b");
+    assert_eq!(session.view().title, "Shelf › b");
     tick(&mut session, 0, false);
     assert!(session.view().is_top);
     assert_eq!(names(&session), ["0 d"]);
@@ -652,7 +652,7 @@ fn folder_from_the_results_leads_back_to_them() {
         path: "a".into(),
     };
     session.browser.show_folder(place);
-    assert_eq!(session.view().title, "Ape: a");
+    assert_eq!(session.view().title, "Ape › a");
     tick(&mut session, 1, false);
     assert_eq!(session.view().title, "Search: 0 (3 found)");
     assert_eq!(found_in(&session), ["Shelf"]);

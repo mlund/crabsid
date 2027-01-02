@@ -20,6 +20,8 @@ use uade::{
 /// among the slowest, needs one second.
 const START_LIMIT: Duration = Duration::from_secs(15);
 
+const HARDWARE: &str = "Amiga";
+
 /// What it takes to start a tune, again for every subsong.
 struct Tune {
     module: Arc<Module>,
@@ -187,7 +189,8 @@ fn tune_info(tune: &Tune, song: &Song, player: &str) -> TuneInfo {
     TuneInfo {
         title: title.unwrap_or_else(|| tune.name.clone()),
         author: written.author.unwrap_or_default(),
-        hardware: format!("Amiga, {player}"),
+        format: player,
+        hardware: HARDWARE.into(),
         ..TuneInfo::default()
     }
 }
@@ -235,7 +238,8 @@ mod tests {
         let info = open(None).unwrap().info();
         let expected = TuneInfo {
             title: "Fixture".into(),
-            hardware: "Amiga, Protracker and family".into(),
+            format: "Protracker and family".into(),
+            hardware: "Amiga".into(),
             ..TuneInfo::default()
         };
         assert_eq!(info, expected);

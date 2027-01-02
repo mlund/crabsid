@@ -8,7 +8,9 @@ mod format;
 mod memory;
 mod sid_file;
 
-use crate::engine::{Engine, EngineError, Frame, Progress, Trace, TuneInfo, Voice, Voices};
+use crate::engine::{
+    Engine, EngineError, Frame, Progress, Trace, TuneInfo, Voice, VoiceGroup, Voices,
+};
 pub use format::Sid;
 use memory::C64Memory;
 use mos6502::cpu::CPU;
@@ -491,9 +493,18 @@ impl Engine for SidEngine {
                 .map(|(level, scope)| Voice { level, scope })
                 .collect(),
             trace: Trace::Envelope,
+            group: CHIP,
         }
     }
 }
+
+const FORMAT: &str = "SID";
+
+/// What makes the voices.
+const CHIP: VoiceGroup = VoiceGroup {
+    name: "SID",
+    size: 3,
+};
 
 /// Some headers claim to have no songs.
 fn subsong_count(sid_file: &SidFile) -> u16 {
@@ -507,16 +518,17 @@ fn tune_info(sid_file: &SidFile, subsong: u16, chip_models: &[ChipModel]) -> Tun
         released: sid_file.released.clone(),
         subsong,
         subsongs: subsong_count(sid_file),
+        format: FORMAT.into(),
         hardware: hardware_label(chip_models),
         md5: Some(sid_file.md5.clone()),
     }
 }
 
-/// "6581", or "2x SID: 6581+8580" for several chips.
+/// "MOS 6581", or "2x SID: 6581+8580" for several chips.
 fn hardware_label(models: &[ChipModel]) -> String {
     let names: Vec<_> = models.iter().copied().map(chip_model_name).collect();
     match names.as_slice() {
-        [single] => (*single).to_string(),
+        [single] => format!("MOS {single}"),
         _ => format!("{}x SID: {}", names.len(), names.join("+")),
     }
 }
@@ -695,6 +707,13 @@ mod tests {
                 third_sid_address: None,
             }
         };
+    }
+
+    #[test]
+    fn hardware_names_every_chip() {
+        use ChipModel::{Mos6581, Mos8580};
+        assert_eq!(hardware_label(&[Mos6581]), "MOS 6581");
+        assert_eq!(hardware_label(&[Mos6581, Mos8580]), "2x SID: 6581+8580");
     }
 
     #[test]

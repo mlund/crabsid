@@ -102,7 +102,7 @@ impl VoiceScopes {
     /// Fits the player's scopes to the display resolution.
     /// Envelopes persist for easier reading. Waveforms do not, as each is new
     /// and blending would smear them.
-    pub fn update(&mut self, Voices { voices, trace }: &Voices) {
+    pub fn update(&mut self, Voices { voices, trace, .. }: &Voices) {
         if voices.is_empty() {
             return;
         }
@@ -148,6 +148,7 @@ mod tests {
         Voices {
             voices: vec![Voice { level: 1.0, scope }; count],
             trace: Trace::Waveform,
+            ..Voices::default()
         }
     }
 

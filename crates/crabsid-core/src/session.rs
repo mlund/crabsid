@@ -416,8 +416,14 @@ impl Session {
 
     /// Those of `rows` that the playlist has, as [`rows`](Self::rows).
     pub fn playlist_rows(&self, rows: Range<usize>) -> Vec<Row> {
-        let entries = rows.map_while(|row| self.sequencer.entry(row));
-        entries.map(|entry| self.browser.describe(entry)).collect()
+        let playing = self.sequencer.playing_row();
+        let entries = rows.map_while(|row| Some((row, self.sequencer.entry(row)?)));
+        entries
+            .map(|(row, entry)| Row {
+                is_playing: playing == Some(row),
+                ..self.browser.describe(entry)
+            })
+            .collect()
     }
 
     /// Shows the playlist in another order, and plays on in it. What is saved keeps its
@@ -553,7 +559,7 @@ impl Session {
     /// Those of `rows` that the [`view`](Self::view) has. Titles and the like may be
     /// there only later, so ask each time.
     pub fn rows(&self, rows: Range<usize>) -> Vec<Row> {
-        self.browser.rows(rows)
+        self.browser.rows(rows, self.sequencer.playing())
     }
 
     /// Sorts what is on screen, and the folders and results that follow; `None` is the
@@ -650,6 +656,11 @@ impl Session {
         self.sequencer.source()
     }
 
+    /// The folder of the current tune, from its collection down if it is in one.
+    pub fn origin(&self) -> Option<String> {
+        self.browser.origin(self.sequencer.track()?)
+    }
+
     /// How long the current subsong has played, without pauses.
     pub fn elapsed(&self) -> Duration {
         self.sequencer.elapsed()
@@ -712,6 +723,8 @@ fn start_first(
     Ok(row)
 }
 
+#[cfg(test)]
+mod playing_tests;
 #[cfg(test)]
 mod sorting_tests;
 #[cfg(test)]

@@ -80,6 +80,9 @@ pub trait Finder: Send + Sync {
     /// any. May be slow.
     fn search(&self, query: &str, members: &[usize]) -> Found<Hit>;
 
+    /// The tune that the file or URL `source` is, as a search has it.
+    fn identify(&self, source: &str) -> Option<TuneId>;
+
     /// Loads exactly this tune, from any place that still has it, or else whatever is at
     /// `path` of a member now. May be slow.
     fn fetch(&self, tune: &TuneId, collection: usize, path: &str) -> io::Result<Module>;
@@ -357,6 +360,11 @@ pub mod testing {
         pub fn open(&self) {
             *self.0.0.lock().unwrap() = true;
             self.0.1.notify_all();
+        }
+
+        /// Lets nobody through from now on.
+        pub fn close(&self) {
+            *self.0.0.lock().unwrap() = false;
         }
 
         /// How many have come so far, whether they are through or not.
