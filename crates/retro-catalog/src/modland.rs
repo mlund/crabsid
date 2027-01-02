@@ -8,7 +8,7 @@ use crate::namesakes::{namesakes, stem};
 use crate::table::name;
 use crate::unzip::unzip;
 use crate::{File, Layout, Names, Platform};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::LazyLock;
 
@@ -19,6 +19,9 @@ const LIST_INSIDE: &str = "allmods.txt";
 const LONGEST_LIST: usize = 64 * 1024 * 1024;
 
 const FORMATS: &str = include_str!("formats.txt");
+/// Games and demos that tunes are from, as UnExoticA has the same files. Made by an
+/// example of crabsid-core.
+const ALBUMS: &str = include_str!("modland_albums.txt");
 const COMMENT: char = '#';
 const SHARED: &str = "shared";
 
@@ -31,6 +34,8 @@ pub struct Modland;
 
 /// Before the name of whoever else made the tunes in a folder.
 const TOGETHER: &str = "coop-";
+/// Between a game and one of its tunes, as in `some game - level 1`.
+const PART: &str = " - ";
 
 impl Layout for Modland {
     fn list(&self) -> &str {
@@ -53,7 +58,8 @@ impl Layout for Modland {
         let mut folders = below_format.split('/');
         folders.next_back();
         let composer = folders.next();
-        let album = folders.find(|it| !it.starts_with(TOGETHER));
+        let game = folders.find(|it| !it.starts_with(TOGETHER));
+        let album = BY_PATH.get(path).copied().or(game);
         Some(Names {
             album: album.map(Into::into),
             title: format.title(name(path))?.to_string(),
@@ -61,6 +67,19 @@ impl Layout for Modland {
             format: folder,
             platform: Platform::Amiga,
         })
+    }
+
+    /// Tunes of one composer that start with the same name are from the same game.
+    fn compare(&self, tunes: &mut [Names]) {
+        let shared = shared_starts(tunes);
+        for tune in tunes {
+            let Some((start, rest)) = game_and_part(tune, &shared) else {
+                continue;
+            };
+            let (start, rest) = (start.to_string(), rest.to_string());
+            tune.album.get_or_insert(start);
+            tune.title = rest;
+        }
     }
 
     /// Files named like the tune and, if its format shares them, others.
@@ -79,6 +98,53 @@ impl Layout for Modland {
         companions
     }
 }
+
+/// A composer with a start of titles, both in simple letters.
+type Start = (String, String);
+
+fn start_of(tune: &Names, start: &str) -> Start {
+    let author = tune.author.as_deref().unwrap_or_default();
+    (letters(author), letters(start))
+}
+
+/// The starts that several `tunes` have, other than the composer's own name.
+fn shared_starts(tunes: &[Names]) -> HashSet<Start> {
+    let (mut once, mut shared) = (HashSet::new(), HashSet::new());
+    for tune in tunes {
+        let Some((start, _)) = tune.title.split_once(PART) else {
+            continue;
+        };
+        let start = start_of(tune, start);
+        let is_name = !start.1.is_empty() && start.0 != start.1;
+        if is_name && !once.insert(start.clone()) {
+            shared.insert(start);
+        }
+    }
+    shared
+}
+
+/// The title of `tune` in two, if it starts with its album or a start that is `shared`.
+fn game_and_part<'a>(tune: &'a Names, shared: &HashSet<Start>) -> Option<(&'a str, &'a str)> {
+    let Some(album) = &tune.album else {
+        let parts = tune.title.split_once(PART)?;
+        return shared.contains(&start_of(tune, parts.0)).then_some(parts);
+    };
+    let ends = tune.title.match_indices(PART).map(|(at, _)| at);
+    let mut parts = ends.map(|end| (&tune.title[..end], &tune.title[end + PART.len()..]));
+    parts.find(|(start, _)| letters(start) == letters(album))
+}
+
+/// A name without what people write in different ways.
+fn letters(name: &str) -> String {
+    let letters = name.chars().filter(|it| it.is_alphanumeric());
+    letters.flat_map(char::to_lowercase).collect()
+}
+
+/// Albums by the path of a tune.
+static BY_PATH: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
+    let lines = ALBUMS.lines().filter(|line| !line.starts_with(COMMENT));
+    lines.filter_map(|line| line.split_once('\t')).collect()
+});
 
 /// Which of `others`, none of them named like the tune, it may use: those for a
 /// variant of it, as `x.ins` is for `x2.dum`, or for none of the `tunes`.
@@ -194,6 +260,16 @@ fn listed(line: &[u8]) -> Option<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A file without a tune would be a typo, or a change of Modland's.
+    #[test]
+    fn listed_albums_are_of_tunes() {
+        assert!(BY_PATH.len() > 2000);
+        for (path, album) in BY_PATH.iter() {
+            let names = Modland.tune(path).unwrap();
+            assert_eq!(names.album.as_deref(), Some(*album), "{path}");
+        }
+    }
 
     #[test]
     fn tags_tell_title_and_format() {

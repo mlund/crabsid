@@ -114,7 +114,14 @@ impl Row {
     /// One of which only the path is known, and what that tells.
     pub fn listed(path: &str, names: Names) -> Self {
         Self {
-            lowercase: words_of(path, [Some(&names.title), names.author.as_deref()]),
+            lowercase: words_of(
+                path,
+                [
+                    Some(&names.title),
+                    names.author.as_deref(),
+                    names.album.as_deref(),
+                ],
+            ),
             path: path.to_string(),
             title: Some(names.title),
             author: names.author,
@@ -145,7 +152,7 @@ impl Row {
 
 /// The words to find a tune by. Names that are in the path anyway are left out, as large
 /// archives have nothing else.
-fn words_of(path: &str, names: [Option<&str>; 2]) -> String {
+fn words_of<const N: usize>(path: &str, names: [Option<&str>; N]) -> String {
     let names = names.into_iter().flatten();
     let names = names.filter(|name| !path.contains(name));
     let words: Vec<_> = [path].into_iter().chain(names).collect();

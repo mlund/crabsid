@@ -304,3 +304,47 @@ proptest! {
         let _ = Modland::with_list(&Fake::default(), &zip[..end.min(last)]);
     }
 }
+
+macro_rules! album_tests {
+    ($($name:ident: $files:expr => $expected:expr,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                let host = Fake::default();
+                let tunes = Modland::with_files(&host, &$files).tunes("");
+                let names: Vec<_> = tunes.iter().map(|it| (it.album.as_deref(), &*it.title)).collect();
+                assert_eq!(names, $expected);
+            }
+        )*
+    };
+}
+
+album_tests! {
+    folders_are_albums: ["AHX/Me/coop-You/Game/a.ahx"] => [(Some("Game"), "a")],
+    games_come_before_their_tunes:
+        ["AHX/Me/some game - 1.ahx", "Protracker/Me/Some Game - end - 2.mod"] =>
+        [(Some("some game"), "1"), (Some("Some Game"), "end - 2")],
+    one_tune_makes_no_game: ["AHX/Me/a - b.ahx", "AHX/Me/c - b.ahx"] => [(None, "a - b"), (None, "c - b")],
+    games_are_of_one_composer: ["AHX/Me/a - b.ahx", "AHX/You/a - c.ahx"] => [(None, "a - b"), (None, "a - c")],
+    composers_are_no_games: ["AHX/Me/me - b.ahx", "AHX/Me/me - c.ahx"] => [(None, "me - b"), (None, "me - c")],
+    symbols_are_no_games: ["AHX/Me/!! - b.ahx", "AHX/Me/## - c.ahx"] => [(None, "!! - b"), (None, "## - c")],
+    folders_come_before_names: ["AHX/Me/Game/a - b.ahx", "AHX/Me/Game/a - c.ahx"] =>
+        [(Some("Game"), "a - b"), (Some("Game"), "a - c")],
+    // In the bundled list.
+    games_by_checksum: ["Darius Zendeh/Mark II/rtype-level7.dz"] => [(Some("R-Type"), "rtype-level7")],
+    without_the_game_twice: ["BP SoundMon 2/Allister Brimble/alien breed - end.bp"] => [(Some("Alien Breed"), "end")],
+    up_to_the_dash_that_ends_the_game:
+        ["OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - egyptian.mmd0"] =>
+        [(Some("Lemmings 2-The Tribes"), "egyptian")],
+}
+
+// Invariant: a tune is found by its album, also where its path does not have it.
+#[test]
+fn albums_are_searched() {
+    let host = Fake::default();
+    let path = "Darius Zendeh/Mark II/rtype-level7.dz";
+    assert_eq!(
+        Modland::with_files(&host, &[path, AHX]).paths("r-type"),
+        [path]
+    );
+}
