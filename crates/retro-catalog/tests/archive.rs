@@ -50,6 +50,7 @@ impl Layout for Shelves {
     fn tune(&self, path: &str) -> Option<Names> {
         let title = path.strip_suffix(".tune")?.rsplit('/').next()?;
         Some(Names {
+            album: None,
             title: title.into(),
             author: path.rsplit('/').nth(1).map(Into::into),
             format: if path.starts_with("Rare/") {

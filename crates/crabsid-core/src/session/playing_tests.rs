@@ -138,12 +138,46 @@ fn with_copies(folder: &TempFolder) -> Session {
     session
 }
 
-/// Plays the second tune of a source.
-fn play_copy(session: &mut Session, source: usize) {
-    session.tick_only(source);
+/// Plays the second of the *Local files*.
+fn play_copy(session: &mut Session) {
+    session.tick_only(1);
     settle(session);
     session.select(1);
     session.open_selected();
+}
+
+// Invariant: a tune is at the top once, in whatever folders and sources it is.
+#[test]
+fn every_tune_is_at_the_top_once() {
+    let folders = [TempFolder::new(), TempFolder::new()];
+    for (folder, name, code) in [
+        (0, "x/y/a.sid", 1),
+        (0, "x/b.sid", 2),
+        (1, "z/copy of a.sid", 1),
+        (1, "z/c.sid", 3),
+    ] {
+        folders[folder].write(name, sid(code));
+    }
+    let roots = folders.each_ref().map(|it| it.path().into());
+    let mut archives = vec![];
+    collection::add_folders(&mut archives, &roots, &[]);
+    let (collections, finder) = collection::open(archives, None);
+    let parts = super::testing::parts(Playlist::default(), collections, sequencer::Start::Idle);
+    let finder = Some(finder);
+    let mut session = Session::assemble(Parts { finder, ..parts });
+    settle(&mut session);
+    let shown = |session: &Session| {
+        let mut names = names(session);
+        names.sort();
+        names
+    };
+    assert_eq!(shown(&session), ["a", "b", "c"]);
+    session.tick(0, false);
+    session.tick(0, true);
+    session.tick(0, false);
+    settle(&mut session);
+    // By the name of its first copy, as in results.
+    assert_eq!(shown(&session), ["a", "c"]);
 }
 
 macro_rules! copy_tests {
@@ -169,8 +203,7 @@ macro_rules! copy_tests {
 
 // Invariant: a result is marked if it is the tune that plays, wherever that was chosen.
 copy_tests! {
-    copy_from_its_folder_marks_the_result: |it| play_copy(it, 0);
-    copy_from_local_files_marks_the_result: |it| play_copy(it, 1);
+    copy_from_local_files_marks_the_result: play_copy;
     copy_from_the_playlist_marks_the_result: |it| it.play_entry(0);
 }
 
@@ -291,4 +324,18 @@ fn origin_outside_any_collection_is_a_folder() {
     assert_eq!(session.view().query.as_deref(), Some("0"));
     session.close_search();
     assert_eq!(session.view().query, None);
+}
+
+// Invariant: whoever the list names as the author is there while it plays, too.
+#[test]
+fn author_comes_from_the_collection_if_the_file_has_none() {
+    let shelf = Shelf::with_index("Shelf", &["0 x by Ann"]);
+    let parts = super::testing::parts(Playlist::default(), vec![shelf], sequencer::Start::Idle);
+    let mut session = Session::assemble(parts);
+    settle(&mut session);
+    assert_eq!(session.author(), None);
+    session.open_selected();
+    settle(&mut session);
+    assert_eq!(session.info().author, "");
+    assert_eq!(session.author().as_deref(), Some("Ann"));
 }

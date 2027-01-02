@@ -71,6 +71,10 @@ pub trait Layout: Send + Sync {
     /// from anywhere.
     fn tune(&self, path: &str) -> Option<Names>;
 
+    /// Improves the names of all tunes by what they tell together, such as the album that
+    /// several are from.
+    fn compare(&self, _tunes: &mut [Names]) {}
+
     /// Which of the files `beside` a tune it may need, the most important first.
     fn companions<'a>(&self, tune: &str, beside: &[&'a str]) -> Vec<&'a str>;
 }
@@ -80,6 +84,8 @@ pub trait Layout: Send + Sync {
 pub struct Names {
     /// What it is called.
     pub title: String,
+    /// What it belongs to, such as a game, if the path tells.
+    pub album: Option<String>,
     /// Who made it, if known.
     pub author: Option<String>,
     /// The kind of file.
@@ -220,8 +226,7 @@ impl Archive {
         let mut files: Vec<_> = files.into_iter().filter(|it| is_plain(&it.path)).collect();
         files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         files.dedup_by(|a, b| a.path == b.path);
-        let row = |file: &File| Some(Row::listed(&file.path, self.layout.tune(&file.path)?));
-        let table = Table::new(files.iter().filter_map(row).collect());
+        let table = Table::new(self.rows(&files));
         if table.rows().is_empty() {
             return Err(wrong(&self.list_address(id)));
         }
@@ -231,6 +236,14 @@ impl Archive {
             files,
             table: Arc::new(table),
         })
+    }
+
+    fn rows(&self, files: &[File]) -> Vec<Row> {
+        let tune = |file: &File| Some((file.path.clone(), self.layout.tune(&file.path)?));
+        let (paths, mut names): (Vec<_>, Vec<_>) = files.iter().filter_map(tune).unzip();
+        self.layout.compare(&mut names);
+        let rows = paths.iter().zip(names);
+        rows.map(|(path, names)| Row::listed(path, names)).collect()
     }
 
     /// The tune at `path` with all it needs. A playlist may start with one before

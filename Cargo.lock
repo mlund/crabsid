@@ -449,6 +449,7 @@ dependencies = [
  "crabsid-core",
  "crossterm",
  "dirs",
+ "proptest",
  "ratatui",
  "retro-catalog",
  "serde",

@@ -304,3 +304,71 @@ proptest! {
         let _ = Modland::with_list(&Fake::default(), &zip[..end.min(last)]);
     }
 }
+
+macro_rules! album_tests {
+    ($($name:ident: $files:expr => $expected:expr,)*) => {
+        $(
+            #[test]
+            fn $name() {
+                let host = Fake::default();
+                let tunes = Modland::with_files(&host, &$files).tunes("");
+                let names: Vec<_> = tunes.iter().map(|it| (it.album.as_deref(), &*it.title)).collect();
+                assert_eq!(names, $expected);
+            }
+        )*
+    };
+}
+
+album_tests! {
+    folders_are_albums: ["AHX/Me/coop-You/Game/a.ahx"] => [(Some("Game"), "a")],
+    games_come_before_their_tunes:
+        ["AHX/Me/some game - 1.ahx", "Protracker/Me/Some Game - end - 2.mod"] =>
+        [(Some("some game"), "1"), (Some("some game"), "end - 2")],
+    one_tune_makes_no_game: ["AHX/Me/a - b.ahx", "AHX/Me/c - b.ahx"] => [(None, "a - b"), (None, "c - b")],
+    games_are_of_one_composer: ["AHX/Me/a - b.ahx", "AHX/You/a - c.ahx"] => [(None, "a - b"), (None, "a - c")],
+    composers_are_no_games: ["AHX/Me/me - b.ahx", "AHX/Me/me - c.ahx"] => [(None, "me - b"), (None, "me - c")],
+    symbols_are_no_games: ["AHX/Me/!! - b.ahx", "AHX/Me/## - c.ahx"] => [(None, "!! - b"), (None, "## - c")],
+    folders_come_before_names: ["AHX/Me/Game/a - b.ahx", "AHX/Me/Game/a - c.ahx"] =>
+        [(Some("Game"), "a - b"), (Some("Game"), "a - c")],
+    short_folders_are_games_too: ["AHX/Me/Elf/elf - 1.ahx", "AHX/Me/elf - 2.ahx"] =>
+        [(Some("Elf"), "1"), (Some("Elf"), "2")],
+    most_decide_but_sequels_stay:
+        ["AHX/Me/Hero 1/hero - a.ahx", "AHX/Me/Hero 1/hero - b.ahx", "AHX/Me/Hero 2/hero - c.ahx", "AHX/Me/hero - d.ahx"] =>
+        [(Some("Hero 1"), "a"), (Some("Hero 1"), "b"), (Some("Hero 2"), "hero - c"), (Some("Hero 1"), "d")],
+    // In the bundled list.
+    games_by_checksum: ["Darius Zendeh/Mark II/rtype-level7.dz"] => [(Some("R-Type"), "rtype-level7")],
+    without_the_game_twice: ["BP SoundMon 2/Allister Brimble/alien breed - end.bp"] => [(Some("Alien Breed"), "end")],
+    up_to_the_dash_that_ends_the_game:
+        ["OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - egyptian.mmd0"] =>
+        [(Some("Lemmings 2-The Tribes"), "egyptian")],
+}
+
+// Invariant: one game is one album, also if only some of its tunes are in the list.
+#[test]
+fn games_are_not_split() {
+    let host = Fake::default();
+    let folder = "OctaMED MMD0/Barry Leitch";
+    let listed = ["title", "mission2"].map(|it| format!("{folder}/universal monsters - {it}.mmd0"));
+    let new = format!("{folder}/Universal Monsters - new.mmd0");
+    let tunes = Modland::with_files(&host, &[&listed[0], &listed[1], &new]).tunes("");
+    for tune in tunes {
+        assert_eq!(
+            tune.album.as_deref(),
+            Some("Universal Monsters"),
+            "{}",
+            tune.title
+        );
+        assert!(!tune.title.contains(" - "), "{}", tune.title);
+    }
+}
+
+// Invariant: a tune is found by its album, also where its path does not have it.
+#[test]
+fn albums_are_searched() {
+    let host = Fake::default();
+    let path = "Darius Zendeh/Mark II/rtype-level7.dz";
+    assert_eq!(
+        Modland::with_files(&host, &[path, AHX]).paths("r-type"),
+        [path]
+    );
+}

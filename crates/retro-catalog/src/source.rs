@@ -9,10 +9,10 @@ use crate::hvsc::{self, Hvsc};
 use crate::local::Files;
 use crate::modland::Modland;
 use crate::sid;
-use crate::table::{Table, words};
+use crate::table::Table;
 use crate::turns::Turns;
 use crate::unexotica::{self, Unexotica};
-use crate::{Entry, Host, Loaded, Verdict};
+use crate::{Entry, Host, Loaded, Tune, Verdict};
 use std::io;
 use std::sync::Arc;
 
@@ -125,6 +125,11 @@ impl Source {
         !matches!(self.kind, Kind::Archive(_) | Kind::Unexotica(_))
     }
 
+    /// Whether its tunes are in archives, so that none has an address to download.
+    pub(crate) const fn is_packed(&self) -> bool {
+        matches!(self.kind, Kind::Unexotica(_))
+    }
+
     fn new(root: &str, kind: Kind) -> Self {
         Self {
             id: SourceId::new(root.trim_end_matches('/')),
@@ -201,7 +206,7 @@ impl Source {
     /// What people call a folder with this `name`.
     pub(crate) fn folder_name(&self, name: &str) -> String {
         match &self.kind {
-            Kind::Unexotica(_) => words(name),
+            Kind::Unexotica(_) => unexotica::folder_name(name),
             Kind::Hvsc(_) | Kind::Files(_) | Kind::Archive(_) => name.to_string(),
         }
     }
@@ -213,6 +218,20 @@ impl Source {
             Kind::Files(_) => sid::is_path(path),
             Kind::Archive(archive) => archive.is_tune(path),
             Kind::Unexotica(_) => unexotica::is_tune(path),
+        }
+    }
+
+    /// What the `path` of a tune tells by itself, if that is all there is to go by.
+    pub(crate) fn describe(&self, path: &str) -> Option<Tune> {
+        let is_in_archive = matches!(self.kind, Kind::Unexotica(_)) && self.is_tune(path);
+        is_in_archive.then(|| unexotica::describe(self.id(), path))
+    }
+
+    /// What to call the archive at `path`, if it is one.
+    pub(crate) fn archive_name(&self, path: &str) -> Option<String> {
+        match &self.kind {
+            Kind::Unexotica(_) => unexotica::archive_name(path),
+            Kind::Hvsc(_) | Kind::Files(_) | Kind::Archive(_) => None,
         }
     }
 

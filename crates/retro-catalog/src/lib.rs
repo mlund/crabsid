@@ -186,25 +186,10 @@ pub struct Found {
     pub total: usize,
     /// The first of them from each source.
     pub tunes: Vec<Tune>,
-    /// Archives with tunes in them, to [`open`](Catalog::open). They count in `total`, and
-    /// towards the limit of their source.
-    pub folders: Vec<Folder>,
     /// Those of which something is not here yet or could not be read, so that a later
     /// search may find more.
     /// This can be any, as words may come from every place of a tune.
     pub incomplete: Vec<SourceId>,
-}
-
-/// A folder that a search found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Folder {
-    /// What it is in.
-    pub source: SourceId,
-    /// What to [`open`](Catalog::open).
-    pub path: String,
-    /// What to call it.
-    pub name: String,
 }
 
 /// Whether a file is music, for a [`Source::unexotica`].
@@ -228,6 +213,8 @@ pub struct Tune {
     pub title: String,
     /// Who made it, as the source writes it: often the surname first.
     pub author: Option<String>,
+    /// What it belongs to, such as a game or a demo, if known.
+    pub album: Option<String>,
     /// More about it, such as the name of a subsong, or whose music it covers.
     pub about: Option<String>,
     /// The kind of file, if known.
@@ -297,7 +284,7 @@ pub enum Entry {
         /// The last part of the path.
         name: String,
         /// The same for each copy of a file.
-        tune: Tune,
+        tune: Box<Tune>,
     },
 }
 
@@ -379,7 +366,15 @@ impl<H: Host> Catalog<H> {
 
     /// What is known about a tune, if anything.
     pub fn tune(&self, id: &TuneId) -> Option<Tune> {
-        self.index().find(id)
+        self.index().find(id).or_else(|| match &id.0 {
+            names::Target::Place(source, path) => self.source(source)?.describe(path),
+            names::Target::Content(_) => None,
+        })
+    }
+
+    /// What to call the archive at `path` in a source, if that is one to open.
+    pub fn archive_name(&self, source: &SourceId, path: &str) -> Option<String> {
+        self.source(source)?.archive_name(path)
     }
 
     /// Whatever is at `origin`, if that can be a tune in one of the sources, which

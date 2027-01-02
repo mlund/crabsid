@@ -3,8 +3,9 @@
 
 //! User configuration persistence.
 
+use crate::tui::Visual;
 use crabsid_core::SourceState;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
@@ -19,6 +20,9 @@ pub struct Config {
     /// Selected color scheme index
     #[serde(default = "default_color_scheme")]
     pub color_scheme: usize,
+    /// What to see of the voices
+    #[serde(default, deserialize_with = "visual")]
+    pub visual: Visual,
     /// Folders to search for tunes, as last given on the command line
     #[serde(default)]
     pub music: Vec<PathBuf>,
@@ -27,10 +31,17 @@ pub struct Config {
     pub unticked: Vec<String>,
 }
 
+/// Any other than ours is the default, rather than a reason to forget the whole file.
+fn visual<'a, D: Deserializer<'a>>(from: D) -> Result<Visual, D::Error> {
+    let value = toml::Value::deserialize(from)?;
+    Ok(Visual::deserialize(value).unwrap_or_default())
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
             color_scheme: default_color_scheme(),
+            visual: Visual::default(),
             music: vec![],
             unticked: vec![],
         }
@@ -90,6 +101,18 @@ mod tests {
         let config: Config = toml::from_str("color_scheme = 3").unwrap();
         assert_eq!((config.color_scheme, config.music), (3, vec![]));
         assert!(config.unticked.is_empty());
+        assert_eq!(config.visual, Visual::Scopes);
+    }
+
+    // Invariant: what a newer version may have saved costs nothing else.
+    #[test]
+    fn unknown_visual_leaves_the_rest() {
+        for unknown in ["\"lasers\"", "7", "[]"] {
+            let text = format!("color_scheme = 3\nvisual = {unknown}\nmusic = [\"/a\"]");
+            let config: Config = toml::from_str(&text).unwrap();
+            assert_eq!((config.color_scheme, config.visual), (3, Visual::Scopes));
+            assert_eq!(config.music, [PathBuf::from("/a")]);
+        }
     }
 
     #[test]
@@ -131,12 +154,14 @@ mod tests {
     fn folders_and_ticks_are_remembered() {
         let config = Config {
             color_scheme: 3,
+            visual: Visual::Vu,
             music: vec!["/a/My \"best\" Music".into(), r"C:\Music".into()],
             unticked: vec!["Modland".into()],
         };
         let text = toml::to_string_pretty(&config).unwrap();
         let again: Config = toml::from_str(&text).unwrap();
         assert_eq!(again.color_scheme, config.color_scheme);
+        assert_eq!(again.visual, config.visual);
         assert_eq!(again.music, config.music);
         assert_eq!(again.unticked, config.unticked);
     }

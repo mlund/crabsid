@@ -11,7 +11,7 @@ use super::{
     path_on_disk, read,
 };
 use crate::engine::{Module, TuneInfo};
-use retro_catalog::{Catalog, Folder, Host, Listing, Location, Query, SourceId, Tune, TuneId};
+use retro_catalog::{Catalog, Host, Listing, Location, Query, SourceId, Tune, TuneId};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
@@ -98,15 +98,6 @@ impl Library {
         })
     }
 
-    /// An archive, which can only be opened.
-    fn folder_hit(&self, folder: Folder) -> Option<Hit> {
-        Some(Hit {
-            collection: self.position(&folder.source)?,
-            entry: folder_entry(folder.path, folder.name),
-            tune: None,
-        })
-    }
-
     /// Which of the collections `source` is.
     fn position(&self, source: &SourceId) -> Option<usize> {
         let mut members = self.members.iter();
@@ -180,13 +171,8 @@ impl Finder for Arc<Library> {
                 gaps: members.iter().copied().map(nothing).collect(),
             };
         };
-        let tunes = found
-            .tunes
-            .into_iter()
-            .filter_map(|tune| self.hit(tune, members));
-        let folders = found.folders.into_iter();
-        let folders = folders.filter_map(|folder| self.folder_hit(folder));
-        let mut hits: Vec<_> = tunes.chain(folders).collect();
+        let tunes = found.tunes.into_iter();
+        let mut hits: Vec<_> = tunes.filter_map(|tune| self.hit(tune, members)).collect();
         // Each collection has its place in the list, whatever is in it.
         hits.sort_by_key(|hit| hit.collection);
         Found {
@@ -399,10 +385,32 @@ impl Collection for Shelf {
         Some(Details {
             title: tune.title,
             author: tune.author,
+            album: tune.album,
             about: tune.about,
             format: tune.format.map(Into::into),
             lengths: tune.lengths,
         })
+    }
+
+    /// An archive is at the top, where its name is enough.
+    fn way_to(&self, folder: &str) -> Vec<String> {
+        let ends = folder.match_indices('/').map(|(at, _)| at);
+        let source = &self.member().source;
+        let archive = ends.chain([folder.len()]).find_map(|end| {
+            let name = self.catalog().archive_name(source, &folder[..end])?;
+            Some((name, &folder[end..]))
+        });
+        let (name, rest) = archive.map_or((None, folder), |(name, rest)| (Some(name), rest));
+        // Most have all in a folder of the same name.
+        let is_repeated = |step: &str| {
+            name.as_ref()
+                .is_some_and(|it| *it == step.replace('_', " "))
+        };
+        let rest = rest.split('/').filter(|it| !it.is_empty());
+        let rest: Vec<_> = rest.skip_while(|it| is_repeated(it)).collect();
+        name.into_iter()
+            .chain(rest.into_iter().map(Into::into))
+            .collect()
     }
 
     fn song_length(&self, tune: &TuneInfo) -> Option<Duration> {
@@ -715,6 +723,7 @@ mod tests {
 
         fn tune(&self, path: &str) -> Option<Names> {
             path.ends_with(".song").then(|| Names {
+                album: None,
                 title: path.into(),
                 author: Some("Me".into()),
                 format: "Song",
@@ -746,8 +755,8 @@ mod tests {
     // Invariant: results come in the order of the collections, also where a search finds
     // archives, and only tunes can be played.
     #[test]
-    fn found_archives_are_between_the_tunes_of_others() {
-        let folders = ["x/monkey_a.sid", "x/monkey_b.sid"].map(|name| {
+    fn found_tunes_are_in_the_order_of_the_sources() {
+        let folders = ["x/starlord_a.sid", "x/starlord_b.sid"].map(|name| {
             let folder = TempFolder::new();
             folder.write(name, sid(name, "", 1));
             folder
@@ -759,13 +768,10 @@ mod tests {
         add_folders(&mut archives, &[folders[1].path().into()], &[]);
         let library = open(archives, None);
         prepare(&library);
-        let hits = search_all(&*library.1, "monkey").hits;
+        let hits = search_all(&*library.1, "starlord").hits;
         assert!(hits.is_sorted_by_key(|hit| hit.collection));
-        let kinds = hits.iter().map(|hit| (hit.collection, hit.entry.kind));
-        let kinds: std::collections::BTreeSet<_> = kinds.collect();
-        let expected = [(0, Kind::Tune), (1, Kind::Folder), (2, Kind::Tune)];
-        assert_eq!(kinds, expected.into());
-        assert!((hits.iter()).all(|hit| hit.tune.is_some() == (hit.entry.kind == Kind::Tune)));
+        let found: std::collections::BTreeSet<_> = hits.iter().map(|hit| hit.collection).collect();
+        assert_eq!(found, [0, 1, 2].into());
     }
 
     /// A folder with the files of the archive.
@@ -787,7 +793,6 @@ mod tests {
         drop(go);
         let mut browser = Browser::new(collections, &[]).with_finder(finder);
         go_to(&mut browser, 0);
-        assert!(enter(&mut browser).unwrap().is_none());
         for _ in ["browsed to", "found"] {
             let row = browser.rows(0..1, None).remove(0);
             assert_eq!(

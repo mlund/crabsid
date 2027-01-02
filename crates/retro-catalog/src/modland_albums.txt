@@ -1,0 +1,2278 @@
+# Tunes of Modland that UnExoticA has, too: path, tab, game or demo.
+# Made by the example `modland_albums` of crabsid-core.
+AM Composer/Thomas Porschen/krymini jingle 1.amc	Krymini
+AM Composer/Thomas Porschen/krymini jingle 2.amc	Krymini
+AM Composer/Thomas Porschen/krymini title.amc	Krymini
+Actionamics/Romeo Knight/dynablaster.ast	Dyna Blaster
+Activision Pro/Martin Walker/av8b harrier assault.avp	AV8B Harrier Assault
+Activision Pro/Martin Walker/d-generation.avp	DGeneration
+Activision Pro/Martin Walker/devious designs intro.avp	Devious Designs
+Activision Pro/Martin Walker/devious designs jingles.avp	Devious Designs
+Activision Pro/Martin Walker/devious designs title and ingame.avp	Devious Designs
+Activision Pro/Martin Walker/frenetic intro.avp	Frenetic
+Activision Pro/Martin Walker/hunter.avp	Hunter
+Activision Pro/Martin Walker/reach for the skies-british.avp	Reach for the Skies
+Activision Pro/Martin Walker/reach for the skies-german.avp	Reach for the Skies
+Art And Magic/Jeroen Tel/agony-level1.aam	Agony
+Art And Magic/Jeroen Tel/agony-level2.aam	Agony
+Art And Magic/Jeroen Tel/agony-level3.aam	Agony
+Art And Magic/Jeroen Tel/agony-level4.aam	Agony
+Ashley Hogg/ash.cosmic spacehead	Cosmic Spacehead
+Ashley Hogg/ash.fantastic dizzy	Fantastic Dizzy
+Ashley Hogg/ash.nobby the aardvark	Nobby The Aardvark
+Ashley Hogg/ash.spikey in transylvania	Spike In Transilvania
+BP SoundMon 2/Allister Brimble/1st division manager.bp	1st Division Manager
+BP SoundMon 2/Allister Brimble/alien breed - effects.bp	Alien Breed
+BP SoundMon 2/Allister Brimble/alien breed - end level.bp	Alien Breed
+BP SoundMon 2/Allister Brimble/alien breed - end.bp	Alien Breed
+BP SoundMon 2/Allister Brimble/alien breed - menu long.bp	Alien Breed
+BP SoundMon 2/Allister Brimble/alien breed - menu remix.bp	Alien Breed
+BP SoundMon 2/Allister Brimble/alien breed - menu.bp	Alien Breed
+BP SoundMon 2/Allister Brimble/alien breed se - menu.bp	Alien Breed SE
+BP SoundMon 2/Allister Brimble/bignose.bp	Big Nose the Caveman
+BP SoundMon 2/Allister Brimble/cjs elephant antics.bp	CJs Elephant Antics
+BP SoundMon 2/Allister Brimble/commando - title.bp	Super Sonix
+BP SoundMon 2/Allister Brimble/crazy comets.bp	Super Sonix
+BP SoundMon 2/Allister Brimble/dizzy fast food.bp	Fast Food
+BP SoundMon 2/Allister Brimble/dizzy kwik snax.bp	Kwik Snax
+BP SoundMon 2/Allister Brimble/fantasy world dizzy.bp	Fantasy World Dizzy
+BP SoundMon 2/Allister Brimble/final frontier.bp	Super Sonix
+BP SoundMon 2/Allister Brimble/gapulus.bp	Super Sonix
+BP SoundMon 2/Allister Brimble/hawkeye.bp	Super Sonix
+BP SoundMon 2/Allister Brimble/kamikazi.bp	Kamikaze
+BP SoundMon 2/Allister Brimble/mean machine.bp	Mean Machine
+BP SoundMon 2/Allister Brimble/mig 29 soviet fighter.bp	MIG-29 Soviet Fighter
+BP SoundMon 2/Allister Brimble/neverending story.bp	Super Sonix
+BP SoundMon 2/Allister Brimble/ocean loader.bp	Dragons Megademo 1
+BP SoundMon 2/Allister Brimble/plexu - the time travellers - plexu1.bp	Super Sonix
+BP SoundMon 2/Allister Brimble/projectx - level 1.bp	Project-X
+BP SoundMon 2/Allister Brimble/projectx - level 2-2.bp	Project-X
+BP SoundMon 2/Allister Brimble/projectx - level 2.bp	Project-X
+BP SoundMon 2/Allister Brimble/projectx - level 3.bp	Project-X
+BP SoundMon 2/Allister Brimble/projectx - level 4.bp	Project-X
+BP SoundMon 2/Allister Brimble/projectx - level 5.bp	Project-X
+BP SoundMon 2/Allister Brimble/projectx - level 6.bp	Project-X
+BP SoundMon 2/Allister Brimble/seymour goes hollywood.bp	Seymour goes to Hollywood
+BP SoundMon 2/Allister Brimble/slightly magic.bp	Slightly Magic
+BP SoundMon 2/Allister Brimble/spellbound dizzy.bp	Spellbound Dizzy
+BP SoundMon 2/Allister Brimble/spellfire the sorcerer.bp	Spellfire the Sorcerer
+BP SoundMon 2/Allister Brimble/the sword and the rose - clumsy.bp	Sword and the Rose
+BP SoundMon 2/Allister Brimble/treasure island dizzy - dizzymusic2.bp	Treasure Island Dizzy
+BP SoundMon 2/Allister Brimble/wacky darts (longer).bp	Wacky Darts
+BP SoundMon 2/Jeff/roll or die - priest of lie.bp	Roll or Die
+BP SoundMon 2/Jeff/roll or die - rolloader.bp	Roll or Die
+BP SoundMon 2/Jeff/roll or die - super silly.bp	Roll or Die
+BP SoundMon 2/The Fox/bagitman intro.bp	Bagitman
+BP SoundMon 2/The Fox/frantic freddie - song 10.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 11.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 12.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 3.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 4.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 5.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 6.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 7.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 8.bp	Frantic Freddie
+BP SoundMon 2/The Fox/frantic freddie - song 9.bp	Frantic Freddie
+BP SoundMon 3/The Fox/aztec - challenge christmas.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - level 3.0.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - level 3.1.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - level 3.2.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - level 3.3.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - level 3.4.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - level 3.5.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - title tune.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/aztec - zon.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/back on track.bp3	Aztec Challenge
+BP SoundMon 3/The Fox/popeye - gevaar.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 1a.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 1b.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 1c.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 2a.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 2b.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 3a.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 3b.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 3c.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 4a.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - level 4b.bp3	Real Popeye
+BP SoundMon 3/The Fox/popeye - sterk.bp3	Real Popeye
+Beathoven Synthesizer/Oliver Becker/coop-Flynn/rock challenge.bss	Rock Challenge
+Beathoven Synthesizer/Oliver Becker/cosmicbouncer.bss	Cosmic Bouncer
+Beathoven Synthesizer/Thomas Lopatic/denaris loading.bss	Denaris
+Beathoven Synthesizer/Thomas Lopatic/derpreisistheiss.bss	Preis ist Heiss
+Beathoven Synthesizer/Thomas Lopatic/detonator hiscore.bss	Detonator
+Beathoven Synthesizer/Thomas Lopatic/detonator title.bss	Detonator
+Beathoven Synthesizer/Thomas Lopatic/ganymed.bss	Ganymed
+Beathoven Synthesizer/Thomas Lopatic/gluecksrad.bss	Gluecksrad
+Beathoven Synthesizer/Thomas Lopatic/in80daysaroundtheworld.bss	In 80 Days Around the World
+Beathoven Synthesizer/Thomas Lopatic/katakis loading.bss	Katakis
+Beathoven Synthesizer/Thomas Lopatic/ringside.bss	Ringside
+Beathoven Synthesizer/Thomas Lopatic/riskant!.bss	Riskant
+Beathoven Synthesizer/Thomas Lopatic/streetgang.bss	Street Gang
+Beathoven Synthesizer/Thomas Lopatic/the great giana sisters ingame.bss	Great Giana Sisters
+Beathoven Synthesizer/Thomas Lopatic/the great giana sisters title.bss	Great Giana Sisters
+Beathoven Synthesizer/Thomas Lopatic/wetten dass.bss	Wetten Dass
+Beathoven Synthesizer/Thomas Lopatic/zoom! (us).bss	Zoom
+Beathoven Synthesizer/Thomas Lopatic/zoom!.bss	Zoom
+Ben Daglish/Ben Daglish/3d galax.bd	3D Galax
+Ben Daglish/Ben Daglish/blasteroids-2.bd	Blasteroids
+Ben Daglish/Ben Daglish/blasteroids.bd	Blasteroids
+Ben Daglish/Ben Daglish/butcher hill ingame 1.bd	Butcher Hill
+Ben Daglish/Ben Daglish/butcher hill ingame 2.bd	Butcher Hill
+Ben Daglish/Ben Daglish/butcher hill ingame 3.bd	Butcher Hill
+Ben Daglish/Ben Daglish/butcher hill title.bd	Butcher Hill
+Ben Daglish/Ben Daglish/corporation.bd	Corporation
+Ben Daglish/Ben Daglish/dark fusion.bd	Dark Fusion
+Ben Daglish/Ben Daglish/foft ingame 1.bd	Federation of Free Traders
+Ben Daglish/Ben Daglish/foft ingame 2.bd	Federation of Free Traders
+Ben Daglish/Ben Daglish/foft ingame 3.bd	Federation of Free Traders
+Ben Daglish/Ben Daglish/foft ingame 4.bd	Federation of Free Traders
+Ben Daglish/Ben Daglish/foft ingame 5.bd	Federation of Free Traders
+Ben Daglish/Ben Daglish/foft title.bd	Federation of Free Traders
+Ben Daglish/Ben Daglish/gary linekers hot-shot.bd	Gary Linekers Hot-Shot
+Ben Daglish/Ben Daglish/greg norman's ultimate golf.bd	Greg Normans Ultimate Golf
+Ben Daglish/Ben Daglish/john lowes ultimate darts.bd	John Lowes Ult Darts
+Ben Daglish/Ben Daglish/mickey mouse.bd	Mickey Mouse
+Ben Daglish/Ben Daglish/motorhead-2.bd	Motorhead
+Ben Daglish/Ben Daglish/motorhead-3.bd	Motorhead
+Ben Daglish/Ben Daglish/motorhead-4.bd	Motorhead
+Ben Daglish/Ben Daglish/motorhead-titleandingame.bd	Motorhead
+Ben Daglish/Ben Daglish/prison.bd	Prison
+Ben Daglish/Ben Daglish/skidz v2.bd	Skidz
+Ben Daglish/Ben Daglish/superscramble-bike0.bd	Super Scramble Simulator
+Ben Daglish/Ben Daglish/superscramble-jingles.bd	Super Scramble Simulator
+Ben Daglish SID/Ben Daglish/chubbygristle.bds	Chubby Gristle
+Ben Daglish SID/Ben Daglish/flintstones.bds	Flintstones
+Ben Daglish SID/Ben Daglish/terramex.bds	Terramex
+Chiptracker/4-Mat/bubble dizzy - bubbledizzy.mod	Bubble Dizzy
+Chiptracker/4-Mat/chuck rock - chuckrock-intro.mod	Chuck Rock
+Chiptracker/4-Mat/chuck rock - chuckrock.mod	Chuck Rock
+Chiptracker/4-Mat/dizzy prince of the yolkfolk - prince-yolkfolk.mod	Dizzy Prince of Yolkfolk
+Chiptracker/4-Mat/dojo dan - orientalev3.chip.mod	Dojo Dan
+Chiptracker/4-Mat/last battle - amiga-33k.mod	Last Battle
+Chiptracker/4-Mat/leander - our-rout.mod	Leander
+Chiptracker/4-Mat/magicland dizzy - ingame-29k.mod	Magicland Dizzy
+Chiptracker/4-Mat/violator - codemasters.mod	Violator
+Chiptracker/4-Mat/warzone - warzone.mod	Warzone
+Chiptracker/Allister Brimble/dojo dan - dojolev1.mod	Dojo Dan
+Chiptracker/Allister Brimble/dojo dan - oriental.chip.mod	Dojo Dan
+Chiptracker/Allister Brimble/dojo dan - orientalev2.chip.mod	Dojo Dan
+Chiptracker/Allister Brimble/dojo dan - orientalev4.chip.mod	Dojo Dan
+Chiptracker/Allister Brimble/dojo dan - orientalev5.chip.mod	Dojo Dan
+Chiptracker/Allister Brimble/indy heat - bigrun.mod	Indy Heat
+Chiptracker/Allister Brimble/indy heat - bigrunhiscore.mod	Indy Heat
+Chiptracker/Allister Brimble/sky high stuntman - stuntman-ingame.mod	Sky High Stuntman
+Chiptracker/Allister Brimble/sky high stuntman - stuntman-title.mod	Sky High Stuntman
+Chiptracker/Allister Brimble/slightly magic - slightlytitchip.mod	Slightly Magic
+Chiptracker/Allister Brimble/troddlers - troddlers1.mod	Troddlers
+Chiptracker/Allister Brimble/troddlers - troddlers3.mod	Troddlers
+Chiptracker/Spaceman/premiere - elev.1.mod	Premiere
+Chiptracker/Spaceman/premiere - endlev2.mod	Premiere
+Chiptracker/Spaceman/premiere - endlevel3.mod	Premiere
+Chiptracker/Spaceman/premiere - endlevel4.mod	Premiere
+Chiptracker/Spaceman/premiere - endlevel5.mod	Premiere
+Chiptracker/Spaceman/premiere - endlevel6.mod	Premiere
+Chiptracker/Spaceman/premiere - lev2.mod	Premiere
+Chiptracker/Spaceman/premiere - lev5.mod	Premiere
+Chiptracker/Spaceman/premiere - level1.mod	Premiere
+Chiptracker/Spaceman/premiere - level3.mod	Premiere
+Chiptracker/Spaceman/premiere - level4.mod	Premiere
+Chiptracker/Spaceman/premiere - level6.mod	Premiere
+Chiptracker/Spaceman/premiere - title.mod	Premiere
+Chiptracker/Spaceman/wolfchild - end.mod	Wolfchild
+Chiptracker/Spaceman/wolfchild - w4.mod	Wolfchild
+Chiptracker/Spaceman/wolfchild - w5.mod	Wolfchild
+Chiptracker/Spaceman/wolfchild - wolf2.mod	Wolfchild
+Chiptracker/Spaceman/wolfchild - wolf3.mod	Wolfchild
+Chiptracker/Spaceman/wolfchild - wolfchild1.mod	Wolfchild
+Chiptracker/Spaceman/wolfchild - wolftitle.mod	Wolfchild
+Core Design/Ben Daglish/action fighter.core	Action Fighter
+Core Design/Ben Daglish/axel's magic hammer.core	Axels Magic Hammer
+Core Design/Ben Daglish/dynamite dux.core	Dynamite Dux
+Core Design/Ben Daglish/monty python's flying circus.core	Monty Pythons F C
+Core Design/Ben Daglish/rick dangerous.core	Rick Dangerous
+Core Design/Ben Daglish/saint & greavsie.core	Saint and Greavsie
+CustomMade/Ron Klaren/battle squadron end.cm	Battle Squadron
+CustomMade/Ron Klaren/battle squadron hiscore.cm	Battle Squadron
+CustomMade/Ron Klaren/battle squadron ingame unused.cm	Battle Squadron
+CustomMade/Ron Klaren/battle squadron ingame.cm	Battle Squadron
+CustomMade/Ron Klaren/battle squadron title.cm	Battle Squadron
+CustomMade/Ron Klaren/cyberblast hiscore.cm	Cyberblast
+CustomMade/Ron Klaren/cyberblast title.cm	Cyberblast
+CustomMade/Ron Klaren/the plague game end.cm	Plague
+CustomMade/Ron Klaren/the plague ingame.cm	Plague
+Darius Zendeh/Mark II/katakis-game end.dz	Katakis
+Darius Zendeh/Mark II/katakis-title.dz	Katakis
+Darius Zendeh/Mark II/rtype-gamecomplete.dz	R-Type
+Darius Zendeh/Mark II/rtype-level3.dz	R-Type
+Darius Zendeh/Mark II/rtype-level4.dz	R-Type
+Darius Zendeh/Mark II/rtype-level5.dz	R-Type
+Darius Zendeh/Mark II/rtype-level6.dz	R-Type
+Darius Zendeh/Mark II/rtype-level7.dz	R-Type
+Darius Zendeh/Mark II/rtype-level8.dz	R-Type
+Dave Lowe/Dave Cummins/beneath a steel sky-intro.dl	Beneath a Steel Sky
+Dave Lowe/Dave Cummins/beneath a steel sky-outro.dl	Beneath a Steel Sky
+Dave Lowe/Dave Lowe/afterburner.dl	After Burner 88
+Dave Lowe/Dave Lowe/altered beast.dl	Altered Beast
+Dave Lowe/Dave Lowe/bangkok knights.dl	Bangkok Knights
+Dave Lowe/Dave Lowe/betrayal ingame.dl	Betrayal
+Dave Lowe/Dave Lowe/betrayal title.dl	Betrayal
+Dave Lowe/Dave Lowe/black hornet.dl	Black Hornet
+Dave Lowe/Dave Lowe/darius.dl	Darius
+Dave Lowe/Dave Lowe/duckula 2.dl	Count Duckula 2
+Dave Lowe/Dave Lowe/e-swat.dl	ESWAT
+Dave Lowe/Dave Lowe/f-15strikeeagle2.dl	F-15 Strike Eagle 2
+Dave Lowe/Dave Lowe/formula one grand prix.dl	MicroProse Formula One GP
+Dave Lowe/Dave Lowe/frontier.dl	Frontier - Elite 2
+Dave Lowe/Dave Lowe/galaxy force 2.dl	Galaxy Force 2
+Dave Lowe/Dave Lowe/garfield-winters tale.dl	Garfield Winters Tail
+Dave Lowe/Dave Lowe/ghostbusters2 ingame.dl	Ghostbusters 2
+Dave Lowe/Dave Lowe/ghostbusters2 intro.dl	Ghostbusters 2
+Dave Lowe/Dave Lowe/ghostbusters2 jingle.dl	Ghostbusters 2
+Dave Lowe/Dave Lowe/international karate+.dl	IK Plus
+Dave Lowe/Dave Lowe/line of fire.dl	Line of Fire
+Dave Lowe/Dave Lowe/midwinter 2.dl	Midwinter 2
+Dave Lowe/Dave Lowe/night shift.dl	Night Shift
+Dave Lowe/Dave Lowe/opening.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/power drift.dl	Power Drift
+Dave Lowe/Dave Lowe/railroad tycoon.dl	Railroad Tycoon
+Dave Lowe/Dave Lowe/soldier of light.dl	Soldier of Light
+Dave Lowe/Dave Lowe/street fighter 2.dl	Street Fighter 2
+Dave Lowe/Dave Lowe/summer edition - archery.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - bars.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - closing.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - cycling.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - diving.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - hammer.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - hurdles.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - pole.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - rings.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer edition - village.dl	Games - Summer Edition
+Dave Lowe/Dave Lowe/summer games.dl	Summer Games
+Dave Lowe/Dave Lowe/time scanner.dl	Time Scanner
+Dave Lowe/Dave Lowe/turbooutrun.dl	Turbo Out Run
+Dave Lowe/_unknown/californiagames2.dl	California Games 2
+Dave Lowe/_unknown/incredibleshrinkingsphere.dl	ISS
+Dave Lowe/_unknown/raffles.dl	Raffles
+Dave Lowe/_unknown/summercamp.dl	Summer Camp
+Dave Lowe New/Dave Lowe/balrog.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/beneathasteelsky 01.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 02.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 03.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 04.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 05.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 06.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 07.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 08.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 09.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 10.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 11.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 12.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky 13.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky intro.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/beneathasteelsky outro.dln	Beneath a Steel Sky CD32
+Dave Lowe New/Dave Lowe/blanka.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/cammy.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/chunli.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/deejay.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/dhalsim.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/e-honda.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/feilong.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/guile.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/jingles.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/ken.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/m-bison.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/ryu.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/sagat.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/t-hawk.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/vega.dln	Super Street Fighter 2 TNC
+Dave Lowe New/Dave Lowe/zangief.dln	Super Street Fighter 2 TNC
+David Hanney/David Hanney/tearaway thomas unused.dh	Tearaway Thomas
+David Whittaker/David Whittaker/anarchy sfx.dw	Anarchy
+David Whittaker/David Whittaker/apb.dw	APB
+David Whittaker/David Whittaker/aquaventura.dw	Aquaventura
+David Whittaker/David Whittaker/archipelagos.dw	Archipelagos
+David Whittaker/David Whittaker/beast1.castle.dw	Shadow of the Beast
+David Whittaker/David Whittaker/beast1.forest.dw	Shadow of the Beast
+David Whittaker/David Whittaker/beast1.gameover.dw	Beast Sonix
+David Whittaker/David Whittaker/beast1.title.dw	Shadow of the Beast
+David Whittaker/David Whittaker/beast1.underground.dw	Beast Sonix
+David Whittaker/David Whittaker/blood money sfx.dw	Blood Money
+David Whittaker/David Whittaker/bmx simulator.dw	BMX Simulator
+David Whittaker/David Whittaker/bubble bobble.dw	Bubble Bobble
+David Whittaker/David Whittaker/buffalo bills rodeo games.dw	Buffalo Bills Rodeo Games
+David Whittaker/David Whittaker/carrier command.dw	Carrier Command
+David Whittaker/David Whittaker/cloud over+.dw	Killing Cloud
+David Whittaker/David Whittaker/crossbow-ingame.dw	Crossbow
+David Whittaker/David Whittaker/crossbow-title.dw	Crossbow
+David Whittaker/David Whittaker/days of thunder.dw	Days of Thunder
+David Whittaker/David Whittaker/emlyn hughes arcade quiz.dw	Emlyn Hughes Arcade Quiz
+David Whittaker/David Whittaker/emlyn hughes int soccer.dw	Emlyn Hughes Int Soccer
+David Whittaker/David Whittaker/eye of horus.dw	Eye of Horus
+David Whittaker/David Whittaker/garfield1+.dw	Garfield Big Fat Hairy
+David Whittaker/David Whittaker/garfield2+.dw	Garfield Big Fat Hairy
+David Whittaker/David Whittaker/ggcricket.dw	Battle for the Ashes
+David Whittaker/David Whittaker/gold of the aztecs-game over.dw	Gold of the Aztecs
+David Whittaker/David Whittaker/gold of the aztecs-ingame 1.dw	Gold of the Aztecs
+David Whittaker/David Whittaker/gold of the aztecs-ingame 2.dw	Gold of the Aztecs
+David Whittaker/David Whittaker/gold of the aztecs-intro.dw	Gold of the Aztecs
+David Whittaker/David Whittaker/gold of the aztecs-map.dw	Gold of the Aztecs
+David Whittaker/David Whittaker/gold of the aztecs-options.dw	Gold of the Aztecs
+David Whittaker/David Whittaker/golden axe.dw	Golden Axe
+David Whittaker/David Whittaker/gunship2000.dw	Gunship 2000
+David Whittaker/David Whittaker/jupitermaster1.dw	Jupiters Masterdrive
+David Whittaker/David Whittaker/kickstart ii.dw	Kikstart 2
+David Whittaker/David Whittaker/leviathan-deabs.dw	Leviathan
+David Whittaker/David Whittaker/obliterator-title.dw	Obliterator
+David Whittaker/David Whittaker/qball.dw	Q-Ball
+David Whittaker/David Whittaker/renaissance 1.dw	Renaissance 1
+David Whittaker/David Whittaker/road blasters.dw	Road Blasters
+David Whittaker/David Whittaker/spellbound sfx.dw	Spellbound
+David Whittaker/David Whittaker/spitting image.dw	Spitting Image
+David Whittaker/David Whittaker/sportingtriangle.dw	Sporting Triangles
+David Whittaker/David Whittaker/stormtrooper.dw	Stormtrooper
+David Whittaker/David Whittaker/tetris.dw	Tetris
+David Whittaker/David Whittaker/the hunt for red october.dw	Hunt for Red October
+David Whittaker/David Whittaker/thekillingcloud-sfx.dw	Killing Cloud
+David Whittaker/David Whittaker/totalrecall-game over.dw	Total Recall
+David Whittaker/David Whittaker/totalrecall-ingame 2.dw	Total Recall
+David Whittaker/David Whittaker/totalrecall-ingame 3.dw	Total Recall
+David Whittaker/David Whittaker/totalrecall-ingame 4.dw	Total Recall
+David Whittaker/David Whittaker/wanderer 3d.dw	Wanderer 3D
+David Whittaker/David Whittaker/weird dreams.dw	Weird Dreams
+David Whittaker/David Whittaker/wreckers - title.dw	Wreckers
+David Whittaker/David Whittaker/xenon.dw	Xenon
+David Whittaker/David Whittaker/xenon2 (title).dw	Xenon 2 - Megablast
+David Whittaker/Paul Robotham/whirligig.dw	Whirligig
+Delitracker Custom/Andre Bescond/g.nius intro.cus	G Nius
+Delitracker Custom/Andre Bescond/outzone.cus	Outzone
+Delitracker Custom/Ashley Hogg/cj in the usa.cus	CJ in the USA
+Delitracker Custom/Barry Leitch/lotus2 dux.cus	Lotus 2
+Delitracker Custom/Ben Daglish/action fighter.cus	Action Fighter
+Delitracker Custom/Ben Daglish/pac-mania.cus	Pac-Mania
+Delitracker Custom/Bill Williams/king of chicago.cus	King of Chicago
+Delitracker Custom/Bill Williams/knights of the crystallion.cus	Knights Crystallion
+Delitracker Custom/Bill Williams/mind walker.cus	Mindwalker
+Delitracker Custom/Bill Williams/sinbad.cus	Sinbad
+Delitracker Custom/Bill Williams/the pioneer plague.cus	Pioneer Plague
+Delitracker Custom/Brad Dahl/ninja mission.cus	Ninja Mission
+Delitracker Custom/Chris Scudds/chasehq2.cus	Chase HQ 2
+Delitracker Custom/Chris Scudds/ciscoheat.cus	Cisco Heat
+Delitracker Custom/Chris Scudds/hydra.cus	Hydra
+Delitracker Custom/Christian Webber/starbyte intro.cus	Clown-O-Mania
+Delitracker Custom/Dave Kelly/returnofthejedi.cus	Star Wars 6
+Delitracker Custom/Dave Lowe/afterburner intro.cus	After Burner 88
+Delitracker Custom/Dave Lowe/bangkok knights intro.cus	Bangkok Knights
+Delitracker Custom/Dave Lowe/carrier command.cus	Carrier Command
+Delitracker Custom/Dave Lowe/darius-intro.cus	Darius
+Delitracker Custom/Dave Lowe/starglider-intro.cus	Starglider
+Delitracker Custom/Dave Warhol/bards tale 2.cus	Bards Tale 2
+Delitracker Custom/Dave Warhol/bards tale.cus	Bards Tale
+Delitracker Custom/Dave Warhol/fa-18 interceptor.cus	FA-18 Interceptor
+Delitracker Custom/Dave Warhol/indianajones3.cus	Indiana Jones 3 Adventure
+Delitracker Custom/Dave Warhol/neuromancer.cus	Neuromancer
+Delitracker Custom/Dave Warhol/returntoatlantis.cus	Return To Atlantis
+Delitracker Custom/Dave Warhol/skyfox2.cus	Sky Fox 2
+Delitracker Custom/Dave Warhol/swordsoftwilight.cus	Swords of Twilight
+Delitracker Custom/David Joiner/faery tale adventure.cus	Faery Tale Adventure
+Delitracker Custom/Dirk Bialluch/timelock ingame.cus	Time Lock
+Delitracker Custom/Dirk Bialluch/timelock intro.cus	Time Lock
+Delitracker Custom/Dirk Bialluch/timelock title.cus	Time Lock
+Delitracker Custom/Fabian Rosenschein/pinkpanther.cus	Pink Panther
+Delitracker Custom/Fred Gray/black lamp.cus	Black Lamp
+Delitracker Custom/Fred Gray/star goose.cus	Star Goose
+Delitracker Custom/Fred Gray/victory road.cus	Victory Road
+Delitracker Custom/Geoff Phillips/spy vs spy - island caper.cus	Spy vs Spy 2
+Delitracker Custom/George Alistair Sanger/loom.cus	Loom
+Delitracker Custom/Hal Canon/gauntlet ii.cus	Gauntlet 2
+Delitracker Custom/Hans-Hermann Franck/limes&napoleon.cus	Limes and Napoleon
+Delitracker Custom/Helmut Melcher/crack.cus	Crack
+Delitracker Custom/Holger Graefe/coop-Jorg Meenen/drol.cus	Drol
+Delitracker Custom/Jason Page/paradroid90.cus	Paradroid 90
+Delitracker Custom/Jason Page/realms game.cus	Realms
+Delitracker Custom/Jason Page/realms intro.cus	Realms
+Delitracker Custom/Jeff Rouke/crystaldragon chargen.cus	Crystal Dragon
+Delitracker Custom/Jeff Rouke/crystaldragon title.cus	Crystal Dragon
+Delitracker Custom/Jeroen Tel/iron lord.cus	Iron Lord
+Delitracker Custom/Jeroen Tel/supremacy-game complete.cus	Supremacy
+Delitracker Custom/Jeroen Tel/supremacy-game over.cus	Supremacy
+Delitracker Custom/Jeroen Tel/supremacy-ingame.cus	Supremacy
+Delitracker Custom/Jeroen Tel/supremacy-intro.cus	Supremacy
+Delitracker Custom/Jim Cuomo/astate.cus	Astate
+Delitracker Custom/Jim Cuomo/defender of the crown.cus	Defender of the Crown
+Delitracker Custom/Jim Cuomo/s.d.i.cus	S D I
+Delitracker Custom/Jim Rankenberg/tom and jerry.cus	Tom and Jerry
+Delitracker Custom/John Molloy/corruption.cus	Corruption
+Delitracker Custom/John Molloy/fish!.cus	Fish
+Delitracker Custom/John Molloy/jinxter.cus	Jinxter
+Delitracker Custom/John Molloy/the pawn.cus	Pawn
+Delitracker Custom/John Philips/eliminator.cus	Eliminator
+Delitracker Custom/John Philips/nebulus.cus	Nebulus
+Delitracker Custom/Jon Freeman/Archon II.cus	Archon 2
+Delitracker Custom/Jon Freeman/Archon.cus	Archon
+Delitracker Custom/Jonathan Dunn/batman the movie-lvl 1.cus	Batman
+Delitracker Custom/Jonathan Dunn/batman the movie-lvl 2 4.cus	Batman
+Delitracker Custom/Jonathan Dunn/batman the movie-lvl 3.cus	Batman
+Delitracker Custom/Jonathan Dunn/batman the movie-lvl 5.cus	Batman
+Delitracker Custom/Jonathan Dunn/batman the movie-title.cus	Batman
+Delitracker Custom/Jonathan Dunn/battle command.cus	Battle Command
+Delitracker Custom/Jonathan Dunn/navyseals-ingame.cus	Navy SEALs
+Delitracker Custom/Jonathan Dunn/navyseals-title.cus	Navy SEALs
+Delitracker Custom/Jonathan Dunn/robocop2 cheatmode.cus	RoboCop 2
+Delitracker Custom/Jonathan Dunn/robocop2 highscore.cus	RoboCop 2
+Delitracker Custom/Jonathan Dunn/robocop2 missioncomplete.cus	RoboCop 2
+Delitracker Custom/Jonathan Dunn/robocop2 puzzle.cus	RoboCop 2
+Delitracker Custom/Jonathan Dunn/robocop2 shootingrange.cus	RoboCop 2
+Delitracker Custom/Jonathan Dunn/robocop2 soundfx.cus	RoboCop 2
+Delitracker Custom/Jonathan Dunn/robocop2 title.cus	RoboCop 2
+Delitracker Custom/Julian Lefay/sword of sodan.cus	Sword of Sodan
+Delitracker Custom/K. Christensen/rotor bio.cus	Rotor
+Delitracker Custom/K. Christensen/rotor kar.cus	Rotor
+Delitracker Custom/K. Christensen/rotor music.cus	Rotor
+Delitracker Custom/K. Christensen/rotor nap.cus	Rotor
+Delitracker Custom/K. Christensen/rotor sim.cus	Rotor
+Delitracker Custom/K. Christensen/rotor sty.cus	Rotor
+Delitracker Custom/Kazunaka Yamane/doubledragon.cus	Double Dragon
+Delitracker Custom/Kou Shibusawa/banditkingsofancientchina.cus	Bandit Kings Ancient China
+Delitracker Custom/Larry Reed/Marble Madness - Aerial.cus	Marble Madness
+Delitracker Custom/Larry Reed/Marble Madness - Beginner.cus	Marble Madness
+Delitracker Custom/Larry Reed/Marble Madness - Intermedia.cus	Marble Madness
+Delitracker Custom/Larry Reed/Marble Madness - Practice.cus	Marble Madness
+Delitracker Custom/Larry Reed/Marble Madness - Silly.cus	Marble Madness
+Delitracker Custom/Larry Reed/Marble Madness - Ultimate.cus	Marble Madness
+Delitracker Custom/Martin Walker/coop-Simon Butler/9lives intro.cus	9 Lives
+Delitracker Custom/Michael Winterberg/bonecruncher.cus	Bone Cruncher
+Delitracker Custom/Nick Jones/firstsamurai.cus	First Samurai
+Delitracker Custom/Nick Vincent/motorbike madness.cus	Motorbike Madness
+Delitracker Custom/Nick Vincent/vectorball.cus	Vectorball
+Delitracker Custom/Nick Wilson/imperium.cus	Imperium
+Delitracker Custom/Olivier Becker/cosmicbouncer-hiscore.cus	Cosmic Bouncer
+Delitracker Custom/Olivier Becker/cosmicbouncer-ingame.cus	Cosmic Bouncer
+Delitracker Custom/Olivier Becker/cosmicbouncer-title.cus	Cosmic Bouncer
+Delitracker Custom/Paul Shields/tetraquest.cus	Tetra Quest
+Delitracker Custom/Peter Johnson/arkanoid2.cus	Arkanoid - Revenge of Doh
+Delitracker Custom/Peter Johnson/daleythompson's.cus	Daley Thompsons O C
+Delitracker Custom/Peter Johnson/robocop.cus	RoboCop
+Delitracker Custom/Peter Johnson/wizball.cus	Wizball
+Delitracker Custom/Philippe Eidel/extase.cus	Extase
+Delitracker Custom/Playton/qbic.cus	Qbic
+Delitracker Custom/Randy Linden/coop-David Foster/dragon's lair demo.cus	Dragons Lair Demo
+Delitracker Custom/Raymond Tobey/Skyfox.cus	Skyfox
+Delitracker Custom/Richard Joseph/cadaver.cus	Cadaver
+Delitracker Custom/Richard Joseph/jamespond2-ingame1.cus	James Pond 2
+Delitracker Custom/Richard Joseph/jamespond2-ingame2.cus	James Pond 2
+Delitracker Custom/Richard Joseph/jamespond2-ingame3.cus	James Pond 2
+Delitracker Custom/Richard Joseph/jamespond2-ingame4.cus	James Pond 2
+Delitracker Custom/Richard Joseph/jamespond2-title.cus	James Pond 2
+Delitracker Custom/Rob Hubbard/budokan.cus	Budokan
+Delitracker Custom/Rob Hubbard/indianapolis 500.cus	Indianapolis 500
+Delitracker Custom/Rob Hubbard/populous.cus	Populous
+Delitracker Custom/Ronald Pieket Weeserik/ninja warriors.cus	Ninja Warriors
+Delitracker Custom/Ronald Pieket Weeserik/rodland.cus	Rodland
+Delitracker Custom/Russ Turner/keef the thief.cus	Keef the Thief
+Delitracker Custom/Simon Berry/backlash.cus	Backlash
+Delitracker Custom/Simon Phipps/rick dangerous+.cus	Rick Dangerous
+Delitracker Custom/Simon Phipps/rick dangerous.cus	Rick Dangerous
+Delitracker Custom/Simon Rogers/speedball2.cus	Speedball 2
+Delitracker Custom/Stefan Jeworowski/sarakon.cus	Sarakon
+Delitracker Custom/Stefan Jeworowski/spherical.cus	Spherical
+Delitracker Custom/Stephane Picq/purple saturn day.cus	Purple Saturn Day
+Delitracker Custom/Steve Barrett/advanced ski sim.cus	Advanced Ski Simulator
+Delitracker Custom/Steve Barrett/coop-Uncle Tom/double dragon 2.cus	Double Dragon 2
+Delitracker Custom/Steve Morgan/club&country.cus	Club and Country
+Delitracker Custom/Steve Turner/rainbow island.cus	Rainbow Islands
+Delitracker Custom/Steve Wetherill/projectyle.cus	Projectyle
+Delitracker Custom/Stuart Taylor/jocky wilsons darts chall.cus	Jocky Wilsons Darts Chall
+Delitracker Custom/Teuvo Tursas/cinderhatch_40k.cus	Cinderhatch
+Delitracker Custom/Thomas Hermann/blue angel 69.cus	Blue Angel 69
+Delitracker Custom/Tim Follin/bionic commando.cus	Bionic Commando
+Delitracker Custom/Tim Follin/gauntlet iii 0.cus	Gauntlet 3
+Delitracker Custom/Tim Follin/gauntlet iii 1.cus	Gauntlet 3
+Delitracker Custom/Tim Follin/gauntlet iii 2.cus	Gauntlet 3
+Delitracker Custom/Tim Follin/gauntlet iii 3.cus	Gauntlet 3
+Delitracker Custom/Tim Follin/gauntlet iii 4.cus	Gauntlet 3
+Delitracker Custom/Tim Follin/gauntlet iii 5.cus	Gauntlet 3
+Delitracker Custom/Tim Follin/led storm.cus	L E D Storm
+Delitracker Custom/Tim Wright/Shadow of the Beast II - gameover.cus	Shadow of the Beast 2
+Delitracker Custom/Tim Wright/lemmings.cus	Lemmings
+Delitracker Custom/Tony Selinger/golden path.cus	Golden Path
+Delitracker Custom/Tony Williams/chuckyegg1.cus	Chuckie Egg
+Delitracker Custom/Tony Williams/pang.cus	Pang
+Delitracker Custom/Wally Beben/colossus chess x.cus	Colossus Chess X
+Delitracker Custom/Wally Beben/elite.cus	Elite
+Delitracker Custom/Wally Beben/timemach.11.cus	Time Machine
+Delitracker Custom/Wally Beben/timemach.22.cus	Time Machine
+Delitracker Custom/Wally Beben/winterchallenge biathlon.cus	Winter Challenge
+Delitracker Custom/Wally Beben/winterchallenge bobsled.cus	Winter Challenge
+Delitracker Custom/Wally Beben/winterchallenge downhill.cus	Winter Challenge
+Delitracker Custom/Wally Beben/winterchallenge opening.cus	Winter Challenge
+Delitracker Custom/Wally Beben/winterchallenge skijump.cus	Winter Challenge
+Delitracker Custom/Wally Beben/winterchallenge slalom.cus	Winter Challenge
+Delitracker Custom/Wally Beben/winterolympiad biathlon.cus	Winter Olympiad 88
+Delitracker Custom/Wally Beben/winterolympiad bobsled.cus	Winter Olympiad 88
+Delitracker Custom/Wally Beben/winterolympiad downhill.cus	Winter Olympiad 88
+Delitracker Custom/Wally Beben/winterolympiad opening.cus	Winter Olympiad 88
+Delitracker Custom/Wally Beben/winterolympiad skijump.cus	Winter Olympiad 88
+Delitracker Custom/Wally Beben/winterolympiad slalom.cus	Winter Olympiad 88
+Delitracker Custom/_unknown/air supply.cus	Air Supply
+Delitracker Custom/_unknown/arcticfox.cus	Arcticfox
+Delitracker Custom/_unknown/batman returns.cus	Batman Returns
+Delitracker Custom/_unknown/battlestorm.cus	Battlestorm
+Delitracker Custom/_unknown/brataccas.cus	Brataccas
+Delitracker Custom/_unknown/crackdown.cus	Crack Down
+Delitracker Custom/_unknown/crazycars.cus	Crazy Cars
+Delitracker Custom/_unknown/crazycars2.cus	Crazy Cars 2
+Delitracker Custom/_unknown/destroyer.cus	Destroyer
+Delitracker Custom/_unknown/elf-intro.cus	Elf
+Delitracker Custom/_unknown/england championship.cus	England Championship Spec
+Delitracker Custom/_unknown/f1gp.cus	MicroProse Formula One GP
+Delitracker Custom/_unknown/fire&forget.cus	Fire and Forget
+Delitracker Custom/_unknown/flyingshark.cus	Flying Shark
+Delitracker Custom/_unknown/fullmetalplanete.cus	Full Metal Planete
+Delitracker Custom/_unknown/fuzzball-ingame.cus	Fuzzball
+Delitracker Custom/_unknown/galacticconqueror.cus	Galactic Conqueror
+Delitracker Custom/_unknown/genghiskhan.cus	Genghis Khan
+Delitracker Custom/_unknown/grand prix master.cus	Grand Prix Master
+Delitracker Custom/_unknown/grandprixcircuit 1.cus	Grand Prix Circuit
+Delitracker Custom/_unknown/grandprixcircuit 2.cus	Grand Prix Circuit
+Delitracker Custom/_unknown/grandprixcircuit 3.cus	Grand Prix Circuit
+Delitracker Custom/_unknown/hammerfist+.cus	Hammerfist
+Delitracker Custom/_unknown/hawkeye.cus	Hawk Eye
+Delitracker Custom/_unknown/helterskelter.cus	Helter Skelter
+Delitracker Custom/_unknown/hillsfar.cus	Hillsfar
+Delitracker Custom/_unknown/horrorzombiesfromcrypt.cus	Horror Zombies f t Crypt
+Delitracker Custom/_unknown/hudsonhawk.cus	Hudson Hawk
+Delitracker Custom/_unknown/impossiblemission2.cus	Impossible Miss 2
+Delitracker Custom/_unknown/insects title.cus	Insects in Space
+Delitracker Custom/_unknown/intact.cus	Intact
+Delitracker Custom/_unknown/karatekid2.cus	Karate Kid Part 2
+Delitracker Custom/_unknown/kickup.cus	Kick Up
+Delitracker Custom/_unknown/knightforce.cus	Knight Force
+Delitracker Custom/_unknown/m-1 tank platoon ingame.cus	M1 Tank Platoon
+Delitracker Custom/_unknown/m-1 tank platoon.cus	M1 Tank Platoon
+Delitracker Custom/_unknown/maydaysquad.cus	Mayday Squad Heroes
+Delitracker Custom/_unknown/midnightresistance.cus	Midnight Resistance
+Delitracker Custom/_unknown/nigelmansellsgrandprix.cus	Nigel Mansell GP
+Delitracker Custom/_unknown/nobunaga's ambition.cus	Nobunagas Ambition
+Delitracker Custom/_unknown/obitus-intro.cus	Obitus
+Delitracker Custom/_unknown/offshorewarrior.cus	Off Shore Warrior
+Delitracker Custom/_unknown/onslaught mon.cus	Onslaught
+Delitracker Custom/_unknown/phantasieiii.cus	Phantasie 3
+Delitracker Custom/_unknown/pipemania.cus	Pipe Mania
+Delitracker Custom/_unknown/qix.cus	Qix
+Delitracker Custom/_unknown/quartz.cus	Quartz
+Delitracker Custom/_unknown/questforgalaxia 1.cus	Quest for Galaxia
+Delitracker Custom/_unknown/questforgalaxia 2.cus	Quest for Galaxia
+Delitracker Custom/_unknown/questron2.cus	Questron 2
+Delitracker Custom/_unknown/rainbow warriors.cus	Rainbow Warrior
+Delitracker Custom/_unknown/roadwareuropa.cus	Roadwar Europa
+Delitracker Custom/_unknown/roadwars.cus	Roadwars
+Delitracker Custom/_unknown/romanceofthe3kingdoms2.cus	Romance Three Kingdoms 2
+Delitracker Custom/_unknown/saddamhussein.cus	Saddam Hussein Game
+Delitracker Custom/_unknown/saint dragon.cus	St Dragon
+Delitracker Custom/_unknown/seven cities of gold.cus	Seven Cities of Gold
+Delitracker Custom/_unknown/simulcra.cus	Simulcra
+Delitracker Custom/_unknown/skyblaster.cus	Skyblaster
+Delitracker Custom/_unknown/spaceace demo.cus	Space Ace Demo
+Delitracker Custom/_unknown/spaceace short demo.cus	Space Ace Demo
+Delitracker Custom/_unknown/speedboatassassin.cus	Speedboat Assassin
+Delitracker Custom/_unknown/sphericule.cus	Sphericule
+Delitracker Custom/_unknown/stargoose.cus	Star Goose
+Delitracker Custom/_unknown/stevedavissnooker.cus	Steve Davis World Snooker
+Delitracker Custom/_unknown/stormlord.cus	Stormlord
+Delitracker Custom/_unknown/strider.cus	Strider
+Delitracker Custom/_unknown/superhangon loader.cus	Super Hang-On
+Delitracker Custom/_unknown/superhangon main.cus	Super Hang-On
+Delitracker Custom/_unknown/superhuey.cus	Super Huey
+Delitracker Custom/_unknown/temple of apshai trilogy.cus	Temple of Apshai Trilogy
+Delitracker Custom/_unknown/the immortal.cus	Immortal
+Delitracker Custom/_unknown/the way of little dragon.cus	Way of the Little Dragon
+Delitracker Custom/_unknown/thunder blade-jingles.cus	Thunder Blade
+Delitracker Custom/_unknown/thunder blade-title.cus	Thunder Blade
+Delitracker Custom/_unknown/typhoonthompson.cus	Typhoon Thompson
+Delitracker Custom/_unknown/u.n. squadron.cus	U N Squadron
+Delitracker Custom/_unknown/unreal menu and game.cus	Unreal
+Delitracker Custom/_unknown/unreal title.cus	Unreal
+Delitracker Custom/_unknown/vaxine.cus	Vaxine
+Delitracker Custom/_unknown/wingsofdeath-levels1-7.cus	Wings of Death
+Delitracker Custom/_unknown/winnie the pooh.cus	Winnie the Pooh
+Delitracker Custom/_unknown/wizardwarz.cus	Wizard Warz
+Delitracker Custom/_unknown/worldgames barrel jumping.cus	World Games
+Delitracker Custom/_unknown/worldgames bull riding.cus	World Games
+Delitracker Custom/_unknown/worldgames caber toss.cus	World Games
+Delitracker Custom/_unknown/worldgames cliff diving.cus	World Games
+Delitracker Custom/_unknown/worldgames log rolling.cus	World Games
+Delitracker Custom/_unknown/worldgames main.cus	World Games
+Delitracker Custom/_unknown/worldgames slalom skiing.cus	World Games
+Delitracker Custom/_unknown/worldgames sumo wrestling.cus	World Games
+Delitracker Custom/_unknown/worldgames title.cus	World Games
+Delitracker Custom/_unknown/worldgames weight lifting.cus	World Games
+Delitracker Custom/_unknown/zanygolf.cus	Will Harveys Zany Golf
+Delitracker Custom/_unknown/zitrax.cus	Zitrax
+Delitracker Custom/_unknown/zynaps.cus	Zynaps
+Desire/Kev Bruce/powerdrive 1.dsr	Power Drive
+Desire/Kev Bruce/powerdrive 2.dsr	Power Drive
+Desire/_unknown/batmanreturns.dsr	Batman Returns
+Digibooster/Nork/strangers-title.digi	Strangers
+Digital Mugician/Andrew Drake/agravain.dmu	Quest of Agravain
+Digital Mugician/Ramon/hoi-level-1.dmu	Hoi AGA
+Digital Mugician/Ramon/hoi-level-2.dmu	Hoi AGA
+Digital Mugician/Ramon/hoi-level-3.dmu	Hoi AGA
+Digital Mugician/Ramon/hoi-level-4.dmu	Hoi AGA
+Digital Mugician/Rhino/borobodur glory.dmu	Borobodur
+Digital Mugician/Rhino/borobodur ingame1.dmu	Borobodur
+Digital Mugician/Rhino/borobodur ingame2.dmu	Borobodur
+Digital Mugician/Rhino/borobodur ingame3.dmu	Borobodur
+Digital Mugician/Rhino/borobodur ingame4.dmu	Borobodur
+Digital Mugician/Rhino/bump'n'burn-results.dmu	Bump n Burn
+Digital Mugician/Rhino/bump'n'burn-title.dmu	Bump n Burn
+Digital Mugician/Rhino/bump'n'burn-walk-o-death.dmu	Bump n Burn
+Digital Mugician/Rhino/wintercamp-level 1.dmu	Winter Camp
+Digital Mugician/Rhino/wintercamp-level 2.dmu	Winter Camp
+Digital Mugician/Rhino/wintercamp-level 3.dmu	Winter Camp
+Digital Mugician/Rhino/wintercamp-level 4 & 6.dmu	Winter Camp
+Digital Mugician/Rhino/wintercamp-level 5.dmu	Winter Camp
+Digital Mugician/Rhino/wintercamp-level 7.dmu	Winter Camp
+Digital Mugician/Rhino/wintercamp-level 8.dmu	Winter Camp
+Digital Mugician/Rhino/wintercamp-title.dmu	Winter Camp
+Digital Mugician 2/Ramon/cockwise.mug	Clockwiser
+Digital Mugician 2/Rhino/borobodur title.mug	Borobodur
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath dbfx.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath demo 1.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath demo 2.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath drfx.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath enfx.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath fanfares.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath fyfx.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath ingame 1.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath ingame 2.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath spfx.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath start.dsc	Dragons Breath
+Digital Sonix And Chrome/David Hanlon/dragon'sbreath title.dsc	Dragons Breath
+Dirk Bialluch/Dirk Bialluch/tpu.timelock ingame	Time Lock
+Dirk Bialluch/Dirk Bialluch/tpu.timelock loader	Time Lock
+Dirk Bialluch/Dirk Bialluch/tpu.timelock title	Time Lock
+Dynamic Synthesizer/Chris Huelsbeck/dns.hollywoodpokerpro ingame	Hollywood Poker Pro
+Dynamic Synthesizer/Chris Huelsbeck/dns.hollywoodpokerpro title	Hollywood Poker Pro
+Fashion Tracker/Richard van de Veen/combine 2.ex	Combine
+Fashion Tracker/Richard van de Veen/combine title.ex	Combine
+Fashion Tracker/Richard van de Veen/minigolfplus.ex	Mini Golf Plus
+Follin Player II/Tim Follin/ghouls n ghosts count.tf	Ghouls n Ghosts
+Follin Player II/Tim Follin/ghouls n ghosts hiscore.tf	Ghouls n Ghosts
+Follin Player II/Tim Follin/ghouls n ghosts title.tf	Ghouls n Ghosts
+Follin Player II/Tim Follin/ghouls n ghosts tune2.tf	Ghouls n Ghosts
+Follin Player II/Tim Follin/ghouls n ghosts tune3.tf	Ghouls n Ghosts
+Follin Player II/Tim Follin/ghouls n ghosts tune4.tf	Ghouls n Ghosts
+Follin Player II/Tim Follin/ghouls n ghosts tune5.tf	Ghouls n Ghosts
+Follin Player II/Tim Follin/puzznic.tf	Puzznic
+Follin Player II/Tim Follin/sly spy title.tf	Sly Spy - Secret Agent
+Follin Player II/Tim Follin/sly spy tune1.tf	Sly Spy - Secret Agent
+Follin Player II/Tim Follin/sly spy tune2.tf	Sly Spy - Secret Agent
+Follin Player II/Tim Follin/sly spy tune3.tf	Sly Spy - Secret Agent
+Follin Player II/Tim Follin/sly spy twix.tf	Sly Spy - Secret Agent
+Forgotten Worlds/Mark Cooksey/forgotten worlds intro.fw	Forgotten Worlds
+Forgotten Worlds/Mark Cooksey/forgotten worlds intro2.fw	Forgotten Worlds
+Forgotten Worlds/Mark Cooksey/forgotten worlds level1&3.fw	Forgotten Worlds
+Forgotten Worlds/Mark Cooksey/forgotten worlds level2&4.fw	Forgotten Worlds
+Forgotten Worlds/Mark Cooksey/forgotten worlds theend.fw	Forgotten Worlds
+Fred Gray/Fred Gray/blacklamp.gray	Black Lamp
+Fred Gray/Fred Gray/eco.gray	Eco
+Fred Gray/Fred Gray/stargoose.gray	Star Goose
+Fred Gray/Fred Gray/victoryroad.gray	Victory Road
+FredMon/Fred/ilyad title and ingame.fred	Ilyad
+FredMon/Ziphoid/fuzzball-ingame.fred	Fuzzball
+FredMon/Ziphoid/fuzzball-title.fred	Fuzzball
+Future Composer 1.3/David Fernandes/starush-ingame-1.smod	Starush
+Future Composer 1.3/David Fernandes/starush-ingame-2.smod	Starush
+Future Composer 1.3/David Fernandes/starush-ingame-3.smod	Starush
+Future Composer 1.3/David Fernandes/starush-title.smod	Starush
+Future Composer 1.4/Andreas Junge/xerion-gameover.fc	Missiles Over Xerion
+Future Player/Paul Van Der Valk/hybris ingame.fp	Hybris
+Future Player/Paul Van Der Valk/hybris title.fp	Hybris
+Game Music Creator/Allister Brimble/miami chase (dock).gmc	Miami Chase
+Game Music Creator/Allister Brimble/miami chase (hiscore).gmc	Miami Chase
+Game Music Creator/Allister Brimble/miami chase (level1).gmc	Miami Chase
+Game Music Creator/Allister Brimble/miami chase (miami).gmc	Miami Chase
+Game Music Creator/Allister Brimble/miami chase (plant).gmc	Miami Chase
+Game Music Creator/Allister Brimble/terry's big adventure.gmc	Terrys Big Adventure
+Game Music Creator/Andrew Drake/quest of agravain-tune1.gmc	Quest of Agravain
+Game Music Creator/Andrew Drake/quest of agravain-tune2.gmc	Quest of Agravain
+Game Music Creator/Frederic Mentzen/alpha waves.gmc	Alpha Waves
+Game Music Creator/George Wilkons/brides of dracula - intro.gmc	Brides of Dracula
+Game Music Creator/George Wilkons/brides of dracula - title.gmc	Brides of Dracula
+Game Music Creator/Jimmy Fredriksson/miami chase (newyork).gmc	Miami Chase
+Game Music Creator/Matt Bates/deuteros-ingame 1.gmc	Deuteros
+Game Music Creator/Matt Bates/deuteros-ingame 2.gmc	Deuteros
+Game Music Creator/Matt Bates/deuteros-ingame 3.gmc	Deuteros
+Game Music Creator/Matt Bates/deuteros-ingame 4.gmc	Deuteros
+Game Music Creator/Paul McMaster/jet set willy 2 ingame.gmc	Jet Set Willy 2
+Game Music Creator/Paul McMaster/jet set willy 2 title.gmc	Jet Set Willy 2
+Game Music Creator/Paul McMaster/manic miner-ingame.gmc	Manic Miner
+Game Music Creator/Paul McMaster/manic miner-title.gmc	Manic Miner
+Game Music Creator/Paul Summers/air support.gmc	Air Support
+Game Music Creator/Paul Summers/barbarian 2 title.gmc	Barbarian 2 Psygnosis
+Game Music Creator/Paul Summers/everton fc.gmc	Everton F C Intelligensia
+Game Music Creator/Paul Summers/matrixmarauders outro.gmc	Matrix Marauders
+Game Music Creator/Paul Summers/matrixmarauders title.gmc	Matrix Marauders
+Game Music Creator/Paul Summers/stryx - title.gmc	Stryx
+Game Music Creator/Robin Burrows/fatal mission - che bang.gmc	Fatal Mission
+Game Music Creator/Robin Burrows/fatal mission - crypt.gmc	Fatal Mission
+Game Music Creator/Robin Burrows/fatal mission - end.gmc	Fatal Mission
+Game Music Creator/Robin Burrows/fatal mission - silmaril.gmc	Fatal Mission
+Game Music Creator/Stephane Picq/mystical - music.gmc	Mystical
+Game Music Creator/Ten Pin Alley/covert action - finalmusic.gmc	Covert Action
+Game Music Creator/Ten Pin Alley/covert action - spy6music.gmc	Covert Action
+Game Music Creator/Ten Pin Alley/covert action - thememusic.gmc	Covert Action
+Game Music Creator/_unknown/knights of the sky 2.gmc	Knights of the Sky
+Game Music Creator/_unknown/knights of the sky 3.gmc	Knights of the Sky
+Game Music Creator/_unknown/knights of the sky 4.gmc	Knights of the Sky
+Game Music Creator/_unknown/knights of the sky.gmc	Knights of the Sky
+Game Music Creator/_unknown/striker.gmc	Striker Impressions
+Hippel/Jochen Hippel/5th gear.hip	5th Gear
+Hippel/Jochen Hippel/battle valley.hip	Battle Valley
+Hippel/Jochen Hippel/shaolin ingame 1.hip	Chambers of Shaolin
+Hippel/Jochen Hippel/shaolin ingame 2.hip	Chambers of Shaolin
+Hippel/Jochen Hippel/shaolin ingame 4.hip	Chambers of Shaolin
+Hippel/Jochen Hippel/shaolin title.hip	Chambers of Shaolin
+Hippel/Jochen Hippel/thalion intro.hip	Chambers of Shaolin
+Hippel/Jochen Hippel/the seven gates of jambala (gameover).hip	Seven Gates of Jambala
+Hippel/Jochen Hippel/the seven gates of jambala (ingame).hip	Seven Gates of Jambala
+Hippel/Jochen Hippel/the seven gates of jambala (intro).hip	Seven Gates of Jambala
+Hippel/Jochen Hippel/warp (secret title).hip	Warp
+Hippel/Jochen Hippel/wings of death (end).hip	Wings of Death
+Hippel 7V/Jochen Hippel/amberstar-extro.hip7	Amberstar
+Hippel COSO/Jochen Hippel/a prehistoric tale (end).hipc	Prehistoric Tale
+Hippel COSO/Jochen Hippel/a prehistoric tale (intro).hipc	Prehistoric Tale
+Hippel COSO/Jochen Hippel/a prehistoric tale (music2).hipc	Prehistoric Tale
+Hippel COSO/Jochen Hippel/a prehistoric tale (music3).hipc	Prehistoric Tale
+Hippel COSO/Jochen Hippel/a prehistoric tale (music4).hipc	Prehistoric Tale
+Hippel COSO/Jochen Hippel/dragonflight (musf).hipc	Dragonflight
+Hippel COSO/Jochen Hippel/dragonflight (titletune).hipc	Dragonflight
+Hippel COSO/Jochen Hippel/dragonflight (uni).hipc	Dragonflight
+Hippel COSO/Jochen Hippel/enchanted land (1).hipc	Enchanted Land
+Hippel COSO/Jochen Hippel/enchanted land (2).hipc	Enchanted Land
+Hippel COSO/Jochen Hippel/enchanted land (3).hipc	Enchanted Land
+Hippel COSO/Jochen Hippel/enchanted land (4).hipc	Enchanted Land
+Hippel COSO/Jochen Hippel/ghost battle (gameover test).hipc	Ghost Battle
+Hippel COSO/Jochen Hippel/ghost battle (level 1).hipc	Ghost Battle
+Hippel COSO/Jochen Hippel/ghost battle (level 2).hipc	Ghost Battle
+Hippel COSO/Jochen Hippel/ghost battle (level 3).hipc	Ghost Battle
+Hippel COSO/Jochen Hippel/ghost battle (level 4).hipc	Ghost Battle
+Hippel COSO/Jochen Hippel/ghost battle (level 5).hipc	Ghost Battle
+Hippel COSO/Jochen Hippel/last ninja remix (1).hipc	Ninja Remix
+Hippel COSO/Jochen Hippel/last ninja remix (2).hipc	Ninja Remix
+Hippel COSO/Jochen Hippel/last ninja remix (3).hipc	Ninja Remix
+Hippel COSO/Jochen Hippel/last ninja remix (4).hipc	Ninja Remix
+Hippel COSO/Jochen Hippel/last ninja remix (5).hipc	Ninja Remix
+Hippel COSO/Jochen Hippel/last ninja remix (title).hipc	Ninja Remix
+Hippel COSO/Jochen Hippel/lethal xcess-desert of no return.hipc	Lethal Xcess
+Hippel COSO/Jochen Hippel/lethal xcess-fortress of methallycha.hipc	Lethal Xcess
+Hippel COSO/Jochen Hippel/lethal xcess-main.hipc	Lethal Xcess
+Hippel COSO/Jochen Hippel/lethal xcess-ruins of methallycha.hipc	Lethal Xcess
+Hippel COSO/Jochen Hippel/lethal xcess-the evil garden.hipc	Lethal Xcess
+Hippel COSO/Jochen Hippel/lethal xcess-vulcanic plateaus.hipc	Lethal Xcess
+Hippel COSO/Jochen Hippel/shaolin ingame 5.hipc	Chambers of Shaolin
+Hippel COSO/Jochen Hippel/shaolin ingame 6.hipc	Chambers of Shaolin
+Hippel COSO/Jochen Hippel/wings of death (level 7).hipc	Wings of Death
+Howie Davies/Howie Davies/blazing thunder.hd	Blazing Thunder
+Howie Davies/Howie Davies/future bike simulator.hd	Future Bike Simulator
+Howie Davies/Howie Davies/yogi's great escape.hd	Yogis Great Escape
+Images Music System/4-Mat/shadow_dancer-am1-3ch.ims	Shadow Dancer
+Images Music System/4-Mat/shadow_dancer-am10-3ch.ims	Shadow Dancer
+Images Music System/4-Mat/shadow_dancer-am11-3ch.ims	Shadow Dancer
+Images Music System/4-Mat/shadow_dancer-am5-3ch.ims	Shadow Dancer
+Images Music System/4-Mat/shadow_dancer-am8-3ch.ims	Shadow Dancer
+Images Music System/4-Mat/shadow_dancer-am9-3ch.ims	Shadow Dancer
+Images Music System/The Judge/redoctober-chopper.ims	Hunt for Red October Movie
+Images Music System/The Judge/redoctober-game-over.ims	Hunt for Red October Movie
+Images Music System/The Judge/redoctober-scramble1.ims	Hunt for Red October Movie
+Images Music System/The Judge/redoctober-sub-docking.ims	Hunt for Red October Movie
+Images Music System/The Judge/redoctober-title-tune.ims	Hunt for Red October Movie
+Infogrames/Charles Callet/bob4a.dum	Bob Morane Ocean
+Infogrames/Charles Callet/bob4b.dum	Bob Morane Ocean
+Infogrames/Charles Callet/bob4c.dum	Bob Morane Ocean
+Infogrames/Charles Callet/bob4d.dum	Bob Morane Ocean
+Infogrames/Charles Callet/bob4e.dum	Bob Morane Ocean
+Infogrames/Charles Callet/bob4f.dum	Bob Morane Ocean
+Infogrames/_unknown/chamonix-bivouac3.dum	Bivouac
+Infogrames/_unknown/chamonix-us.dum	Bivouac
+Infogrames/_unknown/chamonix.dum	Bivouac
+JamCracker/Ironlord/paramax - internal jingles.jam	Paramax
+JamCracker/Jeff/roll or die - ingame 2.jam	Roll or Die
+Janko Mrsic-Flogel/Janko Mrsic-Flogel/bombjack.jmf	Bomb Jack
+Janko Mrsic-Flogel/Janko Mrsic-Flogel/fireblaster.jmf	Fireblaster
+Janko Mrsic-Flogel/Janko Mrsic-Flogel/luxor.jmf	Luxor
+Janko Mrsic-Flogel/Janko Mrsic-Flogel/protector.jmf	Protector
+Janko Mrsic-Flogel/Janko Mrsic-Flogel/spacestation.jmf	Space Station
+Janko Mrsic-Flogel/Janko Mrsic-Flogel/warzone.jmf	War Zone
+Jason Brooke/Jason Brooke/1943.jb	1943 - The Battle of Midway
+Jason Brooke/Jason Brooke/feud ntsc.jb	Feud
+Jason Brooke/Jason Brooke/feud pal.jb	Feud
+Jason Brooke/Jason Brooke/harley-davidson.jb	Harley-Davidson
+Jason Brooke/Jason Brooke/heavy metal.jb	Heavy Metal
+Jason Brooke/Jason Brooke/ikari warriors.jb	Ikari Warriors
+Jason Brooke/Jason Brooke/outrun.jb	Out Run
+Jason Brooke/Jason Brooke/pacland.jb	Pac-Land
+Jason Brooke/Jason Brooke/resolution 101.jb	Resolution 101
+Jason Brooke/Jason Brooke/rockford.jb	Rockford
+Jason Brooke/Jason Brooke/side arms.jb	Side Arms
+Jason Brooke/Jason Brooke/space harrier.jb	Space Harrier
+Jason Brooke/Jason Brooke/thunderblade.jb	Thunder Blade
+Jason Brooke/Jason Brooke/world darts.jb	World Darts
+Jason Page/Jason Page/jpn.empiresoccer94	Empire Soccer 94
+Jason Page/Jason Page/jpn.fire and ice-1	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-2	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-3	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-4	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-5	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-6	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-7	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-gameover and highscore	Fire and Ice
+Jason Page/Jason Page/jpn.fire and ice-intro	Fire and Ice
+Jason Page/Jason Page/jpn.realms ingame	Realms
+Jason Page/Jason Page/jpn.realms intro	Realms
+Jason Page/Jason Page/jpn.uridium2 music1	Uridium 2
+Jason Page/Jason Page/jpn.uridium2 music2	Uridium 2
+Jason Page/Jason Page/jpn.uridium2-loader	Uridium 2
+Jason Page/Jason Page/jpn.xmas demo	Fire and Ice
+Jason Page Old/Jason Page/ivan stewart super o r.jpo	Ivan Stewart Super O R
+Jason Page Old/Jason Page/paradroid90 long patched.jpo	Paradroid 90
+Jeroen Tel/Charles Deenen/Unreal (title & end).jt	Unreal
+Jeroen Tel/Charles Deenen/insects in space.jt	Insects in Space
+Jeroen Tel/Charles Deenen/tusker ingame.jt	Tusker
+Jeroen Tel/Charles Deenen/unreal (hiscore & menu).jt	Unreal
+Jeroen Tel/Johannes Bjerregard/stormlord title.jt	Stormlord
+Jeroen Tel/Johannes Bjerregard/tusker title.jt	Tusker
+Jeroen Tel/Kim Christensen/onslaught.jt	Onslaught
+Kris Hatlelid/Igor Shimsky/Fiendish Freddy's/fiendish freddys - songs.kh	Fiendish Freddys
+Kris Hatlelid/Igor Shimsky/Fiendish Freddy's/fiendish freddys - tsongs.kh	Fiendish Freddys
+Kris Hatlelid/Kris Hatlelid/Test Drive 2/test drive 2.kh	Test Drive 2
+Kris Hatlelid/Kris Hatlelid/The Cycles/the cycles.kh	Cycles
+Kris Hatlelid/Kris Hatlelid/Wings Of Fury/wings of fury.kh	Wings of Fury
+Kris Hatlelid/Kris Hatlelid/coop-Bernie Vachon/Hardball 2/hardball2 - songs.kh	Hardball 2
+Kris Hatlelid/Kris Hatlelid/coop-Bernie Vachon/Hardball 2/hardball2 - songs2.kh	Hardball 2
+Kris Hatlelid/Kris Hatlelid/coop-Eric Pauker/Grand Prix Circuit/grand prix circuit - song1.kh	Grand Prix Circuit
+Kris Hatlelid/Kris Hatlelid/coop-Eric Pauker/Grand Prix Circuit/grand prix circuit - song2.kh	Grand Prix Circuit
+Kris Hatlelid/Kris Hatlelid/coop-Eric Pauker/Grand Prix Circuit/grand prix circuit - song3.kh	Grand Prix Circuit
+Kris Hatlelid/Kris Hatlelid/coop-Ivan Allan/Teenage Mutant Ninja Turtles/teenage mutant ninja turtles.kh	Teenage Mutant N T 90
+Kris Hatlelid/Kris Hatlelid/coop-Mike Sokyrka/Super C/super c - songs.kh	Super C
+Leggless Music Editor/Leggless/ninjaspirit demo.lme	Ninja Spirit
+Leggless Music Editor/Leggless/ninjaspirit.lme	Ninja Spirit
+Lionheart/Matthias Steinwachs/lionheart - end.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - intro.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 1 monster.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 1.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 2 monster.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 2.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 3 monster.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 3.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 4 monster.lion	Lionheart
+Lionheart/Matthias Steinwachs/lionheart - level 4.lion	Lionheart
+Magnetic Fields Packer/Jeff Rourke/mfp.crystaldragon ingame	Crystal Dragon
+Magnetic Fields Packer/Jeff Rourke/mfp.crystaldragon title	Crystal Dragon
+Maniacs Of Noise/Charles Deenen/dragonwars-combat.mon	Dragon Wars
+Maniacs Of Noise/Charles Deenen/dragonwars-end.mon	Dragon Wars
+Maniacs Of Noise/Charles Deenen/dragonwars-game.mon	Dragon Wars
+Maniacs Of Noise/Charles Deenen/dragonwars-title.mon	Dragon Wars
+Maniacs Of Noise/Charles Deenen/lordoftherings-1.mon	Lord of the Rings
+Maniacs Of Noise/Charles Deenen/lordoftherings-2.mon	Lord of the Rings
+Maniacs Of Noise/Charles Deenen/mysterworlds-hiscore.mon	Mysterious Worlds
+Maniacs Of Noise/Charles Deenen/mysterworlds-ingame4.mon	Mysterious Worlds
+Maniacs Of Noise/Charles Deenen/mysterworlds-loader.mon	Mysterious Worlds
+Maniacs Of Noise/Charles Deenen/mysterworlds-title.mon	Mysterious Worlds
+Maniacs Of Noise/Reyn Ouwehand/flimbos quest.mon	Flimbos Quest
+Maniacs Of Noise/Reyn Ouwehand/unreal flying.mon	Unreal
+Mark Cooksey/Mark Cooksey/grand national-title.mc	Grand National
+Mark Cooksey/Mark Cooksey/mighty bombjack.mc	Mighty Bomb Jack
+Mark Cooksey Old/Mark Cooksey/mcr.aquablast	Aquablast
+Mark Cooksey Old/Mark Cooksey/mcr.mike reads comp pop quiz	Mike Reads Comp Pop Quiz
+Mark II/Mark II/red sector megademo 3 loader.mk2	Red Sector Megademo
+Mark II/_unknown/katakisend.mk2	Katakis
+Mark II/_unknown/katakistitle.mk2	Katakis
+Mike Davies/Mike Davies/alien storm.md	Alien Storm
+Mike Davies/Mike Davies/die hard ii.md	Die Hard 2
+Mike Davies/Mike Davies/dynastywars.md	Dynasty Wars
+Mike Davies/Mike Davies/indiana jones 3 action.md	Indiana Jones 3 Action
+Mike Davies/Mike Davies/italy 1990 - winners edition.md	Italy 1990 WE
+Mike Davies/Mike Davies/mercs.md	Mercs
+Mike Davies/Mike Davies/strider ii.md	Strider 2
+Mike Davies/Mike Davies/strider.md	Strider
+NovoTrade Packer/_unknown/3rdblock.ntp	Castlevania
+NovoTrade Packer/_unknown/4thblock.ntp	Castlevania
+NovoTrade Packer/_unknown/5thblock.ntp	Castlevania
+NovoTrade Packer/_unknown/allclearbgm.ntp	Castlevania
+NovoTrade Packer/_unknown/allcleared.ntp	Castlevania
+NovoTrade Packer/_unknown/bgm1.ntp	Castlevania
+NovoTrade Packer/_unknown/bgm2.ntp	Castlevania
+NovoTrade Packer/_unknown/bgm6.ntp	Castlevania
+NovoTrade Packer/_unknown/bosscharacter.ntp	Castlevania
+NovoTrade Packer/_unknown/cvstart.ntp	Castlevania
+NovoTrade Packer/_unknown/entry.ntp	Castlevania
+NovoTrade Packer/_unknown/gameover.ntp	Castlevania
+NovoTrade Packer/_unknown/hellojarre.ntp	Castlevania
+NovoTrade Packer/_unknown/stagecleared.ntp	Castlevania
+OctaMED MMD0/Barry Leitch/universal monsters - dracula.mmd0	Universal Monsters
+OctaMED MMD0/Barry Leitch/universal monsters - egypt.mmd0	Universal Monsters
+OctaMED MMD0/Barry Leitch/universal monsters - forest.mmd0	Universal Monsters
+OctaMED MMD0/Barry Leitch/universal monsters - game over.mmd0	Universal Monsters
+OctaMED MMD0/Barry Leitch/universal monsters - mission2.mmd0	Lethal Weapon
+OctaMED MMD0/Barry Leitch/universal monsters - title.mmd0	Universal Monsters
+OctaMED MMD0/Barry Leitch/universal monsters - udung.mmd0	Universal Monsters
+OctaMED MMD0/Brian Johnston/hired guns  - front.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - chselect.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - death.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - intro.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - outro.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - static01.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - static02.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - static03.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - static04.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - static05.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/hired guns - world.mmd0	Hired Guns
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - beach.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - cavelem.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - circus.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - classic.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - egyptian.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - endtune.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - highland.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - maintune.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - medieval.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - outdoor.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - polar.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - shadow.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - space.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Brian Johnston/lemmings 2 - the tribes - sports.mmd0	Lemmings 2-The Tribes
+OctaMED MMD0/Chris Link/soul crystal - cyberfunk.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - daves love.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - death tune.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - deserted caverns.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - dying forest.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - former glory.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - mallet mood.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - mighty tension.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - peaceful evening.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - richards toccata.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - rock piano.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - secret chambers.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - soul fanfare.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - soul minuet.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - switched on link.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - the elven king.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - the eremits tale.mmd0	Soul Crystal
+OctaMED MMD0/Chris Link/soul crystal - witching hour.mmd0	Soul Crystal
+OctaMED MMD0/Craig White/apocalypse intro.mmd0	Apocalypse
+OctaMED MMD0/Dave Gibbons/coop-Steve Day/fire force - ffdrums.mmd0	Fire Force
+OctaMED MMD0/Dean Evans/getto.mmd0	Push-Over
+OctaMED MMD0/Dean Evans/terminator 2 - game over.mmd0	Terminator 2
+OctaMED MMD0/Dean Evans/terminator 2 - puzzle.mmd0	Terminator 2
+OctaMED MMD0/Dean Evans/terminator 2 - sfx.mmd0	Terminator 2
+OctaMED MMD0/Dean Evans/terminator 2 - title.mmd0	Terminator 2
+OctaMED MMD0/Don Howard/myth - game over.mmd0	Myth
+OctaMED MMD0/Don Howard/myth - title.mmd0	Myth
+OctaMED MMD0/Dr. Awesome/stardance.mmd0	Kasei Vallis
+OctaMED MMD0/Ginseng/starwoids - game over.mmd0	StarWoids Demo
+OctaMED MMD0/Ginseng/starwoids - hi score.mmd0	StarWoids Demo
+OctaMED MMD0/Ginseng/starwoids - loading.mmd0	StarWoids Demo
+OctaMED MMD0/Ginseng/starwoids - title.mmd0	StarWoids Demo
+OctaMED MMD0/Henry Jackman/zyconix - title.mmd0	Zyconix
+OctaMED MMD0/James Teather/bob's bad day - ingame 1.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - ingame 2.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - ingame 3.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - ingame 4.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - ingame 5.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - ingame 6.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - ingame 7.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - intro.mmd0	Bobs Bad Day
+OctaMED MMD0/James Teather/bob's bad day - title.mmd0	Bobs Bad Day
+OctaMED MMD0/Jester/1990 - aktienkauf.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - b.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - br.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - c.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - cu.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - d.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - f.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - gameshow.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - gb.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - goodbyesong.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - hiscore.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - i.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - in.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - is.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - j.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - k.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - li.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - m.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - me.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - n.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - negereignis.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - no.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - oe.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - p.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - politmagazin.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - posereignis.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - presskon.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - r.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - s.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - sp.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - su.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - sw.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - telefon.fx.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - titlesong.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - tuer.fx.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - us.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - waffenhandel.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jester/1990 - wahlkampfrede.snd.mmd0	1990 - 1993er Edition
+OctaMED MMD0/Jon Medek/hard nova.mmd0	Hard Nova
+OctaMED MMD0/Jonathan Dunn/the addams family - sfx.mmd0	Addams Family
+OctaMED MMD0/Jonathan Dunn/the simpsons - bart vs the space mutants - sound fx.mmd0	Simpsons
+OctaMED MMD0/Jonathan Dunn/the simpsons - bart vs the space mutants - title.mmd0	Simpsons
+OctaMED MMD0/Keith Tinman/hook - ingame 1.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - ingame 2.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - ingame 3.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - ingame 4.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - ingame 5.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - ingame 6.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - ingame 7.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - intro.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 1.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 2.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 3.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 4.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 5.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 6.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 7.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - sfx 8.mmd0	Hook
+OctaMED MMD0/Keith Tinman/hook - title.mmd0	Hook
+OctaMED MMD0/Keith Tinman/push-over - aztec.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - castle greek.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - curly colin.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - dungeon.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - electro.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - greek.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - high score.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - japanese.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - mechanic.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - prize.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - sfx.mmd0	Push-Over
+OctaMED MMD0/Keith Tinman/push-over - space.mmd0	Push-Over
+OctaMED MMD0/Kevin Schilder/blackcrypt-gameend.mmd0	Black Crypt
+OctaMED MMD0/Kevin Schilder/blackcrypt-title.mmd0	Black Crypt
+OctaMED MMD0/Kevin Schilder/blackcrypt-windfx.mmd0	Black Crypt
+OctaMED MMD0/Kevin Stannard/lunar-c-hiscore.mmd0	Lunar-C
+OctaMED MMD0/Kevin Stannard/lunar-c-title.mmd0	Lunar-C
+OctaMED MMD0/Mark Sheeky/tankrock.mmd0	One On One PD
+OctaMED MMD0/Matt Furniss/ultima vi - 1.mmd0	Ultima 6
+OctaMED MMD0/Matt Furniss/ultima vi - 2.mmd0	Ultima 6
+OctaMED MMD0/Matt Furniss/ultima vi - 3.mmd0	Ultima 6
+OctaMED MMD0/Matt Furniss/ultima vi - 4.mmd0	Ultima 6
+OctaMED MMD0/Matt Furniss/ultima vi - 5.mmd0	Ultima 6
+OctaMED MMD0/Matt Furniss/ultima vi - 6.mmd0	Ultima 6
+OctaMED MMD0/Matt Furniss/ultima vi - 7.mmd0	Ultima 6
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - alexander.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - building.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - ceasar.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - cele2.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - elizabeth.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - evoltn.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - explode.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - frederic.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - ghandi.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - ghengis.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - hamarabi.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - lincoln.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - mao.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - monty.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - napoleon.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - nuke.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - ramses.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - sadorch.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - saladin.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - shaka.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - stalin.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - sword.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - title.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - war.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Andrew Parton-John Broomhall/civilization - winspace.mmd0	Civilization
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - 1.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - 2.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - 3.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - 4.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - 5.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - 6.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - sfx.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Cannon/coop-Keith Tinman/parasol stars - the story of rainbow islands ii - x.mmd0	Parasol Stars
+OctaMED MMD0/Matthew Owens/deathmask-hea.mmd0	Death Mask
+OctaMED MMD0/Matthew Owens/deathmask-som.mmd0	Death Mask
+OctaMED MMD0/Matthew Owens/supermethanebros-boss.mmd0	Super Methane Bros
+OctaMED MMD0/Matthew Owens/supermethanebros-gameend.mmd0	Super Methane Bros
+OctaMED MMD0/Matthew Owens/supermethanebros-ingame1.mmd0	Super Methane Bros
+OctaMED MMD0/Matthew Owens/supermethanebros-ingame2.mmd0	Super Methane Bros
+OctaMED MMD0/Matthew Owens/supermethanebros-title.mmd0	Super Methane Bros
+OctaMED MMD0/Matthias Steinwachs/neuronics - ingame.mmd0	Neuronics
+OctaMED MMD0/Matthias Steinwachs/neuronics - title.mmd0	Neuronics
+OctaMED MMD0/Paul Gaze/racing maniacs - introsong.mmd0	Racing Maniacs
+OctaMED MMD0/Raymond Usher/all new world of lemmings - classic1.mmd0	All New World of Lemmings
+OctaMED MMD0/Raymond Usher/all new world of lemmings - classic2.mmd0	All New World of Lemmings
+OctaMED MMD0/Raymond Usher/all new world of lemmings - classic3.mmd0	All New World of Lemmings
+OctaMED MMD0/Raymond Usher/all new world of lemmings - egypt1.mmd0	All New World of Lemmings
+OctaMED MMD0/Raymond Usher/all new world of lemmings - egypt2.mmd0	All New World of Lemmings
+OctaMED MMD0/Raymond Usher/all new world of lemmings - shadow1.mmd0	All New World of Lemmings
+OctaMED MMD0/Raymond Usher/all new world of lemmings - shadow2.mmd0	All New World of Lemmings
+OctaMED MMD0/Raymond Usher/walker - game over.mmd0	Walker
+OctaMED MMD0/Raymond Usher/walker - intro.mmd0	Walker
+OctaMED MMD0/Raymond Usher/walker - title.mmd0	Walker
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - hurry up.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - ingame 1.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - ingame 2.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - ingame 3.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - ingame 4.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - ingame 5.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - jingle 1.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - jingle 2.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - jingle 3.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - jingle 4.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - seagull.mmd0	Traps n Treasures
+OctaMED MMD0/Ruedi Hugentobler/traps 'n' treasures - title.mmd0	Traps n Treasures
+OctaMED MMD0/William Hensel/international truck racing - title.mmd0	International Truck Racing
+OctaMED MMD0/William Turner/15 14.20secs.mmd0	Seriously Good Music 1
+OctaMED MMD0/William Turner/yello mix.mmd0	Seriously Good Music 1
+OctaMED MMD1/Anthony Milas/pattern.mmd1	Guardian
+OctaMED MMD1/Anthony Milas/skidmarks title music (unused).mmd1	Skidmarks
+OctaMED MMD1/Anthony Milas/zalta.mmd1	Guardian
+OctaMED MMD1/Barry Leitch/lethal weapon - boss stage 1.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/lethal weapon - boss stage 2.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/lethal weapon - hiscore.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/lethal weapon - level 3.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/lethal weapon - level 4.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/lethal weapon - map.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/lethal weapon - the end.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/lethal weapon - title.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/mission1.mmd1	Lethal Weapon
+OctaMED MMD1/Barry Leitch/ocean football.mmd1	European Champions
+OctaMED MMD1/Barry Leitch/tfx loader 2.mmd1	T F X
+OctaMED MMD1/Blair Zuppicich/seek & destroy - end.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/seek & destroy - hiscore.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/seek & destroy - mission 0.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/seek & destroy - mission 1.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/seek & destroy - mission 2.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/seek & destroy - mission 3.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/seek & destroy - mission 4.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/seek & destroy - title.mmd1	Seek and Destroy
+OctaMED MMD1/Blair Zuppicich/woodys world - ending.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 1.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 2.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 3.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 4.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 5.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 6.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 7.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 8.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame 9.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame a.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame b.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame c.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame d.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - ingame t.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - jingles.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - title.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/woodys world - vision.mmd1	Woodys World
+OctaMED MMD1/Blair Zuppicich/zombie apocalypse ii - theme.mmd1	Zombie Apocalypse 2
+OctaMED MMD1/Dave Llewelyn/magic armadillos! (blob kombat!).mmd1	Blob Kombat
+OctaMED MMD1/Dean Evans/jurassic park - ingame 1.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - ingame 3.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - ingame 4.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - ingame 5.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music1.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music2.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music3.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music4.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music5.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music6.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music7.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - music8.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - null.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - options.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - sfx 1.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - sfx 2.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - sfx 3.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - sfx 4.mmd1	Jurassic Park
+OctaMED MMD1/Dean Evans/jurassic park - sfx 5.mmd1	Jurassic Park
+OctaMED MMD1/Dr. Awesome/alien breed 3d title score.mmd1	Alien Breed 3D
+OctaMED MMD1/Henry Jackman/zyconix - funk.mmd1	Zyconix
+OctaMED MMD1/Henry Jackman/zyconix - jazz.mmd1	Zyconix
+OctaMED MMD1/Henry Jackman/zyconix - rave.mmd1	Zyconix
+OctaMED MMD1/Henry Jackman/zyconix - soul.mmd1	Zyconix
+OctaMED MMD1/Jonathan Dunn/the addams family - continue or quit.mmd1	Addams Family
+OctaMED MMD1/Jonathan Dunn/the addams family - end.mmd1	Addams Family
+OctaMED MMD1/Jonathan Dunn/the addams family - game over.mmd1	Addams Family
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 1.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 2.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 3.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 4.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 5.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 6.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 7.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 8.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - ingame 9.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - intro.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - sfx.mmd1	One Step Beyond
+OctaMED MMD1/Keith Tinman/one step beyond - title.mmd1	One Step Beyond
+OctaMED MMD1/Kevin Stannard/gloombriefing.mmd1	Gloom
+OctaMED MMD1/Kevin Stannard/gloomtitle.mmd1	Gloom
+OctaMED MMD1/Mike Anderton/international open golf championship - jingle.mmd1	International Open Golf
+OctaMED MMD1/Mike Anderton/international open golf championship - menu.mmd1	International Open Golf
+OctaMED MMD1/Raymond Usher/all new world of lemmings - frontend.mmd1	All New World of Lemmings
+OctaMED MMD1/TDK/d'generation 1.mmd1	DGeneration AGA
+OctaMED MMD1/TDK/d'generation 2.mmd1	DGeneration AGA
+OctaMED MMD1/TDK/liberation - captive ii - end bad.mmd1	Liberation
+OctaMED MMD1/TDK/liberation - captive ii - end good.mmd1	Liberation
+OctaMED MMD1/TDK/lunok.mmd1	Overkill and Lunar-C
+OctaMED MMD1/TDK/pierre le chef is out to lunch - china 1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - china 2.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - completion v2.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - ditties 1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - ditties 2.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - france 1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - france 2.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - greece 1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - greece 2.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - mexico 1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - mexico 2.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - supermarket.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - swiss 1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - swiss 2.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - test.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - title 4 v1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - west indies 1.mmd1	Out to Lunch
+OctaMED MMD1/TDK/pierre le chef is out to lunch - west indies 2.mmd1	Out to Lunch
+OctaMED MMD1/XTC/towards brimble's thesmophoria.mmd1	Project XtC
+OctaMED MMD1/_unknown/overkill.mmd1	Overkill
+OctaMED MMD1/_unknown/some justice '94.mmd1	Some Justice 94
+OctaMED MMD2/TDK/captive 2 - liberation - ingame.mmd2	Liberation
+OctaMED MMD2/TDK/captive 2 - liberation - intro.mmd2	Liberation
+OctaMED MMDC/Ratt/captain planet and the planeteers - 1.mmdc	Captain Planet
+OctaMED MMDC/Ratt/captain planet and the planeteers - 2.mmdc	Captain Planet
+OctaMED MMDC/Ratt/captain planet and the planeteers - 3.mmdc	Captain Planet
+OctaMED MMDC/Ratt/captain planet and the planeteers - 5.mmdc	Captain Planet
+OctaMED MMDC/Richard Joseph/knightmare - death.mmdc	Knightmare
+OctaMED MMDC/Richard Joseph/knightmare - ingame 1.mmdc	Knightmare
+OctaMED MMDC/Richard Joseph/knightmare - ingame 2.mmdc	Knightmare
+OctaMED MMDC/Richard Joseph/knightmare - ingame 3.mmdc	Knightmare
+OctaMED MMDC/Richard Joseph/knightmare - ingame 4.mmdc	Knightmare
+OctaMED MMDC/Richard Joseph/knightmare - title.mmdc	Knightmare
+OctaMED MMDC/Richard Joseph/knightmare - victory.mmdc	Knightmare
+Oktalyzer/Frank Lautensack/lethal zone-title.okta	Lethal Zone
+Oktalyzer/Michael Tschogl/necronom-1.okta	Necronom
+Oktalyzer/Michael Tschogl/necronom-2.okta	Necronom
+Oktalyzer/Michael Tschogl/necronom-3.okta	Necronom
+Oktalyzer/Michael Tschogl/necronom-4.okta	Necronom
+Oktalyzer/Michael Tschogl/necronom-5.okta	Necronom
+Oktalyzer/Michael Tschogl/necronom-6.okta	Necronom
+Oktalyzer/Michael Tschogl/necronom-7.okta	Necronom
+Oktalyzer/Michael Tschogl/necronom-8.okta	Necronom
+Oktalyzer/Michael Tschogl/never ending story ii-unused.okta	Neverending Story 2
+Oktalyzer/Michael Tschogl/traders-menu.musik.okta	Traders
+Oktalyzer/Michael Tschogl/traders.musik.okta	Traders
+Oktalyzer/Michael Tschogl/vyrus ingame.okta	Vyrus
+Oktalyzer/Michael Tschogl/vyrus title.okta	Vyrus
+Oktalyzer/Ron Klaren/the plague hiscore.okta	Plague
+Oktalyzer/Ron Klaren/the plague title.okta	Plague
+Paul Robotham/Paul Robotham/Ashes Of Empire/ashes of empire-auto.dat	Ashes of Empire
+Paul Robotham/Paul Robotham/Ashes Of Empire/ashes of empire-enemy.dat	Ashes of Empire
+Paul Robotham/Paul Robotham/Ashes Of Empire/ashes of empire-finale.dat	Ashes of Empire
+Paul Robotham/Paul Robotham/Ashes Of Empire/ashes of empire-land.dat	Ashes of Empire
+Paul Robotham/Paul Robotham/Ashes Of Empire/ashes of empire-sea.dat	Ashes of Empire
+Paul Robotham/Paul Robotham/Ashes Of Empire/ashes of empire-theme.dat	Ashes of Empire
+Paul Robotham/Paul Robotham/Ashes Of Empire/ashes of empire-under.dat	Ashes of Empire
+Paul Robotham/Paul Robotham/Dawn Patrol/dawnpatrol-fanfare.dat	Dawn Patrol
+Paul Robotham/Paul Robotham/Dawn Patrol/dawnpatrol-happy.dat	Dawn Patrol
+Paul Robotham/Paul Robotham/Dawn Patrol/dawnpatrol-neutral.dat	Dawn Patrol
+Paul Robotham/Paul Robotham/Dawn Patrol/dawnpatrol-sad.dat	Dawn Patrol
+Paul Robotham/Paul Robotham/Dawn Patrol/dawnpatrol-stern.dat	Dawn Patrol
+Paul Robotham/Paul Robotham/Space 1889/space 1889.dat	Space 1889
+Paul Shields/Paul Shields/airball-gameover.ps	Airball
+Paul Shields/Paul Shields/airball-highscore.ps	Airball
+Paul Shields/Paul Shields/airball-ingame.ps	Airball
+Paul Shields/Paul Shields/airball-intro.ps	Airball
+Paul Shields/Paul Shields/amigasoccer 1.ps	Amiga Soccer
+Paul Shields/Paul Shields/amigasoccer 2.ps	Amiga Soccer
+Paul Shields/Paul Shields/amigasoccer 3.ps	Amiga Soccer
+Paul Shields/Paul Shields/amnios (highscore).ps	Amnios
+Paul Shields/Paul Shields/amnios (title).ps	Amnios
+Paul Shields/Paul Shields/goldrunner ii.ps	Goldrunner 2
+Paul Shields/Paul Shields/jug-gameover.ps	Jug
+Paul Shields/Paul Shields/jug-hiscore.ps	Jug
+Paul Shields/Paul Shields/jug-ingame.ps	Jug
+Paul Shields/Paul Shields/jug-title.ps	Jug
+Paul Summers/Mick Chilton/p-47thefreedomfighter.snk	P47 Thunderbolt
+Paul Summers/Paul Summers/everton fc - jingles.snk	Everton F C Intelligensia
+Paul Summers/Paul Summers/fightingsoccer.snk	Fighting Soccer
+Paul Summers/Paul Summers/postman pat.snk	Postman Pat
+Peter Verswyvelen/Uncle Tom/zarathrusta title.pvp	Zarathrusta
+Peter Verswyvelen/Uncle Tom/ziriax end.pvp	Ziriax
+Peter Verswyvelen/Uncle Tom/ziriax level 3.pvp	Ziriax
+Peter Verswyvelen/Uncle Tom/ziriax level 4.pvp	Ziriax
+Peter Verswyvelen/Uncle Tom/ziriax level complete.pvp	Ziriax
+Peter Verswyvelen/Uncle Tom/ziriax level end.pvp	Ziriax
+Peter Verswyvelen/Uncle Tom/ziriax loader.pvp	Ziriax
+Peter Verswyvelen/Uncle Tom/ziriax title.pvp	Ziriax
+Pierre Adane Packer/Pierre-Eric Loriaux/Ivanhoe/ivanhoe - bonus.pap	Ivanhoe
+Pierre Adane Packer/Pierre-Eric Loriaux/Ivanhoe/ivanhoe - hiscore.pap	Ivanhoe
+Pierre Adane Packer/Pierre-Eric Loriaux/Ivanhoe/ivanhoe - level1 (forest).pap	Ivanhoe
+Pierre Adane Packer/Pierre-Eric Loriaux/Ivanhoe/ivanhoe - level2 (ship).pap	Ivanhoe
+Pierre Adane Packer/Pierre-Eric Loriaux/Ivanhoe/ivanhoe - level3 (horse).pap	Ivanhoe
+Pierre Adane Packer/Pierre-Eric Loriaux/Ivanhoe/ivanhoe - level4 (city).pap	Ivanhoe
+Pierre Adane Packer/Pierre-Eric Loriaux/Ivanhoe/ivanhoe - level5 (castle).pap	Ivanhoe
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 01.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 02.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 03.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 04.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 05.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 06.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 07.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 08.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 09.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 10.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 11.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 12.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 13.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 14.pap	Pang
+Pierre Adane Packer/Pierre-Eric Loriaux/Pang/pang - ingame 15.pap	Pang
+Professional Sound Artists/Leggless/the punisher - game over.psa	Punisher
+Pumatracker/Matthew Cannon/elf-castle.puma	Elf
+Pumatracker/Matthew Cannon/elf-catacombs.puma	Elf
+Pumatracker/Matthew Cannon/elf-lakes.puma	Elf
+Pumatracker/Matthew Cannon/elf-ruins.puma	Elf
+Pumatracker/Matthew Cannon/elf-snow.puma	Elf
+Pumatracker/Pierre-Eric Loriaux/liquid kids - big2.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - boot.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - carte.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - final1.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - finbig2.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - inter.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - liquid2.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - lv1a.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - lv2a.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - lv3a.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - lv4a.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - lv5a.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - lv6.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/liquid kids - over.puma	Liquid Kids
+Pumatracker/Pierre-Eric Loriaux/toki - 1.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - 2.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - 5.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - 6.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - 7.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - 8.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - 9.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - 91.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - newmod4.puma	Toki
+Pumatracker/Pierre-Eric Loriaux/toki - toki4.1.puma	Toki
+Richard Joseph/Richard Joseph/blob.sng	Mr Blobby
+Richard Joseph/Richard Joseph/cannon fodder 2 (title).sng	Cannon Fodder 2
+Richard Joseph/Richard Joseph/cannon fodder 2-desbase.sng	Cannon Fodder 2
+Richard Joseph/Richard Joseph/cannon fodder 2-icebase.sng	Cannon Fodder 2
+Richard Joseph/Richard Joseph/cannon fodder 2-intbase.sng	Cannon Fodder 2
+Richard Joseph/Richard Joseph/cannon fodder 2-junbase.sng	Cannon Fodder 2
+Richard Joseph/Richard Joseph/cannon fodder 2-morbase.sng	Cannon Fodder 2
+Richard Joseph/Richard Joseph/cannon fodder 2.sng	Cannon Fodder 2
+Richard Joseph/Richard Joseph/cannon fodder-ingame 1.sng	Cannon Fodder
+Richard Joseph/Richard Joseph/cannon fodder-ingame 2.sng	Cannon Fodder
+Richard Joseph/Richard Joseph/cannon fodder-ingame 3.sng	Cannon Fodder
+Richard Joseph/Richard Joseph/cannon fodder-ingame 4.sng	Cannon Fodder
+Richard Joseph/Richard Joseph/cannon fodder-ingame 5.sng	Cannon Fodder
+Richard Joseph/Richard Joseph/chaos engine 2 (1).sng	Chaos Engine 2
+Richard Joseph/Richard Joseph/chaos engine 2 (2).sng	Chaos Engine 2
+Richard Joseph/Richard Joseph/chaos engine 2 (3).sng	Chaos Engine 2
+Richard Joseph/Richard Joseph/chaos engine 2 (4).sng	Chaos Engine 2
+Richard Joseph/Richard Joseph/chaos engine 2 (5).sng	Chaos Engine 2
+Richard Joseph/Richard Joseph/chaos engine 2 (6).sng	Chaos Engine 2
+Richard Joseph/Richard Joseph/chaos engine 2 (7).sng	Chaos Engine 2
+Richard Joseph/Richard Joseph/chaos engine demo.sng	Chaos Engine
+Richard Joseph/Richard Joseph/chaos engine finish.sng	Chaos Engine
+Richard Joseph/Richard Joseph/chaos engine title.sng	Chaos Engine
+Richard Joseph/Richard Joseph/chaos engine-world 1.sng	Chaos Engine
+Richard Joseph/Richard Joseph/chaos engine-world 2.sng	Chaos Engine
+Richard Joseph/Richard Joseph/chaos engine-world 3.sng	Chaos Engine
+Richard Joseph/Richard Joseph/chaos engine-world 4.sng	Chaos Engine
+Richard Joseph/Richard Joseph/crazy football (ingame).sng	Crazy Football
+Richard Joseph/Richard Joseph/crazy football (locker).sng	Crazy Football
+Richard Joseph/Richard Joseph/crazy football (title).sng	Crazy Football
+Richard Joseph/Richard Joseph/diggers.sng	Diggers
+Richard Joseph/Richard Joseph/flightoftheamazonqueen01.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen02.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen03.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen04.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen05.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen06.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen07.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen08.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen09.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen10.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen11.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen12.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen13.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/flightoftheamazonqueen14.sng	Flight of the Amazon Queen
+Richard Joseph/Richard Joseph/ingame 1.sng	Rome AD 92
+Richard Joseph/Richard Joseph/ingame 2.sng	Rome AD 92
+Richard Joseph/Richard Joseph/ingame 3.sng	Rome AD 92
+Richard Joseph/Richard Joseph/ingame 4.sng	Rome AD 92
+Richard Joseph/Richard Joseph/ingame 5.sng	Rome AD 92
+Richard Joseph/Richard Joseph/ingame 6.sng	Rome AD 92
+Richard Joseph/Richard Joseph/james pond 3.sng	James Pond 3
+Richard Joseph/Richard Joseph/jamespond2aga-bath.sng	James Pond 2
+Richard Joseph/Richard Joseph/jamespond2aga-bonus.sng	James Pond 2
+Richard Joseph/Richard Joseph/jamespond2aga-catlots.sng	James Pond 2
+Richard Joseph/Richard Joseph/jamespond2aga-elguard.sng	James Pond 2
+Richard Joseph/Richard Joseph/jamespond2aga-title.sng	James Pond 2
+Richard Joseph/Richard Joseph/jamespond2aga-toys.sng	James Pond 2
+Richard Joseph/Richard Joseph/jamespond2aga-xmas.sng	James Pond 2
+Richard Joseph/Richard Joseph/mr blobby-intro.sng	Mr Blobby
+Richard Joseph/Richard Joseph/ruff'n'tumble-ending.sng	Ruff n Tumble
+Richard Joseph/Richard Joseph/ruff'n'tumble-loader.sng	Ruff n Tumble
+Richard Joseph/Richard Joseph/ruff'n'tumble-title.sng	Ruff n Tumble
+Richard Joseph/Richard Joseph/ruff'n'tumble-world 1.sng	Ruff n Tumble
+Richard Joseph/Richard Joseph/ruff'n'tumble-world 2.sng	Ruff n Tumble
+Richard Joseph/Richard Joseph/ruff'n'tumble-world 3.sng	Ruff n Tumble
+Richard Joseph/Richard Joseph/ruff'n'tumble-world 4.sng	Ruff n Tumble
+Richard Joseph/Richard Joseph/sensible golf-golfmus.sng	Sensible Golf
+Richard Joseph/Richard Joseph/sensible golf-junbase.sng	Sensible Golf
+Richard Joseph/Richard Joseph/sensible golf-mmus.sng	Sensible Golf
+Richard Joseph/Richard Joseph/swos intro.sng	Sensible World Soccer
+Richard Joseph/Richard Joseph/swos menu.sng	Sensible World Soccer
+Richard Joseph/Richard Joseph/swos sfx.sng	Sensible World Soccer
+Rob Hubbard/Rob Hubbard/budokan.rh	Budokan
+Rob Hubbard/Rob Hubbard/flymus.rh	PGA Tour Golf
+Rob Hubbard/Rob Hubbard/gmusic.rh	PGA Tour Golf
+Rob Hubbard/Rob Hubbard/populous title.rh	Populous
+SCUMM/Matthew Kane/coop-Brian Hales/zakairport1.scumm	Zak McKracken
+SCUMM/Matthew Kane/coop-Brian Hales/zakairport2.scumm	Zak McKracken
+SCUMM/Matthew Kane/coop-Brian Hales/zakalarm.scumm	Zak McKracken
+SCUMM/Matthew Kane/coop-Brian Hales/zakkazoo.scumm	Zak McKracken
+SCUMM/Matthew Kane/coop-Brian Hales/zakmars.scumm	Zak McKracken
+SCUMM/Matthew Kane/coop-Brian Hales/zakteleport1.scumm	Zak McKracken
+SCUMM/Matthew Kane/coop-Brian Hales/zakteleport2.scumm	Zak McKracken
+SCUMM/Matthew Kane/coop-Brian Hales/zaktitle.scumm	Zak McKracken
+SCUMM/_unknown/maniac mansion-title.scumm	Maniac Mansion
+SCUMM/_unknown/maniac mansion.scumm	Maniac Mansion
+Sean Connolly/Sean Connolly/surf ninjas.scn	Surf Ninjas
+Sean Conran/Sean Conran/count duckula-1.scr	Count Duckula
+Sean Conran/Sean Conran/ruff and reddy.scr	Ruff and Reddy
+Sean Conran/Sean Conran/topcat.scr	Top Cat
+Sean Conran/Sean Conran/videokid - ingame.scr	Videokid
+Sean Conran/Sean Conran/videokid - title.scr	Videokid
+Sean Conran/Sean Conran/wacky races.scr	Wacky Races
+SidMon 1/Ramon Braumuller/venom wing - game complete.sid	Venom Wing
+SidMon 1/Ramon Braumuller/venom wing - intro.sid	Venom Wing
+SidMon 1/Ramon Braumuller/venom wing - title.sid	Venom Wing
+SidMon 2/Dr. Awesome/software 2000.sid2	Cubulus
+Silmarils/Bruno Blanchet/lefetichemaya.mok	Fetiche Maya
+Silmarils/Fabrice Hautecloque/bostonbombclub ingame 0.mok	Boston Bomb Club
+Silmarils/Fabrice Hautecloque/bostonbombclub ingame 1.mok	Boston Bomb Club
+Silmarils/Fabrice Hautecloque/bostonbombclub title.mok	Boston Bomb Club
+Silmarils/Fabrice Hautecloque/bostonbombclub.mok	Boston Bomb Club
+Silmarils/Fabrice Hautecloque/colorado.mok	Colorado
+Silmarils/Fabrice Hautecloque/crystalsofarborea.mok	Crystals of Arborea
+Silmarils/Fabrice Hautecloque/ishar.mok	Ishar
+Silmarils/Fabrice Hautecloque/metalmutant.mok	Metal Mutant
+Silmarils/Fabrice Hautecloque/starblade.mok	Starblade
+Silmarils/Fabrice Hautecloque/stormmaster.mok	Storm Master
+Silmarils/Herve Leport/windsurfwilly.mok	Wind Surf Willy
+Silmarils/Jean-Christophe Charter/metalmutant ingame.mok	Metal Mutant
+Silmarils/Michel Jean Baillot/targhan.mok	Targhan
+Sonic Arranger/Frank Lautensack/dimos quest - game end.sa	Dimos Quest
+Sonic Arranger/Frank Lautensack/dimos quest - infernal bytes intro.sa	Dimos Quest
+Sonic Arranger/Frank Lautensack/dimos quest - ingame 2.sa	Dimos Quest
+Sonic Arranger/Frank Lautensack/dimos quest - ngame 1.sa	Dimos Quest
+Sonic Arranger/Frank Lautensack/dimos quest - ngame 3.sa	Dimos Quest
+Sonic Arranger/Frank Lautensack/dimos quest - title.sa	Dimos Quest
+Sonic Arranger/Matthias Steinwachs/amber1.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber11.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber12.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber13.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber14.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber16.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber16neu.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber19.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber2.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber20.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber21.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber22.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber23.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber24.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber26.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber27.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber28.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber29.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber30.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber31.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber32.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber4.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber5.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber6.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber7.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/amber8.sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/ambermoon (extro).sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/ambermoon (intro).sa	Ambermoon
+Sonic Arranger/Matthias Steinwachs/lionheart-drachenflug.sa	Lionheart
+Sonic Arranger/Nils Ruzicka/marvinsma-199.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-ingames.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-lan.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-title.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-tm level1.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-tm level2.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-tm level3.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-tm level4.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-tm title1.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/marvinsma-xentrix.sa	Marvin Marvellous Adventure
+Sonic Arranger/Nils Ruzicka/tm title(final).sa	Marvin Marvellous Adventure
+Sonic Arranger/_unknown/tm musicmedley.sa	Marvin Marvellous Adventure
+Sound Images/Tony Williams/blinkys scary school-sfx.tw	Blinkys Scary School
+Sound Images/Tony Williams/chuckie egg 2.tw	Chuckie Egg 2
+Sound Images/Tony Williams/judge dredd.tw	Judge Dredd
+Sound Images/Tony Williams/narc-ingame1.tw	Narc
+Sound Images/Tony Williams/narc-ingame2.tw	Narc
+Sound Images/Tony Williams/nevermind ingame.tw	Never Mind
+Sound Images/Tony Williams/sharkeys moll-2.tw	Sharkeys Moll
+Sound Images/Tony Williams/smash tv.tw	Smash TV
+Sound Images/Tony Williams/teenage mutant turtles.tw	Teenage Mutant H T 90
+Sound Images/Tony Williams/viz-the game - beach.tw	Viz - The Game
+Sound Images/Tony Williams/viz-the game - bonus.tw	Viz - The Game
+Sound Images/Tony Williams/viz-the game - building site.tw	Viz - The Game
+Sound Images/Tony Williams/viz-the game - country.tw	Viz - The Game
+Sound Images/Tony Williams/viz-the game - disco.tw	Viz - The Game
+Sound Images/Tony Williams/viz-the game - title.tw	Viz - The Game
+Sound Images/Tony Williams/viz-the game - town.tw	Viz - The Game
+Sound Master/Jeroen Soede/doofus 2.sm	Doofus
+Sound Master/Jeroen Soede/futureshock-game complete.sm	Future Shock
+Sound Master/Jeroen Soede/futureshock-game over.sm	Future Shock
+Sound Master/Jeroen Soede/futureshock-ingame 1.sm	Future Shock
+Sound Master/Jeroen Soede/futureshock-ingame 2.sm	Future Shock
+Sound Master/Jeroen Soede/futureshock-ingame 3.sm	Future Shock
+Sound Master/Jeroen Soede/futureshock-title.sm	Future Shock
+Sound Master II v3/Jeroen Soede/doofus 1.sm3	Doofus
+Sound Master II v3/Jeroen Soede/doofus 3.sm3	Doofus
+Sound Master II v3/Jeroen Soede/doofus 4.sm3	Doofus
+Sound Master II v3/Jeroen Soede/doofus 5.sm3	Doofus
+Sound Master II v3/Jeroen Soede/doofus 6.sm3	Doofus
+Sound Programming Language/_unknown/boulderdash.spl	Boulder Dash
+Sound Programming Language/_unknown/clever&smart.spl	Clever and Smart
+Sound Programming Language/_unknown/graffitiman.spl	Graffiti Man
+Sound Programming Language/_unknown/hollywoodpoker.spl	Hollywood Poker
+SoundControl/Allan Pedersen/north sea inferno ongame1.sc	North Sea Inferno
+SoundControl/Allan Pedersen/north sea inferno title.sc	North Sea Inferno
+SoundControl/Holger Gehrmann/biing-bfanf.sc	Biing
+SoundControl/Holger Gehrmann/biing-bintropalsurr.sc	Biing
+SoundControl/Holger Gehrmann/biing-bongcard.sc	Biing
+SoundControl/Holger Gehrmann/biing-bongcom.sc	Biing
+SoundControl/Holger Gehrmann/biing-bongdru.sc	Biing
+SoundControl/Holger Gehrmann/biing-bonghap.sc	Biing
+SoundControl/Holger Gehrmann/biing-bonghigh.sc	Biing
+SoundControl/Holger Gehrmann/biing-bongrom.sc	Biing
+SoundControl/Holger Gehrmann/biing-refanf.sc	Biing
+SoundControl/Holger Gehrmann/dynatech-dynatsong.sc	Dynatech
+SoundControl/Holger Gehrmann/dynatech-eleven6.sc	Dynatech
+SoundControl/Holger Gehrmann/dynatech-underwater.sc	Dynatech
+SoundControl/Holger Gehrmann/penthouse-number9.sc	Penthouse Hot Numbers
+SoundControl/Silvio Tognazzi/penthouse-hndintro.sc	Penthouse Hot Numbers Delux
+SoundControl/Silvio Tognazzi/penthouse-hndongame.sc	Penthouse Hot Numbers Delux
+SoundControl/Silvio Tognazzi/penthouse-hndtitle.sc	Penthouse Hot Numbers Delux
+SoundFX/Allister Brimble/heavy-metal.sfx	17BIT Intros and Music Disc
+SoundFX/Allister Brimble/september.sfx	17BIT Intros and Music Disc
+SoundFX/Andre Wuethrich/sound.data.sfx	Traders
+SoundFX/Andreas Hommel/cyberblast-intro.sfx	Cyberblast
+SoundFX/Chris Huelsbeck/battle isle (data 2-looser).sfx	Battle Isle
+SoundFX/Chris Huelsbeck/battle isle (data 2-winner).sfx	Battle Isle
+SoundFX/Chris Huelsbeck/battle isle (data-intro).sfx	Battle Isle
+SoundFX/Chris Huelsbeck/battle isle (data-map2).sfx	Battle Isle
+SoundFX/Chris Huelsbeck/battle isle (data2-map).sfx	Battle Isle
+SoundFX/Chris Huelsbeck/battle isle (looser).sfx	Battle Isle
+SoundFX/Chris Huelsbeck/battle isle (winner).sfx	Battle Isle
+SoundFX/Claude Abromont/bushbuck-ingame01.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame02.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame03.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame04.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame05.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame06.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame07.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame08.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame09.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame10.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame11.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame12.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame13.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame14.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame15.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame16.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame17.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame18.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame19.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame20.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame21.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame22.sfx	Bush Buck
+SoundFX/Claude Abromont/bushbuck-ingame23.sfx	Bush Buck
+SoundFX/Claude Abromont/eagles rider title.sfx	Eagles Rider
+SoundFX/Claude Abromont/killerball.sfx	Killerball
+SoundFX/Claude Abromont/sliders (intro).sfx	Sliders
+SoundFX/Dave J. Rogers/exolon.sfx	Exolon
+SoundFX/Haiko Ruttmann/battleisle-end.sfx	Battle Isle
+SoundFX/Haiko Ruttmann/battleisle-hq.sfx	Battle Isle
+SoundFX/Haiko Ruttmann/battleisle-tot.sfx	Battle Isle
+SoundFX/Haiko Ruttmann/greatcourts2-2.sfx	Great Courts 2
+SoundFX/Haiko Ruttmann/greatcourts2-3.sfx	Great Courts 2
+SoundFX/Haiko Ruttmann/historyline-extro.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-hlintro2.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-hlintro3.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-hlintro4.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-mnuhi.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-ofra.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-oger.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-ongame1.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-ongame2.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-ongame3.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-sieg.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-staff.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-zwtxt1.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/historyline-zwtxt2.sfx	History Line 1914-1918
+SoundFX/Haiko Ruttmann/pro tennis tour 2.sfx	Pro Tennis Tour 2
+SoundFX/Haiko Ruttmann/pro tennis tour-tune.sfx	Pro Tennis Tour
+SoundFX/Haiko Ruttmann/pro tennis tour.sfx	Pro Tennis Tour
+SoundFX/Haiko Ruttmann/twinworld 0-title.sfx	Twin World
+SoundFX/Haiko Ruttmann/twinworld 1-caves.sfx	Twin World
+SoundFX/Haiko Ruttmann/twinworld 2-forest.sfx	Twin World
+SoundFX/Haiko Ruttmann/twinworld 3-castle.sfx	Twin World
+SoundFX/Haiko Ruttmann/twinworld 4-swamp.sfx	Twin World
+SoundFX/Haiko Ruttmann/twinworld 5-temple.sfx	Twin World
+SoundFX/Haiko Ruttmann/twinworld 6-end.sfx	Twin World
+SoundFX/Helmut Melcher/champ (applause).sfx	Champ
+SoundFX/Helmut Melcher/champ (intro).sfx	Champ
+SoundFX/Helmut Melcher/champ (presentation).sfx	Champ
+SoundFX/J. Roudet/pinball magic loader.sfx	Pinball Magic
+SoundFX/J. Roudet/pinball magic title.sfx	Pinball Magic
+SoundFX/Jean Baudlot/cruise for a corpse - bar.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - cabine fabiani & desire.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - cabine raoul & julio.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - cabine rebecca & niclos.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - cabine suzanne & daphne.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - cabine tom & rose.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - corp05.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - coursive.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - fumoir.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - intro.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - lingerie.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/cruise for a corpse - salle a manger.sfx	Cruise for a Corpse
+SoundFX/Jean Baudlot/future wars - time travellers - aliens.sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - dugger (title).sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - escalator.sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - future wars.sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - mediaval.sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - moines (monks).sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - suite 21.sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - suite 22.sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - suite 23 (end).sfx	Future Wars
+SoundFX/Jean Baudlot/future wars - time travellers - superfuture.sfx	Future Wars
+SoundFX/Jean Baudlot/operation stealth - bond1.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond10.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond11.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond14.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond16.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond20.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond22.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond23.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond24.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond31.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond32.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - bond4.sfx	Operation Stealth
+SoundFX/Jean Baudlot/operation stealth - intro.sfx	Operation Stealth
+SoundFX/Jean-Francois Freitas/another world (intro).sfx	Another World
+SoundFX/Jean-Francois Freitas/another world (outro).sfx	Another World
+SoundFX/Jean-Pierre Jandrain/coloris ingame.sfx	Coloris
+SoundFX/McMullan and Low/venus the flytrap - venus-end.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus-intro.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus-title.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus11.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus12.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus13.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus14.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus3.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus4.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus5.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus6.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus7.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus8.sfx	Venus the Flytrap
+SoundFX/McMullan and Low/venus the flytrap - venus9.sfx	Venus the Flytrap
+SoundFX/Paul Summers/matrix marauders intro.sfx	Matrix Marauders
+SoundFX/Philip Jespersen/supaplex.sfx	Supaplex
+SoundFX/Roman Werner/clown-o-mania.sfx	Clown-O-Mania
+SoundFX/Roman Werner/eliminator title.sfx	Eliminator
+SoundFX/Roman Werner/rolling ronny 1.sfx	Rolling Ronny
+SoundFX/Roman Werner/rolling ronny 2.sfx	Rolling Ronny
+SoundFX/Roman Werner/rolling ronny intro.sfx	Rolling Ronny
+SoundFX/Ronald Saake/tie break menu.sfx	Tie Break
+SoundFX/Ronald Saake/tie break title.sfx	Tie Break
+SoundFX/Stephane Picq/kult.sfx	Kult
+SoundFX/Tony Francis/dominator.sfx	Dominator
+SoundFX/_unknown/fairlight.sfx	History Line 1914-1918
+SoundFX/_unknown/hlmenu1.sfx	History Line 1914-1918
+SoundFactory/_unknown/dangercastle.psf	Danger-Castle
+SoundPlayer/Scott Johnston/sjs.awesome	Lemmings
+SoundPlayer/Scott Johnston/sjs.beasti	Lemmings
+SoundPlayer/Scott Johnston/sjs.beastii	Lemmings
+SoundPlayer/Scott Johnston/sjs.cancan	Lemmings
+SoundPlayer/Scott Johnston/sjs.doggie	Lemmings
+SoundPlayer/Scott Johnston/sjs.jb	Christmas Lemmings 1993
+SoundPlayer/Scott Johnston/sjs.kw	Christmas Lemmings 1993
+SoundPlayer/Scott Johnston/sjs.lemming1	Lemmings
+SoundPlayer/Scott Johnston/sjs.lemming2	Lemmings
+SoundPlayer/Scott Johnston/sjs.lemming3	Lemmings
+SoundPlayer/Scott Johnston/sjs.lemmings intro	Lemmings
+SoundPlayer/Scott Johnston/sjs.menace	Lemmings
+SoundPlayer/Scott Johnston/sjs.mountain	Lemmings
+SoundPlayer/Scott Johnston/sjs.rudi	Christmas Lemmings 1993
+SoundPlayer/Scott Johnston/sjs.tenlemmings	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim1	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim10	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim2	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim3	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim4	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim5	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim6	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim7	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim8	Lemmings
+SoundPlayer/Scott Johnston/sjs.tim9	Lemmings
+SoundPlayer/Scott Johnston/sjs.tune1	Christmas Lemmings 1994
+SoundPlayer/Scott Johnston/sjs.tune2	Christmas Lemmings 1994
+SoundPlayer/Scott Johnston/sjs.tune3	Christmas Lemmings 1994
+SoundPlayer/Scott Johnston/sjs.tune4	Oh No More Lemmings
+SoundPlayer/Scott Johnston/sjs.tune5	Oh No More Lemmings
+SoundPlayer/Scott Johnston/sjs.tune6	Oh No More Lemmings
+Soundtracker/Adrian Cummings/bugbash1.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbash2.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbash3.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbash4.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbash5.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbash6.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbash7.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbashclr.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbasheow.mod	Bug Bash
+Soundtracker/Adrian Cummings/bugbashtitle.mod	Bug Bash
+Soundtracker/Adrian Cummings/nucleus1.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleus2.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleus3.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleus4.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleus5.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleus6.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleusclr.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleusend.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleuseow.mod	Nucleus
+Soundtracker/Adrian Cummings/nucleustitle.mod	Nucleus
+Soundtracker/Adrian Waterhouse/netherworld.mod	Netherworld
+Soundtracker/Alexander Gaiswinkler/song1.mod	Dynamite Warriors
+Soundtracker/Alexander Gaiswinkler/song6.mod	Dynamite Warriors
+Soundtracker/Alexander Gaiswinkler/super heavy.mod	Dynamite Warriors
+Soundtracker/Allister Brimble/commando hi.mod	Hubbard Music 2
+Soundtracker/Allister Brimble/commando.mod	Hubbard Music 2
+Soundtracker/Allister Brimble/italy90 - soccer 2.mod	Italy 1990
+Soundtracker/Allister Brimble/italy90 - soccer 3.mod	Italy 1990
+Soundtracker/Allister Brimble/italy90 - soccer 4.mod	Italy 1990
+Soundtracker/Allister Brimble/italy90 - soccer 5.mod	Italy 1990
+Soundtracker/Allister Brimble/rendezvous2.mod	Superwriter Data Disk
+Soundtracker/Allister Brimble/rock star ate my hamster - fx 2.mod	Rock Star Ate My Hamster
+Soundtracker/Allister Brimble/sas combat.mod	SAS Combat Simulator
+Soundtracker/Allister Brimble/stuntman2.mod	Nitro Boost Challenge
+Soundtracker/Allister Brimble/time soldier - age of rome.mod	Time Soldier
+Soundtracker/Allister Brimble/time soldier - age of war.mod	Time Soldier
+Soundtracker/Allister Brimble/time soldier - future world.mod	Time Soldier
+Soundtracker/Allister Brimble/time soldier - hi-score.mod	Time Soldier
+Soundtracker/Allister Brimble/time soldier - prim age.mod	Time Soldier
+Soundtracker/Allister Brimble/time soldier - world war.mod	Time Soldier
+Soundtracker/Andreas Starr/legend of faerghail.mod	Legend of Faerghail
+Soundtracker/Artelli/artelli8.mod	Royal Amiga Force Mega-Demo
+Soundtracker/Axel Degwitz/vindex - vandix.mod	Vindex
+Soundtracker/Barry Leitch/dna-ing.mod	DNA Warrior
+Soundtracker/Barry Leitch/gilbert-bonuslevel.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-completion.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-death.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-fanfare.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-gameover.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-goodbadugly.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-hiscore.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-lostgame.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gilbert-title.mod	Gilbert - Escape from Drill
+Soundtracker/Barry Leitch/gwfinish.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwhiscore.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv1.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv1monster.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv2.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv2monster.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv3.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv4.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv4monster.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv5.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv5monster.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv6.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv6monster.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv7.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwlv7monster.mod	Gemini Wing
+Soundtracker/Barry Leitch/gwtitle.mod	Gemini Wing
+Soundtracker/Barry Leitch/silkwormtitle.mod	Silk Worm
+Soundtracker/Barry Leitch/the president is missing - hail.mod	President is Missing
+Soundtracker/Carsten Reinke/gamesong.mod	Slabs
+Soundtracker/Carsten Reinke/slabs-menu.mod	Slabs
+Soundtracker/Chris Glaister/lost patrol (jingle).mod	Lost Patrol
+Soundtracker/Chris Glaister/lost patrol (theme).mod	Lost Patrol
+Soundtracker/Chris Glaister/mod.lost patrol (death1).mod	Lost Patrol
+Soundtracker/Christian Fruergaard/eskimo15.mod	Eskimo Games
+Soundtracker/Christian Fruergaard/eskimo20.mod	Eskimo Games
+Soundtracker/Christophe Fevre/prehistobonus.mod	Prehistorik
+Soundtracker/Christophe Fevre/prehistoboy16.mod	Prehistorik
+Soundtracker/Christophe Fevre/prehistofin.mod	Prehistorik
+Soundtracker/Christophe Fevre/prehistomort.mod	Prehistorik
+Soundtracker/Christophe Fevre/prehistorik6.mod	Prehistorik
+Soundtracker/Christophe Fevre/prehistorik8.mod	Prehistorik
+Soundtracker/Christophe Fevre/prehistorintro.mod	Prehistorik
+Soundtracker/Christophe Fevre/prehistorocky.mod	Prehistorik
+Soundtracker/Cyclone/pornotune.mod	Dirty Moves
+Soundtracker/Cyril Trevoan/super ski 2 - epreuve.mod	Super Ski 2
+Soundtracker/Cyril Trevoan/super ski 2 - ouvertur.mod	Super Ski 2
+Soundtracker/Cyril Trevoan/super ski 2 - presenta.mod	Super Ski 2
+Soundtracker/Cyril Trevoan/super ski 2 - principa.mod	Super Ski 2
+Soundtracker/Cyril Trevoan/super ski 2 - special.mod	Super Ski 2
+Soundtracker/Dave Kelly/dragon spirit 10.mod	Dragon Spirit
+Soundtracker/Dave Kelly/dragon spirit end 3.mod	Dragon Spirit
+Soundtracker/Diethard Pabel/song.mod	Think Twice
+Soundtracker/Fred/cybernoid ii.mod	Cybernoid 2
+Soundtracker/Fred/the last sun.mod	Atomix
+Soundtracker/Frog/demons soundtrack.mod	Demons Are Forever
+Soundtracker/Gary Biasillo/steelmusic.mod	Steel
+Soundtracker/Gary Knight/palladin.mod	Cybernoid
+Soundtracker/Jean Baudlot/bad dudes vs dragonninja - dragonx.mod	Bad Dudes
+Soundtracker/Jean Baudlot/beach volley - bahamas.mod	Beach Volley
+Soundtracker/Jean Baudlot/bio challenge - bio4.mod	Bio Challenge
+Soundtracker/Jean Baudlot/bio challenge - toyota6.mod	Bio Challenge
+Soundtracker/Jean Baudlot/bio challenge - ty3.mod	Bio Challenge
+Soundtracker/Jean Baudlot/bio challenge - ty4.mod	Bio Challenge
+Soundtracker/Jean Baudlot/castle warrior - toyota5biss.mod	Castle Warrior
+Soundtracker/Jean Marc Grignon/chrono quest 2 (boeuf).mod	Chrono Quest 2
+Soundtracker/Jean Marc Grignon/chrono quest 2 (christ).mod	Chrono Quest 2
+Soundtracker/Jean Marc Grignon/chrono quest 2 (music).mod	Chrono Quest 2
+Soundtracker/Jean Marc Grignon/chrono quest 2 (rol1).mod	Chrono Quest 2
+Soundtracker/Jean Marc Grignon/chrono quest 2 (roland).mod	Chrono Quest 2
+Soundtracker/Jean Marc Grignon/chrono quest 2 (siren).mod	Chrono Quest 2
+Soundtracker/Jean Marc Grignon/chrono quest 2 (tyres).mod	Chrono Quest 2
+Soundtracker/Jonathan Dunn/red heat.mod	Red Heat
+Soundtracker/Karl Lukas/fr2.mod	AP Mechanicus
+Soundtracker/Karl Lukas/freddy.mod	AP Mechanicus
+Soundtracker/Karl Lukas/fredtheme.mod	AP Mechanicus
+Soundtracker/Karl Lukas/hiscoretheme.mod	AP Mechanicus
+Soundtracker/Karl Lukas/monstertheme.mod	AP Mechanicus
+Soundtracker/Karsten Obarski/action-jingle.mod	Oil Imperium
+Soundtracker/Karsten Obarski/action1.mod	Oil Imperium
+Soundtracker/Karsten Obarski/action2.mod	Oil Imperium
+Soundtracker/Karsten Obarski/action3.mod	Oil Imperium
+Soundtracker/Karsten Obarski/blueberry.mod	Detector
+Soundtracker/Karsten Obarski/crystalhammer.mod	Crystal Hammer
+Soundtracker/Karsten Obarski/lepeltheme.mod	Sarcophaser
+Soundtracker/Karsten Obarski/oiltitle.mod	Oil Imperium
+Soundtracker/Karsten Obarski/tankscores.mod	Future Tank
+Soundtracker/Karsten Obarski/tanktitle.mod	Future Tank
+Soundtracker/Keith Tinman/acidbat2.mod	Batman-The Caped Crusader
+Soundtracker/Keith Tinman/untouchables-alleys.mod	Untouchables
+Soundtracker/Keith Tinman/untouchables-nbridge.mod	Untouchables
+Soundtracker/Keith Tinman/untouchables-station.mod	Untouchables
+Soundtracker/Keith Tinman/untouchables-title.mod	Untouchables
+Soundtracker/Lyndon Sharp/powerboat.mod	Pro Powerboat Simulator
+Soundtracker/Lyndon Sharp/pro tennis simulator - tennis.mod	Pro Tennis Simulator
+Soundtracker/Master Blaster/mix1.mod	Superwriter Data Disk
+Soundtracker/Mike Brown/galdregons.mod	Galdregons Domain
+Soundtracker/Nightlight/erasuredancemix.mod	Superwriter Data Disk
+Soundtracker/Oliver Wagner/bally.mod	Bally 2
+Soundtracker/Pat/alphaville.mod	Wild Copper demo
+Soundtracker/Pat/warm start.mod	Wild Copper demo
+Soundtracker/Pierre-Eric Loriaux/cabal - cabalintro.mod	Cabal
+Soundtracker/Pierre-Eric Loriaux/cabal - fin-nv1.mod	Cabal
+Soundtracker/Pierre-Eric Loriaux/cabal - title-ocean.mod	Cabal
+Soundtracker/Pierre-Eric Loriaux/ivanhoe - hivano.pres.mod	Ivanhoe
+Soundtracker/Pierre-Eric Loriaux/pang - final.mod	Pang
+Soundtracker/Pierre-Eric Loriaux/plotting - 2.mod	Plotting
+Soundtracker/Pierre-Eric Loriaux/plotting - 3.mod	Plotting
+Soundtracker/Pierre-Eric Loriaux/plotting - 4.mod	Plotting
+Soundtracker/Pierre-Eric Loriaux/plotting - 5.mod	Plotting
+Soundtracker/Pierre-Eric Loriaux/plotting - d.mod	Plotting
+Soundtracker/Pierre-Eric Loriaux/plotting - f.mod	Plotting
+Soundtracker/Ray Norrish/baal - frank suck on this.mod	Baal
+Soundtracker/Ray Norrish/ballistix - contact.mod	Ballistix
+Soundtracker/Ray Norrish/blood money - bloood.mod	Blood Money
+Soundtracker/Ray Norrish/blood money - ingame.mod	Blood Money
+Soundtracker/Ray Norrish/captain fizz meets the blaster-trons - psyg-3.mod	Captain Fizz
+Soundtracker/Richard van de Veen/tears repair d.j.mod	Combine
+Soundtracker/Rogue Male/helibit.mod	Mr Heli
+Soundtracker/Rogue Male/helidie.mod	Mr Heli
+Soundtracker/Rogue Male/heliex.mod	Mr Heli
+Soundtracker/Rogue Male/helistart.mod	Mr Heli
+Soundtracker/Rogue Male/mrhely.mod	Mr Heli
+Soundtracker/Rogue Male/rotox-startup.mod	Rotox
+Soundtracker/Rogue Male/savage level three.mod	Savage
+Soundtracker/Rogue Male/savage remix.mod	Savage
+Soundtracker/Rogue Male/savtwo.mod	Savage
+Soundtracker/Rogue Male/thesavageintro.mod	Savage
+Soundtracker/Romeo Knight/7rsi rise up.mod	Red Sector Megademo
+Soundtracker/Romeo Knight/rsi-hard.mod	Red Sector Megademo
+Soundtracker/Ross Goodley/bombuzal.mod	Bombuzal
+Soundtracker/Rudolf Stember/orbit-gametune.mod	Orbit
+Soundtracker/Rudolf Stember/orbit-hightune.mod	Orbit
+Soundtracker/Rudolf Stember/orbit-matchtune.mod	Orbit
+Soundtracker/Slayer/slayer1unp.mod	Slayer
+Soundtracker/Slayer/slayer3unp.mod	Slayer
+Soundtracker/Stephane Picq/crashgarret2.mod	Crash Garrett
+Soundtracker/Stephane Picq/wanted - wanted4.mod	Wanted
+Soundtracker/Super CC/git5.mod	Captive
+Soundtracker/The Traveller/thefirm-megatrainer.mod	Megatrainer
+Soundtracker/Thomas Volker/auntarctic-level4.mod	Aunt Arctic Adventure
+Soundtracker/Thomas Volker/auntarctic-mh1.mod	Aunt Arctic Adventure
+Soundtracker/Thomas Volker/auntarctic-ml1.mod	Aunt Arctic Adventure
+Soundtracker/Thomas Volker/auntarctic-ml2.mod	Aunt Arctic Adventure
+Soundtracker/Thomas Volker/auntarctic-ml3.mod	Aunt Arctic Adventure
+Soundtracker/Thomas Volker/auntarctic-ml5.mod	Aunt Arctic Adventure
+Soundtracker/Thomas Volker/auntarctic-mt1a.mod	Aunt Arctic Adventure
+Soundtracker/Thomas Volker/auntarctic-mw1.mod	Aunt Arctic Adventure
+Soundtracker/Tim Wright/awesome (planet music 3).mod	Awesome
+Soundtracker/Tim Wright/awesome (stry).mod	Awesome
+Soundtracker/Tim Wright/beast2-gameover-unmodified.mod	Shadow of the Beast 2
+Soundtracker/Tim Wright/beast2-ingame two bkp.mod	Shadow of the Beast 2
+Soundtracker/Tim Wright/beast2-ingame.mod	Shadow of the Beast 2
+Soundtracker/Tim Wright/f1a.mod	Awesome
+Soundtracker/Tim Wright/s1av2.mod	Awesome
+Soundtracker/Turbobrain/cut.mod	Music-Disk 1
+Soundtracker/Turbobrain/hoo-yeah.mod	Music-Disk 1
+Soundtracker/Turbobrain/mix.mod	Music-Disk 1
+Soundtracker/Ulrick/explora3-catacombs.mod	Explora 3
+Soundtracker/Ulrick/explora3-chinese-squarebis.mod	Explora 3
+Soundtracker/Ulrick/explora3-death.mod	Explora 3
+Soundtracker/Ulrick/explora3-domestic.mod	Explora 3
+Soundtracker/Ulrick/explora3-intro.mod	Explora 3
+Soundtracker/Ulrick/explora3-street1.mod	Explora 3
+Soundtracker/Ulrick/explora3-street2.mod	Explora 3
+Soundtracker/Ulrick/explora3-travel-in-time.mod	Explora 3
+Soundtracker/Zing/c.mod	Amazing Music Disk 1
+Soundtracker/Zing/heavy house.mod	Amazing Music Disk 1
+Soundtracker/Zing/killing time.mod	Amazing Music Disk 1
+Soundtracker/Zycho/zycho says osu feb.mod	Kefrens Mega-Demo 8
+Soundtracker/_unknown/demo.mod	Predator
+Soundtracker/_unknown/eskimo16.mod	Eskimo Games
+Soundtracker/_unknown/foyer.mod	Awesome
+Soundtracker/_unknown/game mucke.mod	Magic Marble
+Soundtracker/_unknown/gravity force.mod	Gravity-Force
+Soundtracker/_unknown/hamster.mod	Rock Star Ate My Hamster
+Soundtracker/_unknown/hkmone.mod	Human Killing Machine
+Soundtracker/_unknown/hkmthree.mod	Human Killing Machine
+Soundtracker/_unknown/hkmtwo.mod	Human Killing Machine
+Soundtracker/_unknown/lastduel-ditty.mod	Last Duel
+Soundtracker/_unknown/lastduel-markone.mod	Last Duel
+Soundtracker/_unknown/moktar-lagcba1.mod	Aventures de Moktar
+Soundtracker/_unknown/moktar-laggagne.mod	Aventures de Moktar
+Soundtracker/_unknown/moktar-lagjeu2.mod	Aventures de Moktar
+Soundtracker/_unknown/moktar-lagjeu3.mod	Aventures de Moktar
+Soundtracker/_unknown/moktar-lagjeu4.mod	Aventures de Moktar
+Soundtracker/_unknown/moktar-lagjeu5.mod	Aventures de Moktar
+Soundtracker/_unknown/moktar-lagmort.mod	Aventures de Moktar
+Soundtracker/_unknown/moktar-lagover.mod	Aventures de Moktar
+Soundtracker/_unknown/ploting.1.mod	Plotting
+Soundtracker/_unknown/tiger road - tiger.mod	Tiger Road
+Soundtracker/_unknown/titus-lagagnexport2.mod	Titus the Fox
+Soundtracker/_unknown/titus-lagbonus.mod	Aventures de Moktar
+Soundtracker/_unknown/titus-lagjeu1.mod	Aventures de Moktar
+Soundtracker/_unknown/titus-lagjeu2export.mod	Titus the Fox
+Soundtracker/_unknown/titus-lagjeu3export.mod	Titus the Fox
+Soundtracker/_unknown/titus-lagjeu4export.mod	Titus the Fox
+Soundtracker/_unknown/titus-lagpres2.mod	Aventures de Moktar
+Soundtracker/_unknown/west3.mod	Gunshoot
+Special FX/Jonathan Dunn/battlecommand ingame.jd	Battle Command
+Special FX/Jonathan Dunn/battlecommand title.jd	Battle Command
+Special FX/Jonathan Dunn/coop-Matthew Cannon/batman cave.jd	Batman
+Special FX/Jonathan Dunn/coop-Matthew Cannon/batman chemical factory.jd	Batman
+Special FX/Jonathan Dunn/coop-Matthew Cannon/batman church.jd	Batman
+Special FX/Jonathan Dunn/coop-Matthew Cannon/batman music.jd	Batman
+Special FX/Jonathan Dunn/coop-Matthew Cannon/batman title.jd	Batman
+Special FX/Jonathan Dunn/newzealandstory.jd	Newzealand Story
+Special FX/Jonathan Dunn/operationthunderbolt.jd	Operation Thunderbolt
+Special FX/Jonathan Dunn/rambo3 mission 1.jd	Rambo 3
+Special FX/Jonathan Dunn/rambo3 mission 2.jd	Rambo 3
+Special FX/Jonathan Dunn/rambo3 mission 3.jd	Rambo 3
+Special FX/Jonathan Dunn/rambo3 title.jd	Rambo 3
+Special FX/Jonathan Dunn/wildwheels ingame.jd	Wild Wheels
+Special FX/Jonathan Dunn/wildwheels title.jd	Wild Wheels
+Special FX/Keith Tinman/headoverheels.jd	Head Over Heels
+Special FX/Keith Tinman/hudsonhawk.jd	Hudson Hawk
+Special FX/Keith Tinman/midnightresistance.jd	Midnight Resistance
+Special FX/Keith Tinman/robocop2 cheat mode.jd	RoboCop 2
+Special FX/Keith Tinman/robocop2 complete.jd	RoboCop 2
+Special FX/Keith Tinman/robocop2 highscore.jd	RoboCop 2
+Special FX/Keith Tinman/robocop2 puzzle.jd	RoboCop 2
+Special FX/Keith Tinman/robocop2 sfx.jd	RoboCop 2
+Special FX/Keith Tinman/robocop2 shooting range.jd	RoboCop 2
+Special FX/Keith Tinman/robocop2 title.jd	RoboCop 2
+Special FX/Matthew Cannon/elf title.jd	Elf
+Special FX/Matthew Cannon/navyseals ingame.jd	Navy SEALs
+Special FX/Matthew Cannon/navyseals title.jd	Navy SEALs
+Special FX/_unknown/striker ingame.jd	Striker Rage
+Speedy System/Michael Winterberg/down at the trolls.ss	Down at the Trolls
+Startrekker AM/Darren Ithell/dizzy-fx-chip.mod	Dizzy Panic
+Startrekker AM/Darren Ithell/dizzy-gameover.mod	Dizzy Panic
+Startrekker AM/Darren Ithell/dizzy-secret.mod	Dizzy Panic
+Startrekker AM/Darren Ithell/dizzy-title.mod	Dizzy Panic
+Steve Barrett/Steve Barrett/advanced ski simulator.sb	Advanced Ski Simulator
+Steve Barrett/Steve Barrett/artificial dreams.sb	Artificial Dreams
+Steve Barrett/Steve Barrett/chroniclesofomega.sb	Chronicles of Omega
+Steve Barrett/Steve Barrett/dragonscape.sb	Dragon Scape
+Steve Barrett/Steve Barrett/kelly x.sb	Kelly X
+Steve Barrett/_unknown/street fighter.sb	Street Fighter
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 1	Monster Business
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 2	Monster Business
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 3	Monster Business
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 4	Monster Business
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 5	Monster Business
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 6	Monster Business
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 7	Monster Business
+Synth Dream/Laurens Tummers/sdr.monsterbusiness 8	Monster Business
+Synth Pack/Karsten Obarski/Centerbase/centerbase act01.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase act02.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase act03.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase act04.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase animus.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase lost.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase main.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase soft.osp	Centerbase
+Synth Pack/Karsten Obarski/Centerbase/centerbase win.osp	Centerbase
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 hiscore.osp	Dyter-07
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 mainfx.osp	Dyter-07
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 ongame01.osp	Dyter-07
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 ongame02.osp	Dyter-07
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 ongame03.osp	Dyter-07
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 ongame04.osp	Dyter-07
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 title.osp	Dyter-07
+Synth Pack/Karsten Obarski/Dyter-07/dyter07 victory.osp	Dyter-07
+TFMX/Chris Huelsbeck/mdat.apidya (end)	Apidya
+TFMX/Chris Huelsbeck/mdat.apidya (level 1)	Apidya
+TFMX/Chris Huelsbeck/mdat.apidya (level 2)	Apidya
+TFMX/Chris Huelsbeck/mdat.apidya (level 3)	Apidya
+TFMX/Chris Huelsbeck/mdat.apidya (level 4)	Apidya
+TFMX/Chris Huelsbeck/mdat.apidya (level 5)	Apidya
+TFMX/Chris Huelsbeck/mdat.apidya (load)	Apidya
+TFMX/Chris Huelsbeck/mdat.apprentice (level 1)	Apprentice
+TFMX/Chris Huelsbeck/mdat.apprentice (title)	Apprentice
+TFMX/Chris Huelsbeck/mdat.battle isle-title	Battle Isle
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-amer	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-bisc	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-cred	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-dorf	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-hafe	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-knei	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-map	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-pala	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-parl	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-poli	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-radi	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-rebe	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-russ	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.caribbean disaster-titl	Caribbean Disaster
+TFMX/Chris Huelsbeck/mdat.carl lewis challenge	Carl Lewis Challenge
+TFMX/Chris Huelsbeck/mdat.carl lewis challenge-ingame	Carl Lewis Challenge
+TFMX/Chris Huelsbeck/mdat.circus attractions-game	Circus Attractions
+TFMX/Chris Huelsbeck/mdat.circus attractions-title	Circus Attractions
+TFMX/Chris Huelsbeck/mdat.hard and heavy (game)	Hard n Heavy
+TFMX/Chris Huelsbeck/mdat.hard and heavy (main)	Hard n Heavy
+TFMX/Chris Huelsbeck/mdat.jim power (end level)	Jim Power
+TFMX/Chris Huelsbeck/mdat.jim power (level 1)	Jim Power
+TFMX/Chris Huelsbeck/mdat.jim power (level 2)	Jim Power
+TFMX/Chris Huelsbeck/mdat.jim power (level 3)	Jim Power
+TFMX/Chris Huelsbeck/mdat.jim power (level 4)	Jim Power
+TFMX/Chris Huelsbeck/mdat.jim power (level 5)	Jim Power
+TFMX/Chris Huelsbeck/mdat.jim power (title)	Jim Power
+TFMX/Chris Huelsbeck/mdat.m.u.d.s	Mean Ugly Dirty Sport
+TFMX/Chris Huelsbeck/mdat.m.u.d.s-2	Mean Ugly Dirty Sport
+TFMX/Chris Huelsbeck/mdat.m.u.d.s-3	Mean Ugly Dirty Sport
+TFMX/Chris Huelsbeck/mdat.m.u.d.s-4	Mean Ugly Dirty Sport
+TFMX/Chris Huelsbeck/mdat.m.u.d.s-5	Mean Ugly Dirty Sport
+TFMX/Chris Huelsbeck/mdat.masterblazer loader	Masterblazer
+TFMX/Chris Huelsbeck/mdat.masterblazer lucasarts	Masterblazer
+TFMX/Chris Huelsbeck/mdat.masterblazer museum	Masterblazer
+TFMX/Chris Huelsbeck/mdat.masterblazer race	Masterblazer
+TFMX/Chris Huelsbeck/mdat.masterblazer title	Masterblazer
+TFMX/Chris Huelsbeck/mdat.mlawtitle	Metal Law
+TFMX/Chris Huelsbeck/mdat.monkey island	Monkey Island
+TFMX/Chris Huelsbeck/mdat.quik and silva-ingame	Adventures Quik and Silva
+TFMX/Chris Huelsbeck/mdat.r-type	R-Type
+TFMX/Chris Huelsbeck/mdat.rocknroll-beach party	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-high times	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-intro	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-jumping wild	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-lovely feelings	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-magnetic beats	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-mouse control	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-rockomotion	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-spring dreams	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.rocknroll-take off song	Rock n Roll
+TFMX/Chris Huelsbeck/mdat.turrican 2 level 0-intro	Turrican 2
+TFMX/Chris Huelsbeck/mdat.turrican 2 level 1-desert	Turrican 2
+TFMX/Chris Huelsbeck/mdat.turrican 2 level 2-cave	Turrican 2
+TFMX/Chris Huelsbeck/mdat.turrican 2 level 3-flight	Turrican 2
+TFMX/Chris Huelsbeck/mdat.turrican 2 level 4-factory	Turrican 2
+TFMX/Chris Huelsbeck/mdat.turrican 2 level 5-aliens	Turrican 2
+TFMX/Chris Huelsbeck/mdat.turrican 2 loading	Turrican 2
+TFMX/Chris Huelsbeck/mdat.turrican 3 intro	Turrican 3
+TFMX/Chris Huelsbeck/mdat.turrican 3 level 1	Turrican 3
+TFMX/Chris Huelsbeck/mdat.turrican 3 level 2	Turrican 3
+TFMX/Chris Huelsbeck/mdat.turrican 3 level 3	Turrican 3
+TFMX/Chris Huelsbeck/mdat.turrican 3 level 4	Turrican 3
+TFMX/Chris Huelsbeck/mdat.turrican 3 level 5	Turrican 3
+TFMX/Chris Huelsbeck/mdat.turrican 3 loader	Turrican 3
+TFMX/Chris Huelsbeck/mdat.turrican aliens	Turrican
+TFMX/Chris Huelsbeck/mdat.turrican bonus	Turrican
+TFMX/Chris Huelsbeck/mdat.turrican flight	Turrican
+TFMX/Chris Huelsbeck/mdat.turrican inside	Turrican
+TFMX/Chris Huelsbeck/mdat.turrican intro	Turrican
+TFMX/Chris Huelsbeck/mdat.turrican loader	Turrican
+TFMX/Chris Huelsbeck/mdat.turrican outside	Turrican
+TFMX/Chris Huelsbeck/mdat.turrican tower	Turrican
+TFMX/Chris Huelsbeck/mdat.x-out (end tune)	X-Out
+TFMX/Chris Huelsbeck/mdat.x-out (hiscore)	X-Out
+TFMX/Chris Huelsbeck/mdat.x-out (loader)	X-Out
+TFMX/Chris Huelsbeck/mdat.x-out (title)	X-Out
+TFMX/Dirk Magerkord/mdat.pphammer ingame	P P Hammer
+TFMX/Dirk Magerkord/mdat.pphammer title	P P Hammer
+TFMX/Frank Lautersack/mdat.lethal zone	Lethal Zone
+TFMX/Jorg Schweizer/mdat.cyberzerk-ingame	Cyberzerk
+TFMX/Lajos Suvak/mdat.abandonedplaces-city1	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-city2	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-city3	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-effect	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-encounter	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-l1	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-l2	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-l3	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-l4	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-l5	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-l6	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-outer1	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-outer2	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-part1.1	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-part1.2	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-part2.1	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-part2.2	Abandoned Places
+TFMX/Lajos Suvak/mdat.abandonedplaces-temple	Abandoned Places
+TFMX/Markus Schneider/mdat.tusker-ingame	Tusker
+TFMX/Markus Schneider/mdat.tusker-title	Tusker
+TFMX/Peter Thierolf/mdat.the power	Power
+TFMX/Rudolf Stember/mdat.anstoss-addon1	On the Ball WCE
+TFMX/Rudolf Stember/mdat.anstoss-addon2	On the Ball WCE
+TFMX/Rudolf Stember/mdat.anstoss-ongame1	On the Ball WCE
+TFMX/Rudolf Stember/mdat.anstoss-sfx	On the Ball WCE
+TFMX/Rudolf Stember/mdat.bckid-f5	BC Kid
+TFMX/Rudolf Stember/mdat.bckid-ongame1	BC Kid
+TFMX/Rudolf Stember/mdat.bckid-ongame3	BC Kid
+TFMX/Rudolf Stember/mdat.bckid-ongame4	BC Kid
+TFMX/Rudolf Stember/mdat.bckid-ongame5	BC Kid
+TFMX/Rudolf Stember/mdat.bckid-ongame6	BC Kid
+TFMX/Rudolf Stember/mdat.blade of destiny - character generation	Blade of Destiny
+TFMX/Rudolf Stember/mdat.blade of destiny - character list	Blade of Destiny
+TFMX/Rudolf Stember/mdat.blade of destiny - dungeon	Blade of Destiny
+TFMX/Rudolf Stember/mdat.blade of destiny - hero camp	Blade of Destiny
+TFMX/Rudolf Stember/mdat.blade of destiny - intro	Blade of Destiny
+TFMX/Rudolf Stember/mdat.coconut attack	BC Kid
+TFMX/Rudolf Stember/mdat.logical-choosemusic	Logical
+TFMX/Rudolf Stember/mdat.logical-levelmusic1	Logical
+TFMX/Rudolf Stember/mdat.logical-levelmusic2	Logical
+TFMX/Rudolf Stember/mdat.logical-levelmusic3	Logical
+TFMX/Rudolf Stember/mdat.logical-levelmusic4	Logical
+TFMX/Rudolf Stember/mdat.logical-titelmusic	Logical
+TFMX/Rudolf Stember/mdat.madtv-madtitel	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame1	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame2	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame3	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame4	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame5	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame6	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame7	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame8	Mad TV
+TFMX/Rudolf Stember/mdat.madtv-ongame9	Mad TV
+TFMX/Rudolf Stember/mdat.mlaw1	Metal Law
+TFMX/Rudolf Stember/mdat.mlaw2	Metal Law
+TFMX/Rudolf Stember/mdat.mlaw3	Metal Law
+TFMX/Rudolf Stember/mdat.mrnutz-bossmsx	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-map	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-ongame1	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-ongame2	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-ongame3	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-ongame4	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-ongame5	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-titel	Mr Nutz
+TFMX/Rudolf Stember/mdat.mrnutz-wolken	Mr Nutz
+TFMX/Rudolf Stember/mdat.oath-level1	Oath
+TFMX/Rudolf Stember/mdat.oath-level3	Oath
+TFMX/Rudolf Stember/mdat.oath-level4	Oath
+TFMX/Rudolf Stember/mdat.oath-level5	Oath
+TFMX/Rudolf Stember/mdat.oath-level6	Oath
+TFMX/Rudolf Stember/mdat.oath-menue	Oath
+TFMX/Rudolf Stember/mdat.oath-titel	Oath
+TFMX/Rudolf Stember/mdat.patrizier-ende	Patrician
+TFMX/Rudolf Stember/mdat.patrizier-ongame1	Patrician
+TFMX/Rudolf Stember/mdat.patrizier-ongame2	Patrician
+TFMX/Rudolf Stember/mdat.patrizier-schlacht	Patrician
+TFMX/Rudolf Stember/mdat.patrizier-stimmung	Patrician
+TFMX/Rudolf Stember/mdat.patrizier-titel	Patrician
+TFMX/Rudolf Stember/mdat.softwaremanager-fx	Software Manager
+TFMX/Rudolf Stember/mdat.softwaremanager-loading	Software Manager
+TFMX/Rudolf Stember/mdat.softwaremanager-msx	Software Manager
+TFMX/Rudolf Stember/mdat.softwaremanager-titel2	Software Manager
+TFMX/Rudolf Stember/mdat.t&f factor5	BC Kid
+TFMX/Rudolf Stember/mdat.the curse of ra	Curse of Ra
+TFMX/Rudolf Stember/mdat.ugh	Ugh
+TFMX/Rudolf Stember/mdat.z-out	Z-Out
+TFMX/Rudolf Stember/mdat.z-out level 2	Z-Out
+TFMX/Rudolf Stember/mdat.z-out level 4	Z-Out
+TFMX/Rudolf Stember/mdat.z-out level 5	Z-Out
+TFMX/Rudolf Stember/mdat.z-out level 6	Z-Out
+TFMX/Tim Follin/mdat.fly harder-ingame	Fly Harder
+TFMX/_unknown/mdat.crystal palace-1	Crystal Palace
+TFMX/_unknown/mdat.crystal palace-2	Crystal Palace
+TFMX/_unknown/mdat.fatalheritage 22	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage 26	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage 53	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage 54	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage 59	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage fly	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage ship	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage showdown	Fatal Heritage
+TFMX/_unknown/mdat.fatalheritage title	Fatal Heritage
+TFMX/_unknown/mdat.subtrade game1	Subtrade
+TFMX/_unknown/mdat.subtrade game2	Subtrade
+The Musical Enlightenment/_unknown/labyrinth.msx.tme	Labyrinth
+Thomas Hermann/Thomas Hermann/thm.blueangel69	Blue Angel 69
+Thomas Hermann/Thomas Hermann/thm.nightdawn	Nightdawn
+Unique Development/Per Almered/uds.obsession menu	Obsession
+Unique Development/_unknown/uds.aquatic adventure	Obsession
+Unique Development/_unknown/uds.balls and bats	Obsession
+Unique Development/_unknown/uds.desert run	Obsession
+Unique Development/_unknown/uds.x-ile zone	Obsession
+Wally Beben/Richard Joseph/wicked.wb	Wicked
+Wally Beben/Wally Beben/ballgame.wb	Ball Game
+Wally Beben/Wally Beben/circusgames.wb	Circus Games
+Wally Beben/Wally Beben/colossuschessx 1024k.wb	Colossus Chess X
+Wally Beben/Wally Beben/colossuschessx 512k.wb	Colossus Chess X
+Wally Beben/Wally Beben/dark side.wb	Dark Side
+Wally Beben/Wally Beben/elite.wb	Elite
+Wally Beben/Wally Beben/foundation'swaste.wb	Foundations Waste
+Wally Beben/Wally Beben/futuresport.wb	Futuresport
+Wally Beben/Wally Beben/hammerfist.wb	Hammerfist
+Wally Beben/Wally Beben/hawkeye.wb	Hawk Eye
+Wally Beben/Wally Beben/hyperdrome.wb	Hyperdome
+Wally Beben/Wally Beben/lancaster.wb	Lancaster
+Wally Beben/Wally Beben/mr do! run run.wb	Mr Do Run Run
+Wally Beben/Wally Beben/phantasm.wb	Phantasm
+Wally Beben/Wally Beben/pool of radiance.wb	Pool of Radiance
+Wally Beben/Wally Beben/sdi.wb	SDI
+Wally Beben/Wally Beben/superman.wb	Superman - The Man of Steel
+Wally Beben/Wally Beben/timemachine ingame.wb	Time Machine
+Wally Beben/Wally Beben/timemachine title.wb	Time Machine
+Wally Beben/Wally Beben/total eclipse.wb	Total Eclipse

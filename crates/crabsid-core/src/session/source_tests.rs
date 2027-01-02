@@ -94,9 +94,9 @@ fn rows_at_the_top_tell_their_source() {
     assert_eq!(sources.collect::<Vec<_>>(), expected);
 }
 
-// Invariant: each source has its place at the top, whatever the order.
+// Invariant: the top is one list, in which folders come first.
 #[test]
-fn sorting_keeps_sources_together() {
+fn sorting_mixes_sources() {
     let mut session = open();
     let order = Order {
         by: Column::Title,
@@ -104,10 +104,10 @@ fn sorting_keeps_sources_together() {
     };
     session.sort(Some(order));
     settle(&mut session);
-    let sorted = ["b", "0 c*", "0 a*", "a", "stuck", "0 b*", "0 d"];
+    let sorted = ["a", "b", "stuck", "0 d", "0 c*", "0 b*", "0 a*"];
     assert_eq!(names(&session), sorted);
     tick(&mut session, 0, false);
-    assert_eq!(names(&session), sorted[3..]);
+    assert_eq!(names(&session), ["a", "stuck", "0 d", "0 b*"]);
     tick(&mut session, 0, true);
     assert_eq!(names(&session), sorted);
 }

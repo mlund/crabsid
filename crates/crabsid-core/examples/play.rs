@@ -61,7 +61,7 @@ fn open(session: &mut Session, name: &str) -> Result<(), Box<dyn Error>> {
 fn list(session: &Session) {
     println!("{}:", session.view().title);
     for Row { title, kind, .. } in session.rows(0..usize::MAX) {
-        println!("  {title}{}", if kind == Kind::Folder { "/" } else { "" });
+        println!("  {title}{}", if kind == Kind::Tune { "" } else { "/" });
     }
 }
 

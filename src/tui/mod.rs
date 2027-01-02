@@ -10,6 +10,7 @@ pub mod theme;
 mod widgets;
 
 use app::App;
+pub use app::Visual;
 use crossterm::{
     ExecutableCommand,
     event::{self, Event, KeyEventKind},
@@ -29,11 +30,13 @@ const TARGET_FPS: u64 = 30;
 pub struct TuiConfig {
     pub session: Session,
     pub color_scheme: usize,
+    pub visual: Visual,
 }
 
 /// What to remember for the next time.
 pub struct Choices {
     pub color_scheme: usize,
+    pub visual: Visual,
     pub sources: Vec<SourceState>,
 }
 
@@ -60,7 +63,9 @@ fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<Choices> {
         let frame_start = Instant::now();
 
         app.update();
-        terminal.draw(|frame| draw(frame, &mut app))?;
+        let mut page = 0;
+        terminal.draw(|frame| page = draw(frame, &app))?;
+        app.page = page;
 
         let elapsed = frame_start.elapsed();
         let timeout = frame_duration.saturating_sub(elapsed);
@@ -73,6 +78,7 @@ fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<Choices> {
             action?;
             return Ok(Choices {
                 color_scheme: app.color_scheme,
+                visual: app.visual,
                 sources: app.session.sources(),
             });
         }

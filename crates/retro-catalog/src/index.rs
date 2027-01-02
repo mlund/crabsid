@@ -6,7 +6,7 @@
 
 use crate::names::Target;
 use crate::table::{Row, Table, name, searchable, title};
-use crate::{Checksum, Entry, Folder, Found, Location, Query, Source, SourceId, Tune, TuneId};
+use crate::{Checksum, Entry, Found, Location, Query, Source, SourceId, Tune, TuneId};
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::iter;
@@ -64,11 +64,9 @@ impl<'a> Index<'a> {
         hits.dedup();
         let by_shelf = hits.chunk_by(|a, b| a.0 == b.0);
         let first = by_shelf.flat_map(|hits| hits.iter().copied().take(limit));
-        let (folders, tunes): (Vec<_>, Vec<_>) = first.partition(|&it| self.row(it).is_folder);
         Some(Found {
             total: hits.len(),
-            tunes: tunes.into_iter().map(|it| self.tune(it)).collect(),
-            folders: folders.into_iter().map(|it| self.folder(it)).collect(),
+            tunes: first.map(|it| self.tune(it)).collect(),
             incomplete: self.missed(query),
         })
     }
@@ -115,15 +113,10 @@ impl<'a> Index<'a> {
 
     /// What a row is in its folder, where it has this `name`.
     fn entry(&self, place: Place, name: &str) -> Entry {
-        let row = self.row(place);
-        if row.is_folder {
-            let Folder { path, name, .. } = self.folder(place);
-            return Entry::Folder { path, name };
-        }
         Entry::Tune {
-            path: row.path.clone(),
+            path: self.row(place).path.clone(),
             name: name.to_string(),
-            tune: self.tune(place),
+            tune: Box::new(self.tune(place)),
         }
     }
 
@@ -137,8 +130,7 @@ impl<'a> Index<'a> {
             Target::Content(checksum) => self.with_checksum(*checksum).next(),
             Target::Place(source, path) => {
                 let shelf = self.shelf(source)?;
-                let place = (shelf, self.shelves[shelf].table.position(path)?);
-                (!self.row(place).is_folder).then_some(place)
+                Some((shelf, self.shelves[shelf].table.position(path)?))
             }
         }
     }
@@ -179,12 +171,16 @@ impl<'a> Index<'a> {
     }
 
     /// Every place with the same file, in order. Without a checksum, nobody can tell
-    /// whether there are others.
+    /// whether there are others. Songs of an album stay there, or it would have gaps, and
+    /// what they need is packed with them.
     fn copies(&self, place: Place) -> impl Iterator<Item = Place> {
-        let checksum = self.row(place).checksum;
+        let row = self.row(place);
+        let checksum = row.checksum.filter(|_| row.album.is_none());
         let alone = checksum.is_none().then_some(place);
         let copies = checksum.into_iter();
-        copies.flat_map(|it| self.with_checksum(it)).chain(alone)
+        let copies = copies.flat_map(|it| self.with_checksum(it));
+        let copies = copies.filter(|it| self.row(*it).album.is_none());
+        copies.chain(alone)
     }
 
     fn with_checksum(&self, checksum: Checksum) -> impl Iterator<Item = Place> {
@@ -205,16 +201,6 @@ impl<'a> Index<'a> {
         }
     }
 
-    /// One that has to be opened.
-    fn folder(&self, place: Place) -> Folder {
-        let row = self.row(place);
-        Folder {
-            source: self.shelves[place.0].source.id().clone(),
-            path: row.path.clone(),
-            name: row.title.clone().unwrap_or_default(),
-        }
-    }
-
     /// Described by the first copy that has a title; others only fill its gaps.
     fn tune(&self, place: Place) -> Tune {
         let copies: Vec<_> = self.copies(place).collect();
@@ -230,6 +216,7 @@ impl<'a> Index<'a> {
             id: self.id(place),
             title: main.title.clone().unwrap_or_else(|| title(&main.path)),
             author: from_any(|row| row.author.as_ref()),
+            album: from_any(|row| row.album.as_ref()),
             about: from_any(|row| row.note.as_ref()?.about.as_ref()),
             format: main.format,
             platform: main.platform,
@@ -242,7 +229,8 @@ impl<'a> Index<'a> {
     fn id(&self, place: Place) -> TuneId {
         let row = self.row(place);
         let by_place = || TuneId::at(self.shelves[place.0].source.id(), &row.path);
-        row.checksum.map_or_else(by_place, TuneId::of)
+        let checksum = row.checksum.filter(|_| row.album.is_none());
+        checksum.map_or_else(by_place, TuneId::of)
     }
 }
 

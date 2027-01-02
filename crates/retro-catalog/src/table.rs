@@ -17,8 +17,6 @@ pub struct Table {
 
 #[derive(Clone)]
 pub struct Row {
-    /// Whether it is a folder that has to be opened to see what is in it.
-    pub is_folder: bool,
     /// Below the root of the source, without a `/` in front.
     pub path: String,
     /// Path, title and author, to search in.
@@ -26,6 +24,8 @@ pub struct Row {
     /// What the source calls it, if anything.
     pub title: Option<String>,
     pub author: Option<String>,
+    /// What it belongs to, such as a game.
+    pub album: Option<String>,
     pub note: Option<Arc<Note>>,
     /// Only if the source tells, as nobody downloads everything to find out.
     pub checksum: Option<Checksum>,
@@ -98,11 +98,11 @@ impl Row {
         checksum: Checksum,
     ) -> Self {
         Self {
-            is_folder: false,
             lowercase: words_of(path, [title.as_deref(), author.as_deref()]),
             path: path.to_string(),
             title,
             author,
+            album: None,
             note: None,
             checksum: Some(checksum),
             format: Some(sid::FORMAT),
@@ -114,11 +114,18 @@ impl Row {
     /// One of which only the path is known, and what that tells.
     pub fn listed(path: &str, names: Names) -> Self {
         Self {
-            is_folder: false,
-            lowercase: words_of(path, [Some(&names.title), names.author.as_deref()]),
+            lowercase: words_of(
+                path,
+                [
+                    Some(&names.title),
+                    names.author.as_deref(),
+                    names.album.as_deref(),
+                ],
+            ),
             path: path.to_string(),
             title: Some(names.title),
             author: names.author,
+            album: names.album,
             note: None,
             checksum: None,
             format: Some(names.format),
@@ -127,20 +134,11 @@ impl Row {
         }
     }
 
-    /// A folder called `title`. Nobody knows the format of what is in it.
-    pub fn folder(path: &str, title: String, platform: Platform) -> Self {
+    /// A song that was found in an archive, where its `path` leads to.
+    pub fn packed(path: &str, names: Names, format: Option<&'static str>) -> Self {
         Self {
-            is_folder: true,
-            format: None,
-            ..Self::listed(
-                path,
-                Names {
-                    title,
-                    author: None,
-                    format: "",
-                    platform,
-                },
-            )
+            format,
+            ..Self::listed(path, names)
         }
     }
 
@@ -154,7 +152,7 @@ impl Row {
 
 /// The words to find a tune by. Names that are in the path anyway are left out, as large
 /// archives have nothing else.
-fn words_of(path: &str, names: [Option<&str>; 2]) -> String {
+fn words_of<const N: usize>(path: &str, names: [Option<&str>; N]) -> String {
     let names = names.into_iter().flatten();
     let names = names.filter(|name| !path.contains(name));
     let words: Vec<_> = [path].into_iter().chain(names).collect();

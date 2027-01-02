@@ -129,7 +129,6 @@ order_tests! {
         ["a/0", "b/0", "0 c", "0 d"], down(Column::Title) => ["a", "b", "0 d", "0 c"];
 }
 
-// As archives among the results.
 #[test]
 fn folders_go_by_name_whatever_the_order() {
     let folders = ["b", "a"].map(|name| Row::new(name, Kind::Folder));
@@ -519,6 +518,7 @@ fn only_rows_on_screen_are_looked_up() {
 fn rows_tell_what_is_known() {
     let mut session = with_playlist(&["0 long x by me.mod"]);
     let expected = Row {
+        album: None,
         title: "0 long x by me.mod*".into(),
         author: Some("me.mod".into()),
         about: None,

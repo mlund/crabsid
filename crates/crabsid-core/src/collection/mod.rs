@@ -64,6 +64,12 @@ pub trait Collection: Send + Sync {
         None
     }
 
+    /// The steps from the top to `folder`, as people know them.
+    fn way_to(&self, folder: &str) -> Vec<String> {
+        let steps = folder.split('/').filter(|it| !it.is_empty());
+        steps.map(Into::into).collect()
+    }
+
     /// How long the current subsong lasts, wherever the tune came from.
     fn song_length(&self, _tune: &TuneInfo) -> Option<Duration> {
         None
@@ -129,6 +135,8 @@ impl<T> From<Vec<T>> for Found<T> {
 pub struct Details {
     pub title: String,
     pub author: Option<String>,
+    /// What it belongs to, such as a game.
+    pub album: Option<String>,
     pub about: Option<String>,
     pub format: Option<String>,
     /// Of each subsong.
@@ -501,6 +509,7 @@ pub mod testing {
             self.is_ready().then(|| Details {
                 title: format!("{name}*"),
                 author: after(" by "),
+                album: after(" in "),
                 format: after("."),
                 lengths: vec![Self::LENGTH * if name.contains("long") { 2 } else { 1 }],
                 ..Details::default()
