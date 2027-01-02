@@ -386,6 +386,18 @@ mod tests {
             }
         }
 
+        // Invariant: a list without columns has the same room, whatever shows elsewhere.
+        #[test]
+        fn lists_get_the_room_of_the_names(
+            (width, height) in (0..200_u16, 0..90_u16),
+            is_side in any::<bool>(),
+        ) {
+            let window = Rect::new(0, 0, width, height);
+            let [with, without] =
+                [true, false].map(|it| Areas::of(window, Visual::Off, 3, is_side, it));
+            prop_assert_eq!(with.without_names().list, without.list);
+        }
+
         // Invariant: what is drawn is what was asked for, VU meters, or nothing.
         #[test]
         fn visual_has_room(
