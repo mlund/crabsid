@@ -325,3 +325,17 @@ fn origin_outside_any_collection_is_a_folder() {
     session.close_search();
     assert_eq!(session.view().query, None);
 }
+
+// Invariant: whoever the list names as the author is there while it plays, too.
+#[test]
+fn author_comes_from_the_collection_if_the_file_has_none() {
+    let shelf = Shelf::with_index("Shelf", &["0 x by Ann"]);
+    let parts = super::testing::parts(Playlist::default(), vec![shelf], sequencer::Start::Idle);
+    let mut session = Session::assemble(parts);
+    settle(&mut session);
+    assert_eq!(session.author(), None);
+    session.open_selected();
+    settle(&mut session);
+    assert_eq!(session.info().author, "");
+    assert_eq!(session.author().as_deref(), Some("Ann"));
+}

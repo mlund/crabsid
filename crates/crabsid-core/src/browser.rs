@@ -690,6 +690,11 @@ impl Browser {
         places.iter().find_map(known)
     }
 
+    pub fn author(&self, track: &Track) -> Option<String> {
+        let places = self.places(track);
+        self.best_known(&places)?.1.author
+    }
+
     /// The folder that `track` is in, from its collection down.
     pub fn origin(&self, track: &Track) -> Option<String> {
         let places = self.places(track);

@@ -95,8 +95,11 @@ mod tests {
     #[test]
     fn leads_from_the_top_to_a_playing_tune() {
         let golf = lha(&[
-            ("Golf/mod.golf", &tracker_module("Zany", NORMAL)),
-            ("Golf/a.fp", TEXT),
+            (
+                "Will_Harveys_Zany_Golf/mod.golf",
+                &tracker_module("Zany", NORMAL),
+            ),
+            ("Will_Harveys_Zany_Golf/a.fp", TEXT),
         ]);
         let caches = kept(&golf);
         let mut browser = browser(&caches);
@@ -109,9 +112,13 @@ mod tests {
             inside.format.as_deref(),
         );
         assert_eq!(known, ("golf", Some("Fulton Douglas"), Some("Protracker")));
+        const PLACE: &str = "UnExoticA \u{203a} Will Harveys Zany Golf";
+        assert_eq!(browser.view().title, PLACE);
+        let (list, row) = browser.enter().unwrap();
+        // The folder in it, of the same name, is not worth telling.
         assert_eq!(
-            browser.view().title,
-            "UnExoticA \u{203a} Will Harveys Zany Golf"
+            browser.origin(&list.track(row).unwrap()).as_deref(),
+            Some(PLACE)
         );
         assert_eq!(title(&choose(&mut browser, "golf").unwrap()), "Zany");
         assert!(choose(&mut browser, "Perhaps music").is_none());

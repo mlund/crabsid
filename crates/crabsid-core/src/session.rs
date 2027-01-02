@@ -656,6 +656,15 @@ impl Session {
         self.sequencer.source()
     }
 
+    /// Who made the current tune, by its file or else by the collections.
+    pub fn author(&self) -> Option<String> {
+        let author = &self.info().author;
+        match author.is_empty() {
+            true => self.browser.author(self.sequencer.track()?),
+            false => Some(author.clone()),
+        }
+    }
+
     /// The folder of the current tune, from its collection down if it is in one.
     pub fn origin(&self) -> Option<String> {
         self.browser.origin(self.sequencer.track()?)

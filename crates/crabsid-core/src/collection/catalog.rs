@@ -426,8 +426,16 @@ impl Collection for Shelf {
             Some((archive.name, &folder[end..]))
         });
         let (name, rest) = archive.map_or((None, folder), |(name, rest)| (Some(name), rest));
+        // Most have all in a folder of the same name.
+        let is_repeated = |step: &str| {
+            name.as_ref()
+                .is_some_and(|it| *it == step.replace('_', " "))
+        };
         let rest = rest.split('/').filter(|it| !it.is_empty());
-        name.into_iter().chain(rest.map(Into::into)).collect()
+        let rest: Vec<_> = rest.skip_while(|it| is_repeated(it)).collect();
+        name.into_iter()
+            .chain(rest.into_iter().map(Into::into))
+            .collect()
     }
 
     fn song_length(&self, tune: &TuneInfo) -> Option<Duration> {

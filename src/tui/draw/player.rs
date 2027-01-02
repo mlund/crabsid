@@ -38,12 +38,17 @@ pub fn draw_player(frame: &mut Frame, areas: &Areas, app: &App) {
         }
         return;
     }
+    // The file may not say what the collection does.
+    let tune = TuneInfo {
+        author: app.session.author().unwrap_or_default(),
+        ..app.session.info().clone()
+    };
     let name = vec![
         title_line(app),
-        author_line(app.session.info(), app.scheme(), areas.name.width),
+        author_line(&tune, app.scheme(), areas.name.width),
     ];
     frame.render_widget(Paragraph::new(name), areas.name);
-    draw_facts(frame, areas.facts, app, areas.name.width);
+    draw_facts(frame, areas.facts, app, &tune, areas.name.width);
 }
 
 fn title_line(app: &App) -> Line<'_> {
@@ -98,12 +103,11 @@ fn place_of_release(tune: &TuneInfo, width: u16) -> Release {
     Release::Beside(start.into_iter().chain([ELLIPSIS]).collect())
 }
 
-fn draw_facts(frame: &mut Frame, area: Rect, app: &App, name_width: u16) {
+fn draw_facts(frame: &mut Frame, area: Rect, app: &App, tune: &TuneInfo, name_width: u16) {
     let Some(last) = area.height.checked_sub(1) else {
         return;
     };
     let scheme = app.scheme();
-    let tune = app.session.info();
     let quiet = Style::default().fg(scheme.text_secondary);
     // The time matters most, where there is no room for all.
     let time = TIME.min(last);
