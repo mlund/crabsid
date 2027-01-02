@@ -774,6 +774,7 @@ macro_rules! column_key_tests {
 column_key_tests! {
     moving_narrows_at_once: [Down, Down] => Focus::Names(Facet::Format), "cd";
     columns_narrow_each_other: [Down, Right, Down, Down] => Focus::Names(Facet::Author), "b";
+    left_goes_back: [Right, Right, Left] => Focus::Names(Facet::Author), "abcd";
     sideways_ends_at_the_sides: [Left, Right, Right, Right] => Focus::Names(Facet::Album), "abcd";
     typing_finds_a_name: [Right, Char('C'), Char('l')] => Focus::Names(Facet::Author), "d";
     letters_are_no_keys: [Right, Char('q'), Char('v'), Char('b')] =>
@@ -934,5 +935,20 @@ fn shift_tab_goes_back() {
             press(&mut app, &[KeyCode::BackTab]);
             assert_eq!(app.focus, stop);
         }
+    }
+}
+
+// Invariant: keys never lead to columns that are not on screen.
+#[test]
+fn tab_skips_hidden_columns() {
+    let mut app = with_columns(named(), 80, 19);
+    for (key, focus) in [
+        (KeyCode::Tab, Focus::List),
+        (KeyCode::Tab, Focus::Side),
+        (KeyCode::BackTab, Focus::List),
+        (KeyCode::BackTab, Focus::Side),
+    ] {
+        press(&mut app, &[key]);
+        assert_eq!(app.focus, focus);
     }
 }
