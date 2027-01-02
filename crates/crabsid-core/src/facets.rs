@@ -266,6 +266,8 @@ mod tests {
     /// Format, author and album; an empty one is not known.
     type Tune = [&'static str; 3];
 
+    /// More names than there are here.
+    const ENOUGH: usize = 1000;
     const ANY: &str = "*";
     const NONE: &str = "";
 
@@ -313,7 +315,7 @@ mod tests {
     fn narrowed(tunes: &[Tune], wanted: Tune) -> (Vec<Vec<String>>, Vec<String>, Vec<usize>) {
         let table = table(tunes);
         let left = table.narrow(&picks(wanted));
-        let names = |facet| table.names(&left, facet, 0..usize::MAX);
+        let names = |facet| table.names(&left, facet, 0..ENOUGH);
         let all = Facet::ALL.map(|it| names(it).into_iter().map(told).collect::<Vec<_>>());
         let picked = Facet::ALL.map(|it| all[it as usize][left.view(it).selected].clone());
         for facet in Facet::ALL {

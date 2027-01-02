@@ -7,7 +7,7 @@ use super::testing::session;
 use super::tests::{list, play_on, playing_name, search, settle};
 use super::*;
 use crate::arrangement::Column;
-use crate::collection::testing::{Gate, Shelf};
+use crate::collection::testing::{Gate, Shelf, wait_until};
 use proptest::prelude::*;
 
 const TUNES: [&str; 6] = [
@@ -18,6 +18,9 @@ const TUNES: [&str; 6] = [
     "0 e by Ann in Game.sid",
     "0 f by Cleo.sid",
 ];
+
+/// More than any list here has, but with an end, or a mistake could take all memory.
+const ENOUGH: usize = 1000;
 
 fn with(shelves: Vec<Box<dyn Collection>>) -> Session {
     let mut session = session(list(&[]), shelves, sequencer::Start::Idle);
@@ -32,14 +35,14 @@ fn browsing() -> Session {
 
 /// The letters of the tunes on screen.
 fn letters(session: &Session) -> String {
-    let rows = session.rows(0..usize::MAX);
+    let rows = session.rows(0..ENOUGH);
     rows.iter()
         .filter_map(|row| row.title.chars().nth(2))
         .collect()
 }
 
 fn names(session: &Session, facet: Facet) -> Vec<String> {
-    let names = session.names(facet, 0..usize::MAX).into_iter();
+    let names = session.names(facet, 0..ENOUGH).into_iter();
     names.map(told).collect()
 }
 
@@ -298,13 +301,26 @@ fn look_elsewhere(session: &mut Session) {
     session.update();
 }
 
+/// Updates until all is there, and sees only Bob's tunes all along.
+fn stays_narrowed(session: &mut Session) {
+    wait_until(|| {
+        assert_eq!(letters(session), "bcd");
+        session.update();
+        !session.browser.is_busy()
+    });
+    assert_eq!(letters(session), "bcd");
+    assert!(session.facet(Facet::Author).is_some());
+}
+
+const BY_TITLE: Option<Order> = Some(Order {
+    by: Column::Title,
+    is_reversed: false,
+});
+
 /// What a frontend may do in between, without an update.
 fn sort_while_hidden(session: &mut Session) {
     session.show_facets(false);
-    session.sort(Some(Order {
-        by: Column::Title,
-        is_reversed: false,
-    }));
+    session.sort(BY_TITLE);
     session.show_facets(true);
 }
 
@@ -318,9 +334,7 @@ macro_rules! elsewhere_tests {
             look_elsewhere(&mut session);
             let act: fn(&mut Session) = $act;
             act(&mut session);
-            session.update();
-            settle(&mut session);
-            assert_eq!(letters(&session), "bcd");
+            stays_narrowed(&mut session);
             assert_eq!(next(&mut session), 'e');
         }
     )*};
@@ -333,18 +347,30 @@ elsewhere_tests! {
     music_goes_on_after_sorting_while_hidden: sort_while_hidden;
 }
 
-// Invariant: the whole list never shows in place of what is picked, however short.
-#[test]
-fn sorting_while_hidden_brings_back_the_names() {
-    let mut session = browsing();
-    pick(&mut session, Facet::Author, "Bob");
-    sort_while_hidden(&mut session);
-    for _ in 0..50 {
-        session.update();
-        assert_eq!(letters(&session), "bcd");
-        std::thread::sleep(Duration::from_millis(1));
-    }
-    assert!(session.facet(Facet::Author).is_some());
+macro_rules! late_names_tests {
+    ($($name:ident: $query:expr, $act:expr;)*) => {$(
+        // Invariant: the whole list never shows in place of what is picked, however short.
+        #[test]
+        fn $name() {
+            let mut session = browsing();
+            pick(&mut session, Facet::Author, "Bob");
+            if let Some(query) = $query {
+                search(&mut session, query);
+            }
+            session.show_facets(false);
+            let act: fn(&mut Session) = $act;
+            act(&mut session);
+            session.show_facets(true);
+            stays_narrowed(&mut session);
+        }
+    )*};
+}
+
+late_names_tests! {
+    sorted_while_hidden: None::<&str>, |it| it.sort(BY_TITLE);
+    searched_while_hidden: None::<&str>, |it| it.search("0");
+    searched_again_while_hidden: Some("0"), |it| it.search("0 ");
+    refreshed_while_hidden: Some("0"), Session::refresh;
 }
 
 // Invariant: the music moves the cursor only from the tune it was on.
@@ -425,10 +451,10 @@ proptest! {
         let mut session = with(shelves.map(|(name, tunes)| Shelf::with_index(name, tunes)).into());
         for act in acts {
             perform(&mut session, act);
-            let left = session.rows(0..usize::MAX);
+            let left = session.rows(0..ENOUGH);
             let picked = picked(&session);
             session.show_facets(false);
-            let mut all = session.rows(0..usize::MAX);
+            let mut all = session.rows(0..ENOUGH);
             session.show_facets(true);
             all.retain(|row| {
                 let names = [&row.format, &row.author, &row.album];

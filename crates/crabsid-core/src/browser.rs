@@ -240,11 +240,20 @@ impl Browser {
     fn show_top(&mut self) {
         self.gathered = None;
         if self.ticked_members().is_empty() {
-            let top = Arranged::plain(self.sources.top());
-            self.replace_top(top);
-            self.keep_sorted();
+            self.show_listed();
         }
         self.keep_gathered();
+    }
+
+    /// Shows the top without any tune from the finder.
+    fn show_listed(&mut self) {
+        let top = Arranged::plain(self.sources.top());
+        if self.lacks_names(&top) {
+            self.gather(move || top.list);
+            return;
+        }
+        self.replace_top(top);
+        self.keep_sorted();
     }
 
     fn replace_top(&mut self, top: Arranged) {
@@ -274,15 +283,17 @@ impl Browser {
         if self.gathering.is_some() || !self.is_outdated() {
             return;
         }
+        let (members, listed) = (self.ticked_members(), self.sources.top());
+        self.gather(move || everything(finder.as_ref(), &members, &listed));
+    }
+
+    /// Starts to arrange what is at the top, instead of anything else for it.
+    fn gather(&mut self, all: impl FnOnce() -> List + Send + 'static) {
         let basis = (self.sources.ticked(), self.sources.edition());
         self.gathered = Some(basis.clone());
-        let (members, listed) = (self.ticked_members(), self.sources.top());
         let collections = Arc::clone(self.sources.collections());
         let (sorting, manner) = (self.sorting(), self.manner());
-        let task = Task::start(move || {
-            let all = everything(finder.as_ref(), &members, &listed);
-            Ok(arrange(&collections, &all, manner))
-        });
+        let task = Task::start(move || Ok(arrange(&collections, &all(), manner)));
         self.gathering = Some(Gathering {
             basis,
             sorting,
@@ -300,12 +311,12 @@ impl Browser {
         // Or the rows would jump back to an order that the user has left.
         let order = |sorting: Sorting| sorting.map(|(order, _)| order);
         if order(sorting) != order(self.sorting()) {
-            self.gathered = None;
+            self.show_top();
             return None;
         }
         match result {
             // The next one will have the names.
-            Ok(top) if self.lacks_names(&top) => self.gathered = None,
+            Ok(top) if self.lacks_names(&top) => self.show_top(),
             Ok(top) => self.replace_top(top),
             Err(why) => return Some(News::Problem(format!("Could not list: {why}"))),
         }
@@ -665,12 +676,20 @@ impl Browser {
     }
 
     fn poll_opening(&mut self) -> Option<News> {
+        let name = self.opening.as_ref()?.name.clone();
         let (place, results) = match self.opening.take()?.poll() {
             Ok(arrived) => arrived,
             Err(opening) => {
                 self.opening = Some(opening);
                 return None;
             }
+        };
+        let (place, results) = match results {
+            Ok(opened) if self.lacks_names(&opened.what) => {
+                self.opening = Some(self.with_names(place, name, opened));
+                return None;
+            }
+            results => (place, results),
         };
         if let Place::Folder { collection, .. } = place {
             self.sources.opened(collection);
@@ -681,6 +700,19 @@ impl Browser {
             (Err(why), _) => Some(format!("Could not open: {why}")),
         };
         problem.map(News::Problem)
+    }
+
+    /// What was `opened` while nobody wanted its names, with them.
+    fn with_names(&self, what: Place, name: String, opened: Opened) -> Loading<Place, Opened> {
+        let manner = self.manner();
+        let collections = Arc::clone(self.sources.collections());
+        let task = Task::start(move || {
+            Ok(Opened {
+                what: arrange(&collections, &opened.what.list, manner),
+                ..opened
+            })
+        });
+        Loading { what, name, task }
     }
 
     /// Tells what was left out.
