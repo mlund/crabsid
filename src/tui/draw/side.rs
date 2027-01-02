@@ -15,8 +15,8 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-/// Longer names would push the mark out.
-const LONGEST_NAME: usize = 11;
+/// Cells for a name; more would push the mark out.
+const NAME: usize = 11;
 /// Lines before the sources, and between them and the playlist.
 const HEADING: usize = 1;
 const GAP: usize = 1;
@@ -64,8 +64,32 @@ fn source_label(source: &SourceState) -> String {
         (false, Some(_)) => "!",
         (false, None) => "",
     };
-    let name: String = source.name.chars().take(LONGEST_NAME).collect();
-    format!("[{tick}] {name}{mark}")
+    format!("[{tick}] {}{mark}", shortened(&source.name))
+}
+
+/// Names of folders may differ only in the number at the end, so that stays.
+fn shortened(name: &str) -> String {
+    const ELLIPSIS: char = '\u{2026}';
+    const END: usize = 4;
+    if Span::raw(name).width() <= NAME {
+        return name.into();
+    }
+    let start = fitting(name.chars(), NAME - END - 1);
+    let end = fitting(name.chars().rev(), END);
+    let end = end.into_iter().rev();
+    start.into_iter().chain([ELLIPSIS]).chain(end).collect()
+}
+
+/// The first of `text` that take no more than so many `cells`.
+fn fitting(text: impl Iterator<Item = char>, cells: usize) -> Vec<char> {
+    let mut left = cells;
+    let fits = |ch: &char| {
+        let width = Span::raw(ch.to_string()).width();
+        let rest = left.checked_sub(width);
+        left = rest.unwrap_or(0);
+        rest.is_some()
+    };
+    text.take_while(fits).collect()
 }
 
 /// Explains the mark of a source.
@@ -106,7 +130,11 @@ mod tests {
             => "[x] HVSC\u{2026}", Some("HVSC: loading");
         source_with_a_problem: "HVSC", false, false, Some("no answer")
             => "[ ] HVSC!", Some("HVSC: no answer");
-        mark_of_a_long_name: "My old music", true, false, Some("gone")
-            => "[x] My old musi!", Some("My old music: gone");
+        long_name_keeps_its_end: "Commodore 64 Music 2", true, false, Some("gone")
+            => "[x] Commod\u{2026}ic 2!", Some("Commodore 64 Music 2: gone");
+        wide_name_leaves_room_for_the_mark:
+            "\u{97f3}\u{697d}\u{97f3}\u{697d}\u{97f3}\u{697d}", true, false, Some("gone")
+            => "[x] \u{97f3}\u{697d}\u{97f3}\u{2026}\u{97f3}\u{697d}!",
+            Some("\u{97f3}\u{697d}\u{97f3}\u{697d}\u{97f3}\u{697d}: gone");
     }
 }

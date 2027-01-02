@@ -3,7 +3,7 @@
 
 //! What plays, and the logo until something does.
 
-use super::areas::Areas;
+use super::areas::{Areas, cut_left};
 use super::{clock, draw_tail};
 use crate::tui::app::App;
 use crate::tui::theme::{ColorScheme, c64};
@@ -103,8 +103,9 @@ fn draw_facts(frame: &mut Frame, area: Rect, app: &App) {
     }
     if time > ORIGIN {
         let origin = app.session.origin().unwrap_or_default();
-        let origin = Line::styled(format!("{MARGIN}{origin}"), quiet);
-        draw_tail(frame, line(ORIGIN), origin);
+        let mut place = line(ORIGIN);
+        cut_left(&mut place, MARGIN.len() as u16);
+        draw_tail(frame, place, Line::styled(origin, quiet));
     }
     if time > SONG && tune.subsongs > 1 {
         frame.render_widget(song_line(tune, scheme), line(SONG));

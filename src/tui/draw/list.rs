@@ -54,12 +54,14 @@ fn playlist(app: &App) -> Content {
 fn browser(app: &App, sources: &[SourceState]) -> Content {
     let view = app.session.view();
     let ticked = sources.iter().filter(|it| it.is_ticked).count();
+    // A folder is in only one.
+    let has_many = ticked > 1 && (view.is_top || view.query.is_some());
     let title = view.query.is_none().then_some(view.title);
     Content {
         title: title.filter(|_| ticked > 0),
         order: view.order,
         selected: view.selected,
-        has_source: ticked > 1,
+        has_source: has_many,
         hint: if ticked == 0 {
             "Tick a source to browse"
         } else {

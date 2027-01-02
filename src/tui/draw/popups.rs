@@ -139,7 +139,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
                 Span::styled(format!(" {:<5}", $k1), key),
                 Span::raw(format!("{:<11}", $d1)),
                 Span::styled("│", dim),
-                Span::styled(format!(" {:<5}", $k2), key),
+                Span::styled(format!(" {:<6}", $k2), key),
                 Span::raw($d2),
             ])
         };
@@ -160,7 +160,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("a", "Add to list", "o/O", "Sort/reverse"),
         row!("r", "Refresh", "x", "Tick source"),
         row!("", "", "Esc", "Stop loading"),
-        Line::from("─────────────────┴────────────────"),
+        Line::from("─────────────────┴─────────────────"),
         Line::from(vec![
             Span::styled(" h/?", key),
             Span::raw(" Help   "),
