@@ -222,7 +222,7 @@ impl Queue {
         else {
             return;
         };
-        let is_known = without.as_ref().is_some_and(|it| it.shares_items(list));
+        let is_known = without.as_ref().is_some_and(|it| it.is(list));
         if is_known || !old.place().is_like(list.place()) || old.is(list) {
             return;
         }
