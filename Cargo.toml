@@ -31,6 +31,7 @@ toml = "0.8"
 
 [dev-dependencies]
 crabsid-core = { path = "crates/crabsid-core", default-features = false, features = ["testing"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [features]

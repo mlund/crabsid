@@ -1,75 +1,112 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! The sources to choose from.
+//! The sources and the playlist, to choose what the list shows.
 
-use super::BORDERS;
-use super::list::ListPanel;
-use crate::tui::app::{App, BrowserFocus};
-use crabsid_core::{Kind, Row, SourceState};
-use ratatui::{Frame, layout::Rect};
+use super::list::window;
+use crate::tui::app::{App, Focus};
+use crate::tui::theme::ColorScheme;
+use crabsid_core::SourceState;
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::Style,
+    text::{Line, Span},
+    widgets::Paragraph,
+};
 
-/// Enough for all of them, unless there are very many.
-pub fn sources_height(count: usize) -> u16 {
-    const MOST: usize = 6;
-    u16::try_from(count.min(MOST)).unwrap_or(0) + BORDERS
+/// Longer names would push the mark out.
+const LONGEST_NAME: usize = 11;
+/// Lines before the sources, and between them and the playlist.
+const HEADING: usize = 1;
+const GAP: usize = 1;
+
+pub fn draw_side(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
+    let scheme = app.scheme();
+    let is_focused = app.focus == Focus::Side;
+    let cursor = app.source();
+    let heading = Style::default().fg(scheme.title).bold();
+    let mut lines = vec![Line::styled(" SOURCES", heading)];
+    for (i, source) in sources.iter().enumerate() {
+        let label = source_label(source);
+        lines.push(row(label, cursor == Some(i), is_focused, scheme));
+    }
+    lines.push(Line::default());
+    let count = app.session.playlist().len();
+    let label = format!("Playlist ({count})");
+    lines.push(row(label, cursor.is_none(), is_focused, scheme));
+
+    let line = HEADING + cursor.unwrap_or(sources.len() + GAP);
+    let height = usize::from(area.height);
+    // Without a reason to move, the heading stays.
+    let first = match lines.len() > height {
+        true => window(Some(line), height).start.min(lines.len() - height),
+        false => 0,
+    };
+    let lines: Vec<_> = lines.into_iter().skip(first).collect();
+    frame.render_widget(Paragraph::new(lines), area);
 }
 
-pub fn draw_sources(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
-    let panel = ListPanel {
-        title: "Sources",
-        note: None,
-        order: None,
-        selected: (!sources.is_empty()).then_some(app.source),
-        is_focused: app.browser_focus == BrowserFocus::Sources,
+fn row(label: String, is_selected: bool, is_focused: bool, scheme: &ColorScheme) -> Line<'static> {
+    let mark = if is_selected && is_focused { ">" } else { " " };
+    let style = match is_selected {
+        true => super::highlight(scheme),
+        false => Style::default().fg(scheme.text_primary),
     };
-    let rows = panel.window(area).map_while(|row| sources.get(row));
-    let rows: Vec<_> = rows.map(source_row).collect();
-    panel.draw(frame, area, app.scheme(), &rows);
+    Line::from(vec![Span::raw(mark), Span::raw(label)]).style(style)
 }
 
 /// A tick box with how it is going.
-fn source_row(source: &SourceState) -> Row {
+fn source_label(source: &SourceState) -> String {
     let tick = if source.is_ticked { 'x' } else { ' ' };
-    let about = match source.is_loading {
-        true => Some("loading".into()),
-        false => source.note.clone(),
+    let mark = match (source.is_loading, &source.note) {
+        (true, _) => "\u{2026}",
+        (false, Some(_)) => "!",
+        (false, None) => "",
     };
-    Row {
-        about,
-        ..Row::new(&format!("[{tick}] {}", source.name), Kind::Tune)
+    let name: String = source.name.chars().take(LONGEST_NAME).collect();
+    format!("[{tick}] {name}{mark}")
+}
+
+/// Explains the mark of a source.
+pub fn news(source: &SourceState) -> Option<String> {
+    let SourceState { name, note, .. } = source;
+    match source.is_loading {
+        true => Some(format!("{name}: loading")),
+        false => note.as_ref().map(|note| format!("{name}: {note}")),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::list::label;
     use super::*;
 
-    macro_rules! source_row_tests {
-        ($($name:ident: $is_ticked:expr, $is_loading:expr, $note:expr => $label:expr;)*) => {$(
+    macro_rules! source_tests {
+        ($($name:ident: $source:expr, $is_ticked:expr, $is_loading:expr, $note:expr
+            => $label:expr, $news:expr;)*) => {$(
             #[test]
             fn $name() {
                 let note: Option<&str> = $note;
                 let source = SourceState {
-                    name: "HVSC".into(),
+                    name: $source.into(),
                     is_ticked: $is_ticked,
                     is_loading: $is_loading,
                     note: note.map(Into::into),
                 };
-                assert_eq!(label(&source_row(&source)), $label);
+                let expected: Option<&str> = $news;
+                assert_eq!(source_label(&source), $label);
+                assert_eq!(news(&source).as_deref(), expected);
             }
         )*};
     }
 
-    source_row_tests! {
-        ticked_source: true, false, None => "[x] HVSC";
-        source_on_its_way: true, true, Some("no answer") => "[x] HVSC - loading";
-        source_with_a_problem: false, false, Some("no answer") => "[ ] HVSC - no answer";
-    }
-
-    #[test]
-    fn many_sources_leave_room_for_the_rest() {
-        assert_eq!([0, 3, 50].map(sources_height), [2, 5, 8]);
+    source_tests! {
+        ticked_source: "HVSC", true, false, None => "[x] HVSC", None;
+        source_on_its_way: "HVSC", true, true, Some("no answer")
+            => "[x] HVSC\u{2026}", Some("HVSC: loading");
+        source_with_a_problem: "HVSC", false, false, Some("no answer")
+            => "[ ] HVSC!", Some("HVSC: no answer");
+        mark_of_a_long_name: "My old music", true, false, Some("gone")
+            => "[x] My old musi!", Some("My old music: gone");
     }
 }

@@ -6,7 +6,7 @@
 use crossterm::event::KeyCode;
 use std::io;
 
-use super::app::{App, BrowserFocus, Popup};
+use super::app::{App, Popup};
 
 pub enum KeyHandled {
     Consumed(Option<io::Result<()>>),
@@ -31,9 +31,10 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyCode::Char(' ') => app.session.toggle_pause(),
         KeyCode::Char('s') => app.session.cycle_hardware(),
         KeyCode::Char('c') => app.open_color_picker(),
+        KeyCode::Char('v') => app.next_visual(),
         KeyCode::Char('h' | '?') => app.show_help(),
         KeyCode::Char('r') => app.refresh_collections(),
-        KeyCode::Tab => app.toggle_browser_focus(),
+        KeyCode::Tab => app.switch_focus(),
         KeyCode::Char('/') => app.start_search(),
         KeyCode::Char('x') => app.toggle_source(),
         KeyCode::Char('o') => app.sort_by_next_column(),
@@ -106,7 +107,7 @@ fn handle_save_confirm(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
 }
 
 fn handle_backspace(app: &mut App) {
-    if app.browser_focus == BrowserFocus::Playlist {
+    if app.is_playlist() {
         app.remove_from_playlist();
     } else {
         app.browser_back();

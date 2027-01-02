@@ -3,7 +3,7 @@
 
 //! Display state structs for VU meters and oscilloscopes.
 
-use crabsid_core::{Trace, Voices};
+use crabsid_core::{Trace, VoiceGroup, Voices};
 use std::time::Instant;
 
 /// Number of samples to display in oscilloscope (downsampled from player buffer)
@@ -19,6 +19,8 @@ const SCOPE_PERSISTENCE: f32 = 0.6;
 /// VU meter state with smoothed decay for visual appeal.
 /// The voice count follows the tune.
 pub struct VuMeter {
+    /// What the voices belong to.
+    pub group: VoiceGroup,
     pub levels: Vec<f32>,
     pub peaks: Vec<f32>,
     peak_hold: Vec<Instant>,
@@ -29,6 +31,7 @@ impl VuMeter {
     pub fn with_voice_count(voice_count: usize) -> Self {
         let now = Instant::now();
         Self {
+            group: VoiceGroup::default(),
             levels: vec![0.0; voice_count],
             peaks: vec![0.0; voice_count],
             peak_hold: vec![now; voice_count],
@@ -38,10 +41,11 @@ impl VuMeter {
     /// Update meters with new levels, applying smoothing.
     /// Resizes internal storage if voice count changes.
     /// An idle player has no voices; the meters then keep their shape.
-    pub fn update(&mut self, Voices { voices, .. }: &Voices) {
+    pub fn update(&mut self, Voices { voices, group, .. }: &Voices) {
         if voices.is_empty() {
             return;
         }
+        self.group = *group;
         self.resize_if_needed(voices.len());
 
         let now = Instant::now();
@@ -130,8 +134,8 @@ impl VoiceScopes {
         }
     }
 
-    /// Returns the number of voices being tracked.
-    pub fn voice_count(&self) -> usize {
+    #[cfg(test)]
+    fn voice_count(&self) -> usize {
         self.samples.len()
     }
 }

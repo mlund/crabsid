@@ -3,150 +3,132 @@
 
 //! Everything on the screen.
 
+mod areas;
 mod list;
 mod player;
 mod popups;
+mod search;
 mod side;
 mod visual;
 
-use super::app::App;
+use super::app::{App, Focus};
+use super::theme::ColorScheme;
+use areas::{Areas, cut_left};
 #[cfg(test)]
 pub use list::order_name;
-use list::{draw_browser, draw_playlist_browser};
-use player::draw_header;
+use list::{draw_list, remarks};
+use player::draw_player;
 use popups::{draw_footer, draw_popup};
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
-    style::Style,
+    layout::{Position, Rect},
+    style::{Modifier, Style},
+    symbols::merge::MergeStrategy,
+    text::Line,
     widgets::Block,
 };
-use side::{draw_sources, sources_height};
-use visual::{draw_voice_scopes, draw_vu_meters};
+use search::draw_search;
+use side::draw_side;
+use std::time::Duration;
+use visual::draw_visual;
 
-/// Above and below a panel.
-const BORDERS: u16 = 2;
-
-pub fn draw(frame: &mut Frame, app: &mut App) {
-    let full_area = frame.area();
+pub fn draw(frame: &mut Frame, app: &App) {
     let scheme = app.scheme();
+    let background = Style::default().bg(scheme.background);
+    frame.render_widget(Block::default().style(background), frame.area());
 
-    frame.render_widget(
-        Block::default().style(Style::default().bg(scheme.background)),
-        full_area,
-    );
-
-    let [browser_area, player_area] =
-        Layout::horizontal([Constraint::Length(32), Constraint::Min(60)]).areas(full_area);
-
+    let voices = app.vu_meter.voice_count();
+    let is_side = app.focus == Focus::Side;
+    let areas = Areas::of(frame.area(), app.visual, voices, is_side);
     let sources = app.session.sources();
-    let [playlist_area, sources_area, browser_area] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(sources_height(sources.len())),
-        Constraint::Fill(1),
-    ])
-    .areas(browser_area);
-
-    draw_playlist_browser(frame, playlist_area, app);
-    draw_sources(frame, sources_area, app, &sources);
-    draw_browser(frame, browser_area, app, &sources);
-
-    let [header_area, main_area, footer_area] = Layout::vertical([
-        Constraint::Length(6),
-        Constraint::Min(10),
-        Constraint::Length(1),
-    ])
-    .areas(player_area);
-
-    let [vu_area, scope_area] =
-        Layout::horizontal([Constraint::Length(40), Constraint::Min(30)]).areas(main_area);
-
-    draw_header(frame, header_area, app);
-    draw_vu_meters(frame, vu_area, app);
-    draw_voice_scopes(frame, scope_area, app);
-    draw_footer(frame, footer_area, app);
+    draw_lines(frame, &areas, Style::default().fg(scheme.border_dim));
+    draw_player(frame, &areas, app);
+    draw_search(frame, areas.search, app, &sources);
+    draw_visual(frame, &areas, app);
+    draw_side(frame, areas.side, app, &sources);
+    draw_list(frame, areas.list, app, &sources);
+    draw_remarks(
+        frame,
+        &areas,
+        &remarks(app, areas.list.width, &sources),
+        scheme,
+    );
+    draw_footer(frame, areas.footer, app, &sources);
     draw_popup(frame, app);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::tui::TuiConfig;
-    use crate::tui::app::BrowserFocus;
-    use crabsid_core::testing::{First, Shelf, session, wait_until};
-    use crabsid_core::{Column, Order, Playlist};
-    use ratatui::{Terminal, backend::TestBackend};
-
-    /// The screen of an app in a source, with both panels sorted by author.
-    fn sorted_screen() -> String {
-        const TUNES: [&str; 3] = ["0 one by Zed", "0 two by Ann", "0 three"];
-        let mut playlist = Playlist::default();
-        for tune in TUNES {
-            playlist.add(&format!("Shelf://{tune}"), None);
+/// Lines between the panels, joined where they meet.
+fn draw_lines(frame: &mut Frame, areas: &Areas, style: Style) {
+    let buffer = frame.buffer_mut();
+    let mut join = |x: Option<u16>, y: Option<u16>, symbol: &str| {
+        let position = x.zip(y).map(|(x, y)| Position { x, y });
+        if let Some(cell) = position.and_then(|it| buffer.cell_mut(it)) {
+            cell.merge_symbol(symbol, MergeStrategy::Exact)
+                .set_style(style);
         }
-        let shelf = Shelf::with_index("Shelf", &TUNES);
-        let mut app = App::new(TuiConfig {
-            session: session(playlist, vec![shelf], First::Idle),
-            color_scheme: 0,
-        });
-        let order = Some(Order {
-            by: Column::Author,
-            is_reversed: false,
-        });
-        app.session.sort(order);
-        app.session.sort_playlist(order);
-        wait_until(|| {
-            app.update();
-            let first = app.session.rows(0..1);
-            first.iter().any(|row| row.title.contains("Ann"))
-        });
-        screen(&mut app)
-    }
-
-    fn screen(app: &mut App) -> String {
-        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
-        terminal.draw(|frame| draw(frame, app)).unwrap();
-        terminal.backend().to_string()
-    }
-
-    #[test]
-    fn panels_show_their_rows_in_order() {
-        let screen = sorted_screen();
-        let panel = |line: &str| line.chars().skip(1).take(32).collect::<String>();
-        let lines: Vec<_> = screen.lines().map(panel).collect();
-        for top in [1, 13] {
-            assert!(lines[top].contains("0 two by Ann* - Ann"), "{screen}");
-            assert!(lines[top + 1].contains("0 one by Zed* - Zed"), "{screen}");
-            assert!(lines[top + 2].contains("0 three*"), "{screen}");
+    };
+    for rule in areas.rules {
+        for Position { x, y } in rule.positions() {
+            join(Some(x), Some(y), "\u{2500}");
         }
-        let orders = lines.iter().filter(|it| it.ends_with(" by author ┘"));
-        assert_eq!(orders.count(), 2, "{screen}");
-        assert!(screen.contains("[x] Shelf"), "{screen}");
     }
-
-    #[test]
-    fn rows_name_their_source_only_among_several() {
-        let shelves = ["One", "Two"].map(|name| Shelf::with_index(name, &["0 a by Ann"]));
-        let mut app = App::new(TuiConfig {
-            session: session(Playlist::default(), shelves.into(), First::Idle),
-            color_scheme: 0,
-        });
-        for (is_ticked, more) in [(true, "One"), (false, "Ann")] {
-            app.session.tick(1, is_ticked);
-            wait_until(|| {
-                app.update();
-                let rows = app.session.rows(0..9);
-                rows.len() == 1 + usize::from(is_ticked) && rows[0].title.contains('*')
-            });
-            let screen = screen(&mut app);
-            assert!(
-                screen.contains(&format!("0 a by Ann* - {more}")),
-                "{screen}"
-            );
+    for post in areas.posts.into_iter().filter(|post| !post.is_empty()) {
+        for Position { x, y } in post.positions() {
+            join(Some(x), Some(y), "\u{2502}");
         }
-        assert!(screen(&mut app).contains("  [ ] Two"));
-        app.browser_focus = BrowserFocus::Sources;
-        app.browser_next();
-        assert!(screen(&mut app).contains("> [ ] Two"));
+        join(Some(post.x), post.y.checked_sub(1), "\u{2577}");
+        join(Some(post.x), Some(post.bottom()), "\u{2575}");
+    }
+    let [_, _, search] = areas.rules;
+    if !search.is_empty() {
+        join(search.x.checked_sub(1), Some(search.y), "\u{2576}");
     }
 }
+
+/// What there is to say about the list, in the line below it, which takes no room.
+fn draw_remarks(frame: &mut Frame, areas: &Areas, remarks: &[String], scheme: &ColorScheme) {
+    let [_, mut below, _] = areas.rules;
+    if remarks.is_empty() || areas.list.is_empty() {
+        return;
+    }
+    let before = areas.list.x - below.x;
+    cut_left(&mut below, before);
+    let quiet = Style::default().fg(scheme.text_secondary);
+    let line = Line::styled(format!(" {} ", remarks.join(", ")), quiet);
+    let width = u16::try_from(line.width()).unwrap_or(u16::MAX);
+    let before = below.width.saturating_sub(width);
+    cut_left(&mut below, before);
+    frame.render_widget(line, below);
+}
+
+/// Draws `line`, or only its end if there is no room, as that tells the most.
+fn draw_tail(frame: &mut Frame, area: Rect, line: Line) {
+    if line.width() <= usize::from(area.width) {
+        frame.render_widget(line, area);
+        return;
+    }
+    frame.render_widget(line.right_aligned(), area);
+    let Some(cell) = frame.buffer_mut().cell_mut(area.as_position()) else {
+        return;
+    };
+    if !area.is_empty() {
+        cell.set_symbol("\u{2026}");
+    }
+}
+
+fn highlight(scheme: &ColorScheme) -> Style {
+    Style::default()
+        .bg(scheme.highlight_bg)
+        .fg(scheme.highlight_fg)
+        .add_modifier(Modifier::BOLD)
+}
+
+/// Minutes and seconds.
+fn clock(time: Duration) -> String {
+    const MINUTE: u64 = 60;
+    let seconds = time.as_secs();
+    format!("{}:{:02}", seconds / MINUTE, seconds % MINUTE)
+}
+
+#[cfg(test)]
+mod tests;

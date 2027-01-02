@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! What lies over or below the rest: popups, help and the footer.
+//! Popups, and the footer.
 
-use crate::tui::app::{App, Popup};
+use super::side::news;
+use crate::tui::app::{App, Focus, Popup};
 use crate::tui::theme::{ColorScheme, SCHEMES};
+use crabsid_core::SourceState;
 use ratatui::{
     Frame,
     layout::{Constraint, Flex, Layout, Rect},
@@ -13,44 +15,39 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, Paragraph},
 };
 
-pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
+/// The keys, or what is more urgent.
+pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
+    const KEYS: [(&str, &str); 8] = [
+        ("h", "Help"),
+        ("Tab", "Switch"),
+        ("x", "Tick"),
+        ("/", "Search"),
+        ("o", "Sort"),
+        ("v", "Visual"),
+        ("a", "Add"),
+        ("q", "Quit"),
+    ];
     let scheme = app.scheme();
     let key = Style::default().fg(scheme.accent).bold();
-    let dim = Style::default().fg(scheme.text_secondary);
-    let sep = Style::default().fg(scheme.border_dim);
-
+    let quiet = Style::default().fg(scheme.text_secondary);
     if let Some(name) = app.session.loading() {
         let spans = vec![
             Span::styled(" Esc", key),
-            Span::styled(" Cancel ", dim),
-            Span::styled("\u{2502} ", sep),
-            Span::styled(format!("Loading {name}..."), dim),
+            Span::styled(format!(" Cancel  Loading {name}..."), quiet),
         ];
-        frame.render_widget(Paragraph::new(Line::from(spans)), area);
+        frame.render_widget(Line::from(spans), area);
         return;
     }
-
-    let spans = vec![
-        Span::styled(" h", key),
-        Span::styled(" Help ", dim),
-        Span::styled("\u{2502} ", sep),
-        Span::styled("1-9/+/-", key),
-        Span::styled(" Song ", dim),
-        Span::styled("\u{2502} ", sep),
-        Span::styled("Tab", key),
-        Span::styled(" Switch ", dim),
-        Span::styled("\u{2502} ", sep),
-        Span::styled("c", key),
-        Span::styled(" Color ", dim),
-        Span::styled("\u{2502} ", sep),
-        Span::styled("a", key),
-        Span::styled(" Add ", dim),
-        Span::styled("\u{2502} ", sep),
-        Span::styled("q", key),
-        Span::styled(" Quit", dim),
-    ];
-
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    let source = app.source().filter(|_| app.focus == Focus::Side);
+    if let Some(news) = source.and_then(|it| news(sources.get(it)?)) {
+        frame.render_widget(Line::styled(format!(" {news}"), quiet), area);
+        return;
+    }
+    let spans = KEYS.iter().flat_map(|(name, what)| {
+        let name = Span::styled(format!(" {name}"), key);
+        [name, Span::styled(format!(" {what} "), quiet)]
+    });
+    frame.render_widget(Line::from_iter(spans), area);
 }
 
 fn draw_color_scheme_popup(frame: &mut Frame, app: &App) {
@@ -90,7 +87,8 @@ pub fn draw_popup(frame: &mut Frame, app: &App) {
     let scheme = app.scheme();
 
     let (title, content, small) = match &app.popup {
-        Popup::None => return,
+        // The search has a field of its own.
+        Popup::None | Popup::Search(_) => return,
         Popup::ColorScheme => return draw_color_scheme_popup(frame, app),
         Popup::Help => (" Help ", help_text(scheme), true),
         Popup::Error(msg) => (" Error ", vec![Line::from(msg.as_str())], false),
@@ -110,26 +108,10 @@ pub fn draw_popup(frame: &mut Frame, app: &App) {
             ],
             true,
         ),
-        Popup::Search(query) => {
-            let line = Line::from(vec![
-                Span::styled(" > ", Style::default().fg(scheme.accent)),
-                Span::raw(query.as_str()),
-                Span::styled("_", Style::default().fg(scheme.accent)),
-            ]);
-            (
-                " Search ",
-                vec![
-                    Line::from("  Type search text, Enter to search, Esc to cancel"),
-                    Line::from(""),
-                    line,
-                ],
-                true,
-            )
-        }
     };
 
     let area = if small {
-        centered_rect(45, 45, frame.area())
+        fitting_rect(&content, frame.area())
     } else {
         centered_rect(60, 70, frame.area())
     };
@@ -173,10 +155,10 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("1-9", "Subsong", "Enter", "Open/play"),
         row!("+/-", "Next/prev", "←/BS", "Parent dir"),
         row!("s", "Hardware", "/", "Search"),
-        row!("c", "Colors", "Tab", "Switch panel"),
-        row!("a", "Add to list", "BS", "Remove item"),
-        row!("r", "Refresh", "o/O", "Sort/reverse"),
-        row!("", "", "x", "Tick source"),
+        row!("v", "Visual", "Tab", "List/sources"),
+        row!("c", "Colors", "BS", "Remove item"),
+        row!("a", "Add to list", "o/O", "Sort/reverse"),
+        row!("r", "Refresh", "x", "Tick source"),
         row!("", "", "Esc", "Stop loading"),
         Line::from("─────────────────┴────────────────"),
         Line::from(vec![
@@ -185,7 +167,20 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
             Span::styled("q", key),
             Span::raw(" Quit"),
         ]),
+        Line::default(),
+        Line::styled(" Amiga tunes show the four channels", dim),
+        Line::styled(" of its Paula chip. TFMX tunes with", dim),
+        Line::styled(" seven voices mix four into one.", dim),
     ]
+}
+
+/// As large as `content` with borders, if there is room.
+fn fitting_rect(content: &[Line], area: Rect) -> Rect {
+    const BORDERS: usize = 2;
+    let width = content.iter().map(Line::width).max().unwrap_or(0) + BORDERS;
+    let size = |cells: usize| u16::try_from(cells).unwrap_or(u16::MAX);
+    let height = Constraint::Length(size(content.len() + BORDERS));
+    area.centered(Constraint::Length(size(width)), height)
 }
 
 /// Creates a centered rectangle for popups.
@@ -208,6 +203,8 @@ mod tests {
         let lines = help_text(&SCHEMES[0]);
         let has = |text: &str| lines.iter().any(|line| line.to_string().contains(text));
         assert!(has("o/O") && has("Sort/reverse"));
-        assert!(has("Tick source"));
+        assert!(has("Tick source") && has("Visual"));
+        // So that nobody misses three voices.
+        assert!(has("Paula") && has("seven voices"));
     }
 }

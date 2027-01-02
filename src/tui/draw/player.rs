@@ -1,88 +1,183 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Mikael Lund
 
-//! What plays, and the logo.
+//! What plays, and the logo until something does.
 
+use super::areas::Areas;
+use super::{clock, draw_tail};
 use crate::tui::app::App;
-use crate::tui::theme::c64;
+use crate::tui::theme::{ColorScheme, c64};
+use crabsid_core::TuneInfo;
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
-    style::Style,
+    layout::Rect,
+    style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
+    widgets::Paragraph,
 };
 
-pub fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
-    let scheme = app.scheme();
+/// Lines of the facts, from the top.
+const ORIGIN: u16 = 1;
+const SONG: u16 = 2;
+const TIME: u16 = 3;
+/// Before all but the title, which has a mark there.
+const MARGIN: &str = "   ";
+/// How wide the logo is.
+const LOGO: u16 = 32;
+const SEPARATOR: &str = " \u{b7} ";
 
-    let block = Block::default()
-        .title(" Player ")
-        .title_style(Style::default().fg(scheme.title).bold())
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(scheme.border_dim));
-
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
-    let [info_area, logo_area] =
-        Layout::horizontal([Constraint::Min(40), Constraint::Length(32)]).areas(inner);
-
-    frame.render_widget(Paragraph::new(tune_info_lines(app)), info_area);
-    frame.render_widget(Paragraph::new(logo_lines()), logo_area);
+pub fn draw_player(frame: &mut Frame, areas: &Areas, app: &App) {
+    if app.session.source().is_none() {
+        let area = Rect {
+            height: areas.name.height + areas.facts.height,
+            ..areas.name
+        };
+        // Half a logo is worse than none.
+        if area.width >= LOGO {
+            frame.render_widget(Paragraph::new(logo_lines()), area);
+        }
+        return;
+    }
+    let name = vec![title_line(app), author_line(app, areas.name.width)];
+    frame.render_widget(Paragraph::new(name), areas.name);
+    draw_facts(frame, areas.facts, app);
 }
 
-fn tune_info_lines(app: &App) -> Vec<Line<'static>> {
+fn title_line(app: &App) -> Line<'_> {
+    let scheme = app.scheme();
+    let mark = match app.session.is_paused() {
+        true => " \u{2016} ",
+        false => " \u{25b6} ",
+    };
+    let title = Style::default().fg(scheme.text_primary).bold();
+    Line::from(vec![
+        Span::styled(mark, Style::default().fg(scheme.accent)),
+        Span::styled(app.session.info().title.as_str(), title),
+    ])
+}
+
+/// With the release, if all of it fits.
+fn author_line(app: &App, width: u16) -> Line<'_> {
     let scheme = app.scheme();
     let tune = app.session.info();
-    let label = Style::default().fg(scheme.text_secondary);
-
-    let remaining = app.session.time_left();
-    let mins = remaining.as_secs() / 60;
-    let secs = remaining.as_secs() % 60;
-    let time_str = format!(" [{mins}:{secs:02}]");
-
-    let status = if app.session.is_paused() {
-        Span::styled("  [PAUSED]", Style::default().fg(scheme.title).bold())
+    let author = Style::default().fg(scheme.accent);
+    let mut line = Line::from(vec![
+        Span::raw(MARGIN),
+        Span::styled(tune.author.as_str(), author),
+    ]);
+    if tune.released.is_empty() {
+        return line;
+    }
+    let separator = if tune.author.is_empty() {
+        ""
     } else {
-        Span::styled(
-            format!("  [PLAYING]{time_str}"),
-            Style::default().fg(scheme.accent),
-        )
+        SEPARATOR
     };
+    let release = Span::styled(
+        format!("{separator}{}", tune.released),
+        Style::default().fg(scheme.text_secondary),
+    );
+    if line.width() + release.width() <= usize::from(width) {
+        line.push_span(release);
+    }
+    line
+}
 
-    let kind = [tune.format.as_str(), tune.hardware.as_str()];
-    let kind: Vec<_> = kind.into_iter().filter(|it| !it.is_empty()).collect();
-    let origin = app.session.origin().unwrap_or_default();
+fn draw_facts(frame: &mut Frame, area: Rect, app: &App) {
+    let Some(last) = area.height.checked_sub(1) else {
+        return;
+    };
+    let scheme = app.scheme();
+    let tune = app.session.info();
+    let quiet = Style::default().fg(scheme.text_secondary);
+    // The time matters most, where there is no room for all.
+    let time = TIME.min(last);
+    let line = |row: u16| Rect {
+        y: area.y + row,
+        height: 1,
+        ..area
+    };
+    if time > 0 {
+        let kind = format!("{MARGIN}{}", kind(tune, app.vu_meter.voice_count()));
+        frame.render_widget(Line::styled(kind, quiet), line(0));
+    }
+    if time > ORIGIN {
+        let origin = app.session.origin().unwrap_or_default();
+        let origin = Line::styled(format!("{MARGIN}{origin}"), quiet);
+        draw_tail(frame, line(ORIGIN), origin);
+    }
+    if time > SONG && tune.subsongs > 1 {
+        frame.render_widget(song_line(tune, scheme), line(SONG));
+    }
+    frame.render_widget(time_line(app, area.width), line(time));
+}
 
-    vec![
-        Line::from(vec![
-            Span::styled("Title:    ", label),
-            Span::styled(
-                tune.title.clone(),
-                Style::default().fg(scheme.text_primary).bold(),
-            ),
-        ]),
-        Line::from(vec![
-            Span::styled("Author:   ", label),
-            Span::styled(tune.author.clone(), Style::default().fg(scheme.accent)),
-        ]),
-        Line::from(vec![
-            Span::styled("Released: ", label),
-            Span::styled(tune.released.clone(), label),
-            Span::styled("  ", label),
-            Span::styled(origin, label),
-        ]),
-        Line::from(vec![
-            Span::styled("Song:     ", label),
-            Span::styled(
-                format!("{} / {}", tune.subsong, tune.subsongs),
-                Style::default().fg(scheme.accent),
-            ),
-            status,
-            Span::styled(format!("  {}", kind.join(" \u{b7} ")), label),
-        ]),
-    ]
+/// Such as "SID · MOS 6581 · 3 voices".
+fn kind(tune: &TuneInfo, voices: usize) -> String {
+    let voices = match voices {
+        1 => "1 voice".into(),
+        _ => format!("{voices} voices"),
+    };
+    let parts = [tune.format.as_str(), tune.hardware.as_str(), &voices];
+    let parts: Vec<_> = parts.into_iter().filter(|it| !it.is_empty()).collect();
+    parts.join(SEPARATOR)
+}
+
+/// The subsong between the keys for the others, dim where there is none.
+fn song_line(tune: &TuneInfo, scheme: &ColorScheme) -> Line<'static> {
+    let key = |leads_on: bool| {
+        Style::default().fg(match leads_on {
+            true => scheme.accent,
+            false => scheme.border_dim,
+        })
+    };
+    let quiet = Style::default().fg(scheme.text_secondary);
+    Line::from(vec![
+        Span::styled(format!("{MARGIN}Song  "), quiet),
+        Span::styled("[-] \u{25c0}", key(tune.subsong > 1)),
+        Span::styled(
+            format!("  {} / {}  ", tune.subsong, tune.subsongs),
+            Style::default().fg(scheme.text_primary),
+        ),
+        Span::styled("\u{25b6} [+]", key(tune.subsong < tune.subsongs)),
+    ])
+}
+
+fn time_line(app: &App, width: u16) -> Line<'static> {
+    let scheme = app.scheme();
+    let (elapsed, length) = (app.session.elapsed(), app.session.length());
+    let elapsed = elapsed.min(length);
+    let before = format!("{MARGIN}{} ", clock(elapsed));
+    let after = match app.session.is_paused() {
+        true => format!(" {} paused ", clock(length)),
+        false => format!(" {} ", clock(length)),
+    };
+    let room = usize::from(width).saturating_sub(before.len() + after.len());
+    let done = part(elapsed.as_secs_f64(), length.as_secs_f64(), room);
+    let quiet = Style::default().fg(scheme.text_secondary);
+    Line::from(vec![
+        Span::styled(before, quiet),
+        Span::styled("\u{2501}".repeat(done), Style::default().fg(scheme.accent)),
+        Span::styled(
+            "\u{2500}".repeat(room - done),
+            Style::default().fg(scheme.border_dim),
+        ),
+        Span::styled(after, quiet.add_modifier(Modifier::DIM)),
+    ])
+}
+
+/// As many of `room` as `elapsed` is of `length`.
+fn part(elapsed: f64, length: f64, room: usize) -> usize {
+    if length <= 0.0 {
+        return 0;
+    }
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    let done = (elapsed / length * room as f64) as usize;
+    done.min(room)
 }
 
 /// Returns the CrabSid logo with fixed C64 rainbow colors.
@@ -146,4 +241,38 @@ fn build_logo_lines() -> Vec<Line<'static>> {
             Span::styled("t", d),
         ]),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    macro_rules! part_tests {
+        ($($name:ident: $elapsed:expr, $length:expr => $done:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                assert_eq!(part($elapsed, $length, 10), $done);
+            }
+        )*};
+    }
+
+    part_tests! {
+        bar_starts_empty: 0.0, 60.0 => 0;
+        bar_is_half_full: 30.0, 60.0 => 5;
+        bar_ends_full: 60.0, 60.0 => 10;
+        bar_has_an_end: 90.0, 60.0 => 10;
+        nothing_has_no_parts: 0.0, 0.0 => 0;
+    }
+
+    #[test]
+    fn kind_leaves_out_what_is_not_known() {
+        let mut tune = TuneInfo {
+            format: "SID".into(),
+            hardware: "MOS 6581".into(),
+            ..TuneInfo::default()
+        };
+        assert_eq!(kind(&tune, 3), "SID \u{b7} MOS 6581 \u{b7} 3 voices");
+        tune.hardware.clear();
+        assert_eq!(kind(&tune, 1), "SID \u{b7} 1 voice");
+    }
 }

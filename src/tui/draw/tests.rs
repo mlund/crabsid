@@ -1,0 +1,443 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Mikael Lund
+
+//! Whole screens, as users see them.
+
+use super::*;
+use crate::tui::TuiConfig;
+use crate::tui::app::Visual;
+use crate::tui::input::handle_key;
+use crabsid_core::testing::{First, Shelf, session, wait_until};
+use crabsid_core::{Playlist, Voice, VoiceGroup, Voices};
+use crossterm::event::KeyCode;
+use ratatui::{Terminal, backend::TestBackend};
+use std::time::Instant;
+
+const TUNES: [&str; 3] = ["0 one by Zed", "0 two by Ann", "4 three"];
+
+/// An app with a shelf for each of `names`, all with the same [`TUNES`], which the
+/// playlist has too.
+fn app(names: &[&'static str]) -> App {
+    let shelves = names.iter().map(|name| Shelf::with_index(name, &TUNES));
+    let mut playlist = Playlist::default();
+    for tune in TUNES {
+        playlist.add(&format!("{}://{tune}", names[0]), None);
+    }
+    let mut app = App::new(TuiConfig {
+        session: session(playlist, shelves.collect(), First::Idle),
+        color_scheme: 0,
+        visual: Visual::Vu,
+    });
+    wait_until(|| {
+        app.update();
+        !app.session.sources().iter().any(|it| it.is_loading)
+    });
+    app
+}
+
+fn press(app: &mut App, keys: &[KeyCode]) {
+    for key in keys {
+        assert!(handle_key(app, *key).is_none());
+        wait_until(|| {
+            app.update();
+            app.session.loading().is_none()
+        });
+    }
+}
+
+const SID: VoiceGroup = VoiceGroup {
+    name: "SID",
+    size: 3,
+};
+const PAULA: VoiceGroup = VoiceGroup {
+    name: "Paula",
+    size: 4,
+};
+
+/// As loud as their numbers, and with a wave each.
+fn give_voices(app: &mut App, count: u8, group: VoiceGroup) {
+    let voice = |i: u8| Voice {
+        level: f32::from(i + 1) / f32::from(count),
+        scope: vec![1.0, 0.0],
+    };
+    let voices = Voices {
+        voices: (0..count).map(voice).collect(),
+        group,
+        ..Voices::default()
+    };
+    for _ in 0..50 {
+        app.vu_meter.update(&voices);
+        app.voice_scopes.update(&voices);
+    }
+}
+
+/// From the playlist, where the app starts, to the first source.
+fn to_sources(app: &mut App) {
+    press(app, &[KeyCode::Tab]);
+    press(app, &[KeyCode::Up; 20]);
+}
+
+fn screen(app: &App, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal.draw(|frame| draw(frame, app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let row = |y| (0..width).map(move |x| buffer[(x, y)].symbol()).collect();
+    let rows: Vec<String> = (0..height).map(row).collect();
+    rows.join("\n")
+}
+
+/// Plays the last entry of the playlist, where the app starts.
+fn play_last(app: &mut App) {
+    press(app, &[KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
+}
+
+fn type_in(app: &mut App, query: &str) {
+    press(app, &[KeyCode::Char('/')]);
+    press(app, &query.chars().map(KeyCode::Char).collect::<Vec<_>>());
+}
+
+fn search(app: &mut App, query: &str) {
+    type_in(app, query);
+    press(app, &[KeyCode::Enter]);
+}
+
+const PATIENCE: Duration = Duration::from_secs(5);
+
+fn trimmed(app: &App, width: u16, height: u16) -> String {
+    let screen = screen(app, width, height);
+    let lines: Vec<_> = screen.lines().map(str::trim_end).collect();
+    lines.join("\n")
+}
+
+macro_rules! screen_tests {
+    ($($name:ident: $width:expr, $height:expr, $steps:expr => $screen:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            let mut app = app(&["HVSC", "Modland"]);
+            let steps: fn(&mut App) = $steps;
+            steps(&mut app);
+            let expected = $screen.trim_matches('\n');
+            // Sorting goes on behind the scenes.
+            let started = Instant::now();
+            while trimmed(&app, $width, $height) != expected && started.elapsed() < PATIENCE {
+                app.update();
+                // The clock must not tell how slow the computer is.
+                if !app.session.is_paused() && app.session.source().is_some() {
+                    app.session.play_song(1);
+                }
+            }
+            let screen = trimmed(&app, $width, $height);
+            assert!(screen == expected, "\n{screen}");
+        }
+    )*};
+}
+
+screen_tests! {
+    before_the_first_tune: 80, 24, |_| {} => r"
+ (\/)  ╔═╗ ╦═╗ ╔═╗ ╔╗  ╔═╗ ╦ ╔╦╗                │ / Search all sources
+( °°)  ║   ╠╦╝ ╠═╣ ╠╩╗ ╚═╗ ║  ║║                ├───────────────────────────────
+ /||\  ╚═╝ ╩╚═ ╩ ╩ ╚═╝ ╚═╝ ╩ ═╩╝                │
+                      By Wombat                 │
+                                                │
+                                                │
+                                                │
+                                                │        1      2      3
+─────────────────┬──────────────────────────────┴───────────────────────────────
+ SOURCES         │  Title                       Author        Format        Time
+ [x] HVSC        │> 0 one by Zed*               Zed                         0:07
+ [x] Modland     │  0 two by Ann*               Ann                         0:07
+                 │  4 three*                    –                           0:07
+ Playlist (3)    │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────
+ h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+";
+    results_of_two_sources: 80, 20, |it| {
+        play_last(it);
+        search(it, "0");
+        give_voices(it, 9, SID);
+        press(it, &[KeyCode::Char('o'), KeyCode::Char('o')]);
+    } => r"
+ ▶ 52                                           │ / 0                   4 found
+                                                ├───────────────────────────────
+   9 voices                                     │                       ▂▂ ▅▅ ▇▇
+   HVSC                                         │            ▂▂ ▅▅ ▇▇   ██ ██ ██
+   Song  [-] ◀  1 / 2  ▶ [+]                    │ ▂▂ ▅▅ ▇▇   ██ ██ ██   ██ ██ ██
+   0:00 ────────────────────────────────── 0:07 │  SID 1      SID 2      SID 3
+─────────────────┬──────────────────────────────┴───────────────────────────────
+ SOURCES         │  Title             Author ▲      Format        Time Source
+ [x] HVSC        │  0 two by Ann*     Ann                         0:07 HVSC
+ [x] Modland     │  0 two by Ann*     Ann                         0:07 Modland
+                 │> 0 one by Zed*     Zed                         0:07 HVSC
+ Playlist (3)    │  0 one by Zed*     Zed                         0:07 Modland
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────
+ h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+";
+    scopes_of_three_sids: 80, 20, |it| {
+        play_last(it);
+        give_voices(it, 9, SID);
+        press(it, &[KeyCode::Char('v')]);
+    } => r"
+ ▶ 52                                           │ / Search all sources
+                                                ├───────────────────────────────
+   9 voices                                     │ 1 ⠉⠉⠉⡇    2 ⠉⠉⠉⡇    3 ⠉⠉⠉⡇
+   HVSC                                         │      ⢸⣀⣀⣀      ⢸⣀⣀⣀      ⢸⣀⣀⣀
+   Song  [-] ◀  1 / 2  ▶ [+]                    │ 4 ⠉⠉⠉⡇    5 ⠉⠉⠉⡇    6 ⠉⠉⠉⡇
+   0:00 ────────────────────────────────── 0:07 │      ⢸⣀⣀⣀      ⢸⣀⣀⣀      ⢸⣀⣀⣀
+                                                │ 7 ⠉⠉⠉⡇    8 ⠉⠉⠉⡇    9 ⠉⠉⠉⡇
+                                                │      ⢸⣀⣀⣀      ⢸⣀⣀⣀      ⢸⣀⣀⣀
+─────────────────┬──────────────────────────────┴───────────────────────────────
+ SOURCES         │  Title                       Author        Format        Time
+ [x] HVSC        │  0 one by Zed*               Zed                         0:07
+ [x] Modland     │  0 two by Ann*               Ann                         0:07
+                 │▶ 4 three*                    –                           0:07
+ Playlist (3)    │
+                 │
+                 │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────
+ h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+";
+    channels_of_an_amiga: 80, 16, |it| {
+        play_last(it);
+        give_voices(it, 4, PAULA);
+        press(it, &[KeyCode::Char('v')]);
+    } => r"
+ ▶ 52                                           │ / Search all sources
+                                                ├ Paula channels ───────────────
+   4 voices                                     │ 1 ⠉⠉⠉⠉⠉⢹       2 ⠉⠉⠉⠉⠉⢹
+   HVSC                                         │         ⣇⣀⣀⣀⣀⣀         ⣇⣀⣀⣀⣀⣀
+   Song  [-] ◀  1 / 2  ▶ [+]                    │ 3 ⠉⠉⠉⠉⠉⢹       4 ⠉⠉⠉⠉⠉⢹
+   0:00 ────────────────────────────────── 0:07 │         ⣇⣀⣀⣀⣀⣀         ⣇⣀⣀⣀⣀⣀
+─────────────────┬──────────────────────────────┴───────────────────────────────
+ SOURCES         │  Title                       Author        Format        Time
+ [x] HVSC        │  0 one by Zed*               Zed                         0:07
+ [x] Modland     │  0 two by Ann*               Ann                         0:07
+                 │▶ 4 three*                    –                           0:07
+ Playlist (3)    │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────
+ h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+";
+    one_source_without_a_visual: 76, 16, |it| {
+        play_last(it);
+        to_sources(it);
+        press(it, &[KeyCode::Char('v'), KeyCode::Char('v'), KeyCode::Enter]);
+        press(it, &[KeyCode::Char('o'), KeyCode::Char('O'), KeyCode::Char(' ')]);
+    } => r"
+ ‖ 52                                         │ / Search HVSC
+                                              └─────────────────────────────
+   3 voices
+   HVSC
+   Song  [-] ◀  1 / 2  ▶ [+]
+   0:00 ─────────────────────────────────────────────────────── 0:07 paused
+─────────────────┬──────────────────────────────────────────────────────────
+ SOURCES         │  HVSC
+ [x] HVSC        │  Title ▼                 Author        Format        Time
+ [ ] Modland     │> 0 one by Zed*           Zed                         0:07
+                 │  0 two by Ann*           Ann                         0:07
+ Playlist (3)    │▶ 4 three*                –                           0:07
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────
+ h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+";
+    nothing_ticked: 80, 14, |it| {
+        to_sources(it);
+        press(it, &[KeyCode::Char('x'), KeyCode::Down, KeyCode::Char('x')]);
+    } => r"
+ (\/)  ╔═╗ ╦═╗ ╔═╗ ╔╗  ╔═╗ ╦ ╔╦╗                │ / Tick a source to search
+( °°)  ║   ╠╦╝ ╠═╣ ╠╩╗ ╚═╗ ║  ║║                ├───────────────────────────────
+ /||\  ╚═╝ ╩╚═ ╩ ╩ ╚═╝ ╚═╝ ╩ ═╩╝                │
+                      By Wombat                 │
+                                                │
+                                                │        1      2      3
+─────────────────┬──────────────────────────────┴───────────────────────────────
+ SOURCES         │
+ [ ] HVSC        │  Tick a source to browse
+>[ ] Modland     │
+                 │
+ Playlist (3)    │
+─────────────────┴──────────────────────────────────────────────────────────────
+ h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+";
+    typing_in_a_narrow_window: 50, 14, |it| {
+        search(it, "0");
+        press(it, &[KeyCode::Char('o'); 3]);
+        type_in(it, "a rather long search");
+    } => r"
+                              │…ather long search_
+                              └───────────────────
+
+
+
+
+─────────────────┬────────────────────────────────
+ SOURCES         │  Title                     Time
+ [x] HVSC        │> 0 one by Zed* - HVSC      0:07
+ [x] Modland     │  0 two by Ann* - HVSC      0:07
+                 │  0 one by Zed* - Modland   0:07
+ Playlist (3)    │  0 two by Ann* - Modland   0:07
+─────────────────┴───────────────────── by format
+ h Help  Tab Switch  x Tick  / Search  o Sort  v V
+";
+    sources_in_a_very_narrow_window: 49, 14, to_sources => r"
+                               │ / Search all sou
+                               └─────────────────
+
+
+
+
+─────────────────────────────────────────────────
+ SOURCES
+>[x] HVSC
+ [x] Modland
+
+ Playlist (3)
+─────────────────────────────────────────────────
+ h Help  Tab Switch  x Tick  / Search  o Sort  v
+";
+}
+
+/// What is on the screen of an app after some `keys`.
+fn after(keys: &[KeyCode], width: u16, height: u16) -> String {
+    let mut app = app(&["HVSC"]);
+    press(&mut app, keys);
+    screen(&app, width, height)
+}
+
+// Invariant: an order without a column on screen is still told.
+#[test]
+fn hidden_order_is_told_below_the_list() {
+    let sort = [KeyCode::Char('o'); 3];
+    assert!(after(&sort, 50, 14).contains(" by format "));
+    assert!(!after(&sort, 80, 14).contains(" by format "));
+}
+
+#[test]
+fn song_line_is_only_there_for_several() {
+    assert!(!after(&[KeyCode::Enter], 80, 24).contains("Song"));
+    let last = [KeyCode::Down, KeyCode::Down, KeyCode::Enter];
+    assert!(after(&last, 80, 24).contains("Song  [-] \u{25c0}  1 / 2  \u{25b6} [+]"));
+}
+
+#[test]
+fn empty_playlist_says_how_to_fill_it() {
+    let keys = [KeyCode::Backspace; 3];
+    assert!(after(&keys, 80, 24).contains("Nothing here yet"));
+}
+
+// Invariant: the cursor is on screen, however many sources there are.
+#[test]
+fn many_sources_scroll() {
+    let names = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
+    let mut app = app(&names);
+    assert!(screen(&app, 80, 16).contains(" Playlist (3)"));
+    to_sources(&mut app);
+    for name in names {
+        let screen = screen(&app, 80, 16);
+        assert!(screen.contains(&format!(">[x] {name}")), "{screen}");
+        press(&mut app, &[KeyCode::Down]);
+    }
+    assert!(screen(&app, 80, 16).contains(">Playlist (3)"));
+}
+
+#[test]
+fn bottom_line_tells_what_is_wrong_with_a_source() {
+    let shelves = vec![Shelf::with_index("broken", &TUNES)];
+    let mut app = App::new(TuiConfig {
+        session: session(Playlist::default(), shelves, First::Idle),
+        color_scheme: 0,
+        visual: Visual::Off,
+    });
+    wait_until(|| {
+        app.update();
+        let source = &app.session.sources()[0];
+        source.note.is_some() && !source.is_loading
+    });
+    let last = |app: &App| screen(app, 80, 24).lines().last().unwrap().to_string();
+    assert!(last(&app).contains("h Help"));
+    press(&mut app, &[KeyCode::Tab]);
+    assert!(last(&app).starts_with(" broken: "), "{}", last(&app));
+    let screen = screen(&app, 80, 24);
+    assert!(screen.contains(">[x] broken!"), "{screen}");
+}
+
+// Invariant: names of any length and script stay in their columns.
+#[test]
+fn wide_names_stay_in_their_columns() {
+    const WIDE: &str = "0 \u{30bc}\u{30eb}\u{30c0}\u{306e}\u{4f1d}\u{8aac}\u{306e}\u{4e16}\u{754c}\u{3078}\u{3088}\u{3046}\u{3053}\u{305d} by \u{8fd1}\u{85e4}";
+    let shelves = vec![Shelf::with_index("Shelf", &[WIDE, "0 short by Ann"])];
+    let mut app = App::new(TuiConfig {
+        session: session(Playlist::default(), shelves, First::Idle),
+        color_scheme: 0,
+        visual: Visual::Vu,
+    });
+    wait_until(|| {
+        app.update();
+        app.session
+            .rows(0..1)
+            .iter()
+            .any(|row| row.author.is_some())
+    });
+    press(&mut app, &[KeyCode::Enter]);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    // The time ends in the last column of both, and the post is where it was.
+    for row in 11..13 {
+        assert_eq!(buffer[(79, row)].symbol(), "7");
+        assert_eq!(buffer[(17, row)].symbol(), "\u{2502}");
+    }
+    assert_eq!(buffer[(48, 0)].symbol(), "\u{2502}");
+}
+
+/// Everything that may be on screen.
+fn states() -> Vec<App> {
+    let keys: [&[KeyCode]; 8] = [
+        &[],
+        &[KeyCode::Enter],
+        &[KeyCode::Tab],
+        &[KeyCode::Tab, KeyCode::Up],
+        &[KeyCode::Char('h')],
+        &[KeyCode::Char('c')],
+        &[KeyCode::Char('/'), KeyCode::Char('x')],
+        &[KeyCode::Char('/'), KeyCode::Char('0'), KeyCode::Enter],
+    ];
+    let state = |keys: &[KeyCode]| {
+        let mut app = app(&["HVSC", "Modland"]);
+        press(&mut app, keys);
+        app
+    };
+    keys.into_iter().map(state).collect()
+}
+
+// Invariant: drawing never panics, whatever the window and the tune.
+#[test]
+fn anything_can_be_drawn_at_any_size() {
+    let mut states = states();
+    let sizes = (0..60).chain([75, 76, 80, 200]);
+    for (i, (width, voices)) in sizes.zip((0..20).cycle()).enumerate() {
+        let app = &mut states[i % 8];
+        give_voices(app, voices, if i % 2 == 0 { SID } else { PAULA });
+        for height in (0..30).chain([50, 100]) {
+            app.visual = [Visual::Vu, Visual::Scopes, Visual::Off][usize::from(height) % 3];
+            screen(app, width, height);
+        }
+    }
+}

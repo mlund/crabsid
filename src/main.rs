@@ -48,10 +48,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let choices = tui::run_tui(tui::TuiConfig {
             session,
             color_scheme: user_config.color_scheme,
+            visual: user_config.visual,
         })?;
         // Another CrabSID may have remembered other folders meanwhile.
         user_config = Config::load();
         user_config.color_scheme = choices.color_scheme;
+        user_config.visual = choices.visual;
         user_config.remember_ticks(&choices.sources);
         user_config.save();
     }

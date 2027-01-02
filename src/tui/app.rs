@@ -3,18 +3,40 @@
 
 //! Application state and logic.
 
-use crabsid_core::{Column, Order, Session, View};
+use crabsid_core::{Column, Order, Session};
+use serde::{Deserialize, Serialize};
 
 use super::TuiConfig;
 use super::theme::{ColorScheme, SCHEMES};
 use super::widgets::{VoiceScopes, VuMeter};
 
-/// Which browser panel has focus.
+/// Where the keys go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BrowserFocus {
-    Playlist,
-    Sources,
-    Collections,
+pub enum Focus {
+    /// The sources and the playlist.
+    Side,
+    /// What is in the one selected there.
+    List,
+}
+
+/// What to see of the voices.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Visual {
+    #[default]
+    Vu,
+    Scopes,
+    Off,
+}
+
+impl Visual {
+    const fn next(self) -> Self {
+        match self {
+            Self::Vu => Self::Scopes,
+            Self::Scopes => Self::Off,
+            Self::Off => Self::Vu,
+        }
+    }
 }
 
 /// Popup dialog state.
@@ -47,9 +69,11 @@ pub struct App {
     pub session: Session,
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
-    pub browser_focus: BrowserFocus,
-    /// The selected one of the sources.
-    pub source: usize,
+    pub visual: Visual,
+    pub focus: Focus,
+    /// The selected source, or the playlist, which comes after them. The list shows what
+    /// it is on.
+    side: usize,
     pub popup: Popup,
     pub color_scheme: usize,
 }
@@ -57,17 +81,17 @@ pub struct App {
 impl App {
     pub fn new(config: TuiConfig) -> Self {
         let session = config.session;
-        let browser_focus = if session.playlist().is_empty() {
-            BrowserFocus::Collections
-        } else {
-            BrowserFocus::Playlist
+        let side = match session.playlist().is_empty() {
+            true => 0,
+            false => session.sources().len(),
         };
         Self {
             vu_meter: VuMeter::with_voice_count(IDLE_VOICES),
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
             session,
-            browser_focus,
-            source: 0,
+            visual: config.visual,
+            focus: Focus::List,
+            side,
             popup: Popup::None,
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
         }
@@ -75,12 +99,6 @@ impl App {
 
     pub fn scheme(&self) -> &ColorScheme {
         &SCHEMES[self.color_scheme]
-    }
-
-    /// What the collections panel shows, by name.
-    pub fn browser_title(&self, view: &View) -> String {
-        let hint = if view.is_top { " (/ to search)" } else { "" };
-        format!("{}{hint}", view.title)
     }
 
     pub fn update(&mut self) {
@@ -113,32 +131,42 @@ impl App {
         self.show_notice();
     }
 
-    pub fn toggle_browser_focus(&mut self) {
-        self.browser_focus = match self.browser_focus {
-            BrowserFocus::Playlist => BrowserFocus::Sources,
-            BrowserFocus::Sources => BrowserFocus::Collections,
-            BrowserFocus::Collections => BrowserFocus::Playlist,
+    pub fn next_visual(&mut self) {
+        self.visual = self.visual.next();
+    }
+
+    pub const fn switch_focus(&mut self) {
+        self.focus = match self.focus {
+            Focus::Side => Focus::List,
+            Focus::List => Focus::Side,
         };
     }
 
-    /// The selected row of the panel in use.
+    /// Which of the sources the side cursor is on, unless that is the playlist.
+    pub fn source(&self) -> Option<usize> {
+        (self.side < self.session.sources().len()).then_some(self.side)
+    }
+
+    /// Whether the list shows the playlist, and not the sources.
+    pub fn is_playlist(&self) -> bool {
+        self.source().is_none()
+    }
+
+    /// The selected row of what is in use.
     fn row(&self) -> usize {
-        let row = match self.browser_focus {
-            BrowserFocus::Playlist => self.session.selected_entry(),
-            BrowserFocus::Collections => self.session.view().selected,
-            BrowserFocus::Sources => Some(self.source),
+        let row = match self.focus {
+            Focus::Side => Some(self.side),
+            Focus::List if self.is_playlist() => self.session.selected_entry(),
+            Focus::List => self.session.view().selected,
         };
         row.unwrap_or(0)
     }
 
     fn select(&mut self, row: usize) {
-        match self.browser_focus {
-            BrowserFocus::Playlist => self.session.select_entry(row),
-            BrowserFocus::Collections => self.session.select(row),
-            BrowserFocus::Sources => {
-                let last = self.session.sources().len().saturating_sub(1);
-                self.source = row.min(last);
-            }
+        match self.focus {
+            Focus::Side => self.side = row.min(self.session.sources().len()),
+            Focus::List if self.is_playlist() => self.session.select_entry(row),
+            Focus::List => self.session.select(row),
         }
     }
 
@@ -171,23 +199,23 @@ impl App {
         self.sort(self.order().map(reversed));
     }
 
-    /// That of the panel in use. Sources have their own, but what is in them has not.
+    /// That of the list, wherever the user is.
     fn order(&self) -> Option<Order> {
-        match self.browser_focus {
-            BrowserFocus::Playlist => self.session.playlist_order(),
-            BrowserFocus::Collections | BrowserFocus::Sources => self.session.view().order,
+        match self.is_playlist() {
+            true => self.session.playlist_order(),
+            false => self.session.view().order,
         }
     }
 
     fn sort(&mut self, order: Option<Order>) {
-        match self.browser_focus {
-            BrowserFocus::Playlist => self.session.sort_playlist(order),
-            BrowserFocus::Collections | BrowserFocus::Sources => self.session.sort(order),
+        match self.is_playlist() {
+            true => self.session.sort_playlist(order),
+            false => self.session.sort(order),
         }
     }
 
     pub fn browser_back(&mut self) {
-        if self.browser_focus == BrowserFocus::Collections {
+        if self.focus == Focus::List && !self.is_playlist() {
             self.session.go_back();
         }
     }
@@ -200,22 +228,24 @@ impl App {
     }
 
     pub fn load_selected(&mut self) {
-        match self.browser_focus {
-            BrowserFocus::Playlist => self.session.play_entry(self.row()),
-            BrowserFocus::Collections => self.session.open_selected(),
-            BrowserFocus::Sources => {
-                self.session.tick_only(self.source);
-                self.browser_focus = BrowserFocus::Collections;
+        match (self.focus, self.source()) {
+            (Focus::List, None) => self.session.play_entry(self.row()),
+            (Focus::List, Some(_)) => self.session.open_selected(),
+            (Focus::Side, source) => {
+                if let Some(source) = source {
+                    self.session.tick_only(source);
+                }
+                self.focus = Focus::List;
             }
         }
     }
 
     /// Browses and searches the selected source, or leaves it out.
     pub fn toggle_source(&mut self) {
-        if self.browser_focus == BrowserFocus::Sources
-            && let Some(source) = self.session.sources().get(self.source)
+        if self.focus == Focus::Side
+            && let Some(source) = self.session.sources().get(self.side)
         {
-            self.session.tick(self.source, !source.is_ticked);
+            self.session.tick(self.side, !source.is_ticked);
         }
     }
 
@@ -224,10 +254,9 @@ impl App {
     }
 
     pub fn remove_from_playlist(&mut self) {
-        if self.browser_focus != BrowserFocus::Playlist {
-            return;
+        if self.focus == Focus::List && self.is_playlist() {
+            self.session.remove_entry(self.row());
         }
-        self.session.remove_entry(self.row());
     }
 
     pub fn save_playlist(&mut self) {
@@ -242,12 +271,10 @@ impl App {
     }
 
     pub fn start_search(&mut self) {
-        if self.browser_focus != BrowserFocus::Playlist {
-            self.popup = Popup::Search(String::new());
-        }
+        self.popup = Popup::Search(String::new());
     }
 
-    /// Searches for what was typed into the search popup, and closes it.
+    /// Searches for what was typed, and goes to what comes of it.
     pub fn finish_search(&mut self) {
         let Popup::Search(query) = std::mem::replace(&mut self.popup, Popup::None) else {
             return;
@@ -256,6 +283,12 @@ impl App {
             return;
         }
         self.session.search(&query);
+        if self.is_playlist() {
+            let sources = self.session.sources();
+            let ticked = sources.iter().position(|source| source.is_ticked);
+            self.side = ticked.unwrap_or(0);
+        }
+        self.focus = Focus::List;
     }
 
     // Color scheme methods
@@ -347,6 +380,7 @@ mod tests {
         TuiConfig {
             session: session(playlist, shelves, start),
             color_scheme: 0,
+            visual: Visual::Vu,
         }
     }
 
@@ -405,6 +439,10 @@ mod tests {
             settle(app);
         }
     }
+
+    /// From the list of the only source to that of the playlist, and back.
+    const TO_PLAYLIST: [KeyCode; 3] = [KeyCode::Tab, KeyCode::Down, KeyCode::Enter];
+    const TO_SOURCE: [KeyCode; 3] = [KeyCode::Tab, KeyCode::Up, KeyCode::Tab];
 
     fn press_at_once(app: &mut App, keys: &[KeyCode]) {
         for key in keys {
@@ -661,10 +699,7 @@ mod tests {
         assert!(app.session.loading().is_none());
         assert_eq!(app.session.view().title, "Search: stuck (1 found)");
         press(&mut app, &[KeyCode::Esc]);
-        assert_eq!(
-            app.browser_title(&app.session.view()),
-            "Shelf (/ to search)"
-        );
+        assert_eq!(app.session.view().title, "Shelf");
     }
 
     /// An app playing the first of `tunes` in a folder, where everything
@@ -702,7 +737,8 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["0 a", "4 stuck"]);
         app.session.add("Shelf://4 stuck", Some(2));
-        press_at_once(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press_at_once(&mut app, &TO_PLAYLIST);
+        press_at_once(&mut app, &[KeyCode::Enter]);
         assert_eq!(app.session.loading(), Some("4 stuck"));
         gate.open();
         settle(&mut app);
@@ -784,7 +820,9 @@ mod tests {
                 let tunes = ["0 a", "0 b", "0 c", "0 d", "other/0 x", "other/0 y"];
                 let mut app = app_behind(&Gate::default(), &tunes);
                 add_to_playlist(&mut app, &tunes[..4]);
-                press(&mut app, &$keys);
+                for keys in $keys {
+                    press(&mut app, keys);
+                }
                 play_on(&mut app);
                 let next = format!("Shelf://{}", $next);
                 assert_eq!(app.session.source(), Some(&*next));
@@ -794,17 +832,20 @@ mod tests {
 
     queue_order_tests! {
         playlist_goes_on_wherever_the_cursor_is:
-            [KeyCode::Tab, KeyCode::Enter, KeyCode::Down, KeyCode::Down] => "0 b";
-        folder_goes_on_wherever_the_cursor_is: [KeyCode::Down, KeyCode::Down] => "0 b";
+            [&TO_PLAYLIST[..], &[KeyCode::Enter, KeyCode::Down, KeyCode::Down]] => "0 b";
+        folder_goes_on_wherever_the_cursor_is: [&[KeyCode::Down, KeyCode::Down]] => "0 b";
         folder_goes_on_after_its_source_was_left_out:
-            [KeyCode::Tab, KeyCode::Tab, KeyCode::Char('x')] => "0 b";
-        playlist_continues_after_tab:
-            [KeyCode::Tab, KeyCode::Down, KeyCode::Enter, KeyCode::Tab] => "0 c";
-        folder_continues_after_tab:
-            [KeyCode::Down, KeyCode::Enter, KeyCode::Tab] => "0 c";
+            [&[KeyCode::Tab, KeyCode::Char('x')]] => "0 b";
+        playlist_continues_after_leaving_it:
+            [&TO_PLAYLIST[..], &[KeyCode::Down, KeyCode::Enter], &TO_SOURCE] => "0 c";
+        folder_continues_after_leaving_it:
+            [&[KeyCode::Down, KeyCode::Enter][..], &TO_PLAYLIST] => "0 c";
         folder_continues_after_the_playlist_played:
-            [KeyCode::Tab, KeyCode::Enter, KeyCode::Tab, KeyCode::Tab, KeyCode::Down,
-             KeyCode::Enter, KeyCode::Tab] => "0 c";
+            [&TO_PLAYLIST[..], &[KeyCode::Enter], &TO_SOURCE,
+             &[KeyCode::Down, KeyCode::Enter], &TO_PLAYLIST] => "0 c";
+        folder_goes_on_behind_another_visual: [&[KeyCode::Char('v')]] => "0 b";
+        folder_goes_on_while_the_user_types:
+            [&[KeyCode::Char('/'), KeyCode::Char('0')]] => "0 b";
     }
 
     #[test]
@@ -828,7 +869,8 @@ mod tests {
                 let tunes = ["0 a", "0 b", "0 c", "0 d"];
                 let mut app = app_behind(&Gate::default(), &tunes);
                 add_to_playlist(&mut app, &tunes);
-                press(&mut app, &[KeyCode::Tab, KeyCode::Down, KeyCode::Enter, KeyCode::Up]);
+                press(&mut app, &TO_PLAYLIST);
+                press(&mut app, &[KeyCode::Down, KeyCode::Enter, KeyCode::Up]);
                 press(&mut app, &[KeyCode::Down; $removed]);
                 press(&mut app, &[KeyCode::Backspace]);
                 let entries = &app.session.playlist().entries;
@@ -853,10 +895,8 @@ mod tests {
     fn only_entry_can_be_removed() {
         let mut app = app_behind(&Gate::default(), &["0 a"]);
         add_to_playlist(&mut app, &["0 a"]);
-        press(
-            &mut app,
-            &[KeyCode::Tab, KeyCode::Enter, KeyCode::Backspace],
-        );
+        press(&mut app, &TO_PLAYLIST);
+        press(&mut app, &[KeyCode::Enter, KeyCode::Backspace]);
         assert!(app.session.playlist().is_empty());
         play_on(&mut app);
         assert_eq!(app.session.loading(), None);
@@ -869,7 +909,8 @@ mod tests {
         let tunes = ["0 a", "0 stuck", "0 c"];
         let mut app = app_behind(&gate, &tunes);
         add_to_playlist(&mut app, &tunes);
-        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press(&mut app, &TO_PLAYLIST);
+        press(&mut app, &[KeyCode::Enter]);
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Enter, KeyCode::Esc]);
         play_on(&mut app);
         assert_eq!(app.session.source(), Some("Shelf://0 c"));
@@ -880,7 +921,8 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["0 a", "0 stuck", "0 c", "0 d"]);
         add_to_playlist(&mut app, &["0 a", "0 stuck", "0 c", "0 d"]);
-        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press(&mut app, &TO_PLAYLIST);
+        press(&mut app, &[KeyCode::Enter]);
         app.session.skip_ahead(Shelf::LENGTH);
         app.update();
         press_at_once(&mut app, &[KeyCode::Down]);
@@ -897,7 +939,8 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["0 a", "0 b", "0 c", "0 stuck"]);
         add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 stuck"]);
-        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press(&mut app, &TO_PLAYLIST);
+        press(&mut app, &[KeyCode::Enter]);
         press_at_once(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Down]);
         press_at_once(&mut app, &[KeyCode::Enter, KeyCode::Esc]);
         play_on(&mut app);
@@ -908,8 +951,8 @@ mod tests {
     fn cursor_follows_the_music_unless_moved() {
         let mut app = app_behind(&Gate::default(), &["0 a", "0 b", "0 c", "0 d"]);
         add_to_playlist(&mut app, &["0 a", "0 b", "0 c", "0 d"]);
-        for focus in [BrowserFocus::Collections, BrowserFocus::Playlist] {
-            app.browser_focus = focus;
+        for keys in [&[][..], &TO_PLAYLIST] {
+            press(&mut app, keys);
             press(&mut app, &[KeyCode::Enter]);
             play_on(&mut app);
             assert_eq!(app.row(), 1);
@@ -924,10 +967,8 @@ mod tests {
     fn failed_choice_does_not_stop_the_queue() {
         let mut app = app_behind(&Gate::default(), &["0 a", "0 b"]);
         add_to_playlist(&mut app, &["0 a", "0 b", "broken"]);
-        press(
-            &mut app,
-            &[KeyCode::Tab, KeyCode::Down, KeyCode::Down, KeyCode::Enter],
-        );
+        press(&mut app, &TO_PLAYLIST);
+        press(&mut app, &[KeyCode::Down, KeyCode::Down, KeyCode::Enter]);
         dismiss_error(&mut app);
         press(&mut app, &[KeyCode::Up, KeyCode::Up]);
         app.session.skip_ahead(Shelf::LENGTH);
@@ -939,7 +980,8 @@ mod tests {
     fn broken_last_entry_is_reported_once() {
         let mut app = app_behind(&Gate::default(), &["0 a"]);
         add_to_playlist(&mut app, &["0 a", "broken"]);
-        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press(&mut app, &TO_PLAYLIST);
+        press(&mut app, &[KeyCode::Enter]);
         app.session.skip_ahead(Shelf::LENGTH);
         settle(&mut app);
         dismiss_error(&mut app);
@@ -953,7 +995,8 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["1 a", "0 z"]);
         add_to_playlist(&mut app, &["1 a", "2 stuck broken", "0 z"]);
-        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press(&mut app, &TO_PLAYLIST);
+        press(&mut app, &[KeyCode::Enter]);
         play_buffer(&app);
         app.update();
         press_at_once(&mut app, &[KeyCode::Down]);
@@ -1052,10 +1095,9 @@ mod tests {
         let gate = Gate::default();
         let mut app = app_behind(&gate, &["1 a", "folder/0 b"]);
         app.session.add("Shelf://2 stuck broken", None);
-        press_at_once(
-            &mut app,
-            &[KeyCode::Tab, KeyCode::Enter, KeyCode::Tab, KeyCode::Tab],
-        );
+        press_at_once(&mut app, &TO_PLAYLIST);
+        press_at_once(&mut app, &[KeyCode::Enter]);
+        press_at_once(&mut app, &TO_SOURCE);
         press_at_once(&mut app, &[KeyCode::Up, KeyCode::Enter]);
         play_buffer(&app);
         gate.open();
@@ -1073,10 +1115,11 @@ mod tests {
         app.session.add("Shelf://0 last", None);
         play_buffer(&app);
         app.update();
-        press_at_once(&mut app, &[KeyCode::Tab]);
+        press_at_once(&mut app, &TO_PLAYLIST);
         gate.open();
         settle(&mut app);
-        press_at_once(&mut app, &[KeyCode::Esc, KeyCode::Tab]);
+        press_at_once(&mut app, &[KeyCode::Esc]);
+        press_at_once(&mut app, &TO_SOURCE);
         dismiss_pause(&mut app);
         assert_eq!(app.session.source(), Some("Shelf://2 z"));
     }
@@ -1139,7 +1182,7 @@ mod tests {
         assert_eq!(app.session.source(), Some("Shelf://2 stuck"));
     }
 
-    /// What there is in the collections panel.
+    /// What there is to browse.
     fn titles(app: &App) -> Vec<String> {
         let rows = app.session.rows(0..usize::MAX).into_iter();
         rows.map(|row| row.title).collect()
@@ -1159,25 +1202,25 @@ mod tests {
             let sources = app.session.sources().into_iter();
             sources.map(|it| it.is_ticked).collect::<Vec<_>>()
         };
-        // Only in their own panel.
+        // Only beside them.
         press(&mut app, &[KeyCode::Char('x')]);
         assert_eq!(ticked(&app), [true, true]);
-        press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Char('x')]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Char('x')]);
         assert_eq!(ticked(&app), [false, true]);
         press(&mut app, &[KeyCode::Char('x'), KeyCode::Up]);
         assert_eq!(ticked(&app), [true, true]);
-        // There are only two.
-        press(&mut app, &[KeyCode::Down; 3]);
-        press(&mut app, &[KeyCode::Up, KeyCode::Down, KeyCode::Enter]);
+        // There are only two, and the playlist, which has no tick.
+        press(&mut app, &[KeyCode::Down; 4]);
+        press(&mut app, &[KeyCode::Char('x'), KeyCode::Up, KeyCode::Enter]);
         assert_eq!(ticked(&app), [false, true]);
         assert_eq!(app.session.view().title, "Two");
-        assert_eq!(app.browser_focus, BrowserFocus::Collections);
+        assert_eq!(app.focus, Focus::List);
     }
 
     #[test]
     fn app_without_sources_has_none_to_tick() {
         let mut app = App::new(config(Playlist::default(), vec![]));
-        app.browser_focus = BrowserFocus::Sources;
+        app.focus = Focus::Side;
         press(
             &mut app,
             &[KeyCode::Down, KeyCode::Char('x'), KeyCode::Enter],
@@ -1206,7 +1249,7 @@ mod tests {
                         app.session.add(&format!("Shelf://{tune}"), None);
                     }
                     if is_playlist {
-                        press(&mut app, &[KeyCode::Tab]);
+                        press(&mut app, &[KeyCode::Tab, KeyCode::Down, KeyCode::Down]);
                     }
                     for key in $keys.chars() {
                         press(&mut app, &[KeyCode::Char(key)]);
@@ -1283,10 +1326,7 @@ mod tests {
     #[test]
     fn impossible_search_says_so_and_the_music_plays_on() {
         let mut app = app_browsing(&["0 x"]);
-        press(
-            &mut app,
-            &[KeyCode::Enter, KeyCode::Tab, KeyCode::Tab, KeyCode::Down],
-        );
+        press(&mut app, &[KeyCode::Enter, KeyCode::Tab, KeyCode::Down]);
         press(&mut app, &[KeyCode::Enter]);
         search(&mut app, "0");
         assert!(matches!(app.popup, Popup::Error(_)));
@@ -1306,7 +1346,81 @@ mod tests {
             ],
         );
         assert_playing!(app, ENDS);
-        press(&mut app, &[KeyCode::Tab, KeyCode::Enter]);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Down]);
+        press(&mut app, &[KeyCode::Down, KeyCode::Enter, KeyCode::Enter]);
         assert_playing!(app, STEADY);
+    }
+
+    // Invariant: what the list shows is what the side cursor is on.
+    #[test]
+    fn list_shows_what_the_side_cursor_is_on() {
+        let mut app = app_behind(&Gate::default(), &["0 a"]);
+        assert!(!app.is_playlist());
+        press(&mut app, &[KeyCode::Tab, KeyCode::Down]);
+        assert!(app.is_playlist() && app.focus == Focus::Side);
+        press(&mut app, &[KeyCode::Up]);
+        assert!(!app.is_playlist());
+        press(&mut app, &[KeyCode::Down, KeyCode::Enter]);
+        assert!(app.is_playlist() && app.focus == Focus::List);
+    }
+
+    #[test]
+    fn app_starts_where_there_is_music() {
+        for (entries, is_playlist) in [(&[][..], false), (&["0 a"], true)] {
+            let mut playlist = Playlist::default();
+            for entry in entries {
+                playlist.add(&format!("Shelf://{entry}"), None);
+            }
+            let app = App::new(config(playlist, vec![Shelf::plain("Shelf", &["0 a"])]));
+            assert_eq!((app.is_playlist(), app.focus), (is_playlist, Focus::List));
+        }
+    }
+
+    #[test]
+    fn backspace_removes_only_in_the_playlist_itself() {
+        let mut app = app_behind(&Gate::default(), &["0 a"]);
+        add_to_playlist(&mut app, &["0 a"]);
+        press(
+            &mut app,
+            &[KeyCode::Backspace, KeyCode::Tab, KeyCode::Backspace],
+        );
+        press(
+            &mut app,
+            &[KeyCode::Down, KeyCode::Backspace, KeyCode::Left],
+        );
+        assert_eq!(app.session.playlist().len(), 1);
+        press(&mut app, &[KeyCode::Enter, KeyCode::Left]);
+        assert_eq!(app.session.playlist().len(), 1);
+        press(&mut app, &[KeyCode::Backspace]);
+        assert!(app.session.playlist().is_empty());
+    }
+
+    #[test]
+    fn search_from_the_playlist_goes_to_the_results() {
+        let mut app = app_browsing(&["0 x", "1 y"]);
+        app.session.tick_only(1);
+        app.session.tick(1, false);
+        app.session.tick(0, true);
+        press(&mut app, &[KeyCode::Tab, KeyCode::Down, KeyCode::Down]);
+        // Not before there is something to look for.
+        press(
+            &mut app,
+            &[KeyCode::Char('/'), KeyCode::Char('x'), KeyCode::Esc],
+        );
+        search(&mut app, "");
+        assert!(app.is_playlist() && app.focus == Focus::Side);
+        search(&mut app, "y");
+        assert_eq!((app.source(), app.focus), (Some(0), Focus::List));
+        assert_eq!(titles(&app), ["1 y*"]);
+    }
+
+    #[test]
+    fn key_goes_through_the_visuals() {
+        let mut app = app_browsing(&[]);
+        let visuals = [Visual::Scopes, Visual::Off, Visual::Vu];
+        for visual in visuals {
+            press(&mut app, &[KeyCode::Char('v')]);
+            assert_eq!(app.visual, visual);
+        }
     }
 }
