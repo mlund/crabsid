@@ -19,8 +19,16 @@ const RULES: u16 = 2;
 const SHORTEST_LIST: u16 = 3;
 /// What the list keeps when the player would like to grow for its scopes.
 const COMFORTABLE_LIST: u16 = 8;
-/// Of the window, for a player with a visual.
+/// Of the window, for a player with a visual, and if it also has columns of names.
 const PLAYER_SHARE: u16 = 3;
+const PLAYER_SHARE_WITH_NAMES: u16 = 4;
+/// Of the window, for the columns of names and the rule below them.
+const NAMES_SHARE: u16 = 4;
+/// A heading, four names and the rule.
+const SHORTEST_NAMES: u16 = 6;
+/// What the list keeps beside them: a heading and four rows.
+const LIST_WITH_NAMES: u16 = 5;
+const NARROWEST_NAMES: u16 = 50;
 /// Fits `>[x] Local files!`.
 const SIDE: u16 = 17;
 /// Below this, the sources and the list take turns.
@@ -43,12 +51,15 @@ pub struct Areas {
     /// What to draw there, as not all of them fit everywhere.
     pub shown: Visual,
     pub side: Rect,
+    /// The columns of names.
+    pub names: Rect,
     pub list: Rect,
     pub footer: Rect,
     /// Lines between them, a cell high.
     pub below_player: Rect,
     pub above_footer: Rect,
     pub below_search: Rect,
+    pub below_names: Rect,
     /// And a cell wide.
     pub beside_search: Rect,
     pub beside_side: Rect,
@@ -56,18 +67,25 @@ pub struct Areas {
 
 impl Areas {
     /// Places for a tune with this many `voices`. `is_side` tells whether the user is in
-    /// the side column, for windows with room for only that or the list.
-    pub fn of(window: Rect, wanted: Visual, voices: usize, is_side: bool) -> Self {
+    /// the side column, for windows with room for only that or the list, and `has_names`
+    /// whether they want the columns of names.
+    pub fn of(window: Rect, wanted: Visual, voices: usize, is_side: bool, has_names: bool) -> Self {
         let mut rest = window;
         let footer = cut_bottom(&mut rest, FOOTER);
         let above_footer = cut_bottom(&mut rest, RULE);
-        let (height, shown) = player(window, wanted, voices);
+        let (height, shown) = player(window, wanted, voices, has_names);
         let top = cut_top(&mut rest, height);
         let below_player = cut_top(&mut rest, RULE);
-        let (side, beside_side, list) = lower(rest, is_side);
+        let (side, beside_side, mut list) = lower(rest, is_side);
+        let (names, below_names) = match has_names {
+            true => cut_names(&mut list, window.height),
+            false => Default::default(),
+        };
         Self {
             shown,
             side,
+            names,
+            below_names,
             beside_side,
             list,
             footer,
@@ -103,17 +121,58 @@ impl Areas {
         }
     }
 
-    pub const fn rules(&self) -> [Rect; 3] {
-        [self.below_player, self.above_footer, self.below_search]
+    /// Gives the list the room of the names, where there are none.
+    pub fn without_names(self) -> Self {
+        let Self { names, list, .. } = self;
+        if names.is_empty() {
+            return self;
+        }
+        Self {
+            names: Rect::default(),
+            below_names: Rect::default(),
+            list: names.union(list),
+            ..self
+        }
     }
 
-    pub const fn posts(&self) -> [Rect; 2] {
-        [self.beside_search, self.beside_side]
+    pub const fn rules(&self) -> [Rect; 4] {
+        [
+            self.below_player,
+            self.above_footer,
+            self.below_search,
+            self.below_names,
+        ]
+    }
+
+    pub fn posts(&self) -> [Rect; 4] {
+        let [first, second, _] = self.names().map(|column| Rect {
+            x: column.right(),
+            width: RULE.min(column.width),
+            ..column
+        });
+        [self.beside_search, self.beside_side, first, second]
+    }
+
+    /// A column for each facet, with room for a post after all but the last.
+    pub fn names(&self) -> [Rect; 3] {
+        let mut rest = self.names;
+        let width = rest.width.saturating_sub(2 * RULE) / 3;
+        let mut column = || {
+            let column = cut_left(&mut rest, width);
+            cut_left(&mut rest, RULE);
+            column
+        };
+        let (first, second) = (column(), column());
+        [first, second, rest]
     }
 }
 
 /// How high the player is, and what fits there.
-fn player(window: Rect, wanted: Visual, voices: usize) -> (u16, Visual) {
+fn player(window: Rect, wanted: Visual, voices: usize, has_names: bool) -> (u16, Visual) {
+    let (share, names) = match has_names {
+        true => (PLAYER_SHARE_WITH_NAMES, names_height(window.height)),
+        false => (PLAYER_SHARE, 0),
+    };
     let others = RULES + FOOTER;
     let room = |list: u16| window.height.saturating_sub(others + list);
     let height = PLAYER.min(room(SHORTEST_LIST).max(1)).min(window.height);
@@ -121,13 +180,13 @@ fn player(window: Rect, wanted: Visual, voices: usize) -> (u16, Visual) {
     if is_small || wanted == Visual::Off {
         return (height, Visual::Off);
     }
-    let height = height.max(window.height / PLAYER_SHARE);
+    let height = height.max(window.height / share);
     if wanted == Visual::Vu {
         return (height, Visual::Vu);
     }
     let rows = u16::try_from(voices.div_ceil(scopes_per_row(voices))).unwrap_or(u16::MAX);
     let needed = rows.saturating_mul(SCOPE).saturating_add(NAME);
-    let has_room = needed <= height || needed <= room(COMFORTABLE_LIST);
+    let has_room = needed <= height || needed <= room(COMFORTABLE_LIST + names);
     if voices > MOST_SCOPES || !has_room {
         return (height, Visual::Vu);
     }
@@ -142,6 +201,21 @@ pub fn scopes_per_row(voices: usize) -> usize {
     } else {
         voices.div_ceil(2)
     }
+}
+
+/// With the rule below.
+fn names_height(window: u16) -> u16 {
+    SHORTEST_NAMES.max(window / NAMES_SHARE)
+}
+
+/// Takes the columns of names and their rule from the `list`, if it is large enough.
+fn cut_names(list: &mut Rect, window: u16) -> (Rect, Rect) {
+    let height = names_height(window);
+    if list.height < height + LIST_WITH_NAMES || list.width < NARROWEST_NAMES {
+        return Default::default();
+    }
+    let names = cut_top(list, height - RULE);
+    (names, cut_top(list, RULE))
 }
 
 /// The side column, the post and the list.
@@ -282,12 +356,13 @@ mod tests {
             ..
         } = *areas;
         let panels = [name, facts, search, visual, side, list, footer];
-        let all = panels.into_iter().chain(areas.rules()).chain(areas.posts());
+        let panels = panels.into_iter().chain(areas.names());
+        let all = panels.chain(areas.rules()).chain(areas.posts());
         all.filter(|area| !area.is_empty()).collect()
     }
 
     fn of(width: u16, height: u16, visual: Visual, voices: usize) -> Areas {
-        Areas::of(Rect::new(0, 0, width, height), visual, voices, false)
+        Areas::of(Rect::new(0, 0, width, height), visual, voices, false, false)
     }
 
     proptest! {
@@ -297,16 +372,30 @@ mod tests {
             (x, y, width, height) in (0..9_u16, 0..9_u16, 0..200_u16, 0..90_u16),
             visual in prop::sample::select(&VISUALS),
             voices in 0..20_usize,
-            is_side: bool,
+            (is_side, has_names, is_folder) in any::<(bool, bool, bool)>(),
         ) {
             let window = Rect::new(x, y, width, height);
-            let areas = all(&Areas::of(window, visual, voices, is_side));
+            let areas = Areas::of(window, visual, voices, is_side, has_names);
+            prop_assert!(areas.names.is_empty() || (has_names && areas.list.height >= LIST_WITH_NAMES));
+            let areas = all(&if is_folder { areas.without_names() } else { areas });
             for (i, area) in areas.iter().enumerate() {
                 prop_assert_eq!(area.intersection(window), *area);
                 for other in &areas[i + 1..] {
                     prop_assert!(area.intersection(*other).is_empty(), "{} {}", area, other);
                 }
             }
+        }
+
+        // Invariant: a list without columns has the same room, whatever shows elsewhere.
+        #[test]
+        fn lists_get_the_room_of_the_names(
+            (width, height) in (0..200_u16, 0..90_u16),
+            is_side in any::<bool>(),
+        ) {
+            let window = Rect::new(0, 0, width, height);
+            let [with, without] =
+                [true, false].map(|it| Areas::of(window, Visual::Off, 3, is_side, it));
+            prop_assert_eq!(with.without_names().list, without.list);
         }
 
         // Invariant: what is drawn is what was asked for, VU meters, or nothing.
@@ -372,9 +461,33 @@ mod tests {
 
     #[test]
     fn narrow_window_shows_what_is_in_use() {
-        let of = |is_side| Areas::of(Rect::new(0, 0, 49, 24), Visual::Off, 3, is_side);
+        let of = |is_side| Areas::of(Rect::new(0, 0, 49, 24), Visual::Off, 3, is_side, false);
         let widths = |areas: Areas| (areas.side.width, areas.list.width);
         assert_eq!([widths(of(true)), widths(of(false))], [(49, 0), (0, 49)]);
+    }
+
+    macro_rules! names_tests {
+        ($($name:ident: $width:expr, $height:expr, $voices:expr
+            => player $player:expr, $shown:ident, names $names:expr, list $list:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                let window = Rect::new(0, 0, $width, $height);
+                let areas = Areas::of(window, Visual::Scopes, $voices, false, true);
+                let player = areas.name.height + areas.facts.height;
+                let found = (player, areas.shown, areas.names.height, areas.list.height);
+                assert_eq!(found, ($player, Visual::$shown, $names, $list));
+            }
+        )*};
+    }
+
+    names_tests! {
+        names_in_a_usual_window: 80, 24, 3 => player 6, Scopes, names 5, list 9;
+        names_rather_than_nine_scopes: 80, 24, 9 => player 6, Vu, names 5, list 9;
+        names_in_a_tall_window: 120, 50, 3 => player 12, Scopes, names 11, list 23;
+        just_high_enough_for_names: 80, 20, 3 => player 6, Scopes, names 5, list 5;
+        too_low_for_names: 80, 19, 3 => player 6, Scopes, names 0, list 10;
+        just_wide_enough_for_names: 68, 24, 3 => player 6, Off, names 5, list 9;
+        too_narrow_for_names: 67, 24, 3 => player 6, Off, names 0, list 15;
     }
 
     macro_rules! column_tests {

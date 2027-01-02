@@ -6,6 +6,7 @@
 use crate::arrangement::{Arrangement, Order, Row};
 use crate::collection::{Collection, Details, Entry, Finder, Kind};
 use crate::engine::{Module, TuneInfo};
+use crate::facets::{Builder, Facet, FacetView, Name, Narrowing, Picks, Table};
 use crate::list::{Item, List, Place, Track};
 use crate::playlist::PlaylistEntry;
 use crate::search::{Results, Search, items};
@@ -32,12 +33,15 @@ pub struct Browser {
     trail: Vec<Listing>,
     /// The folder or results to show next, apart from the tune: looking around must
     /// not affect the music.
-    opening: Option<Loading<Place, (Results, Sorting)>>,
+    opening: Option<Loading<Place, Opened>>,
     /// Whether the user asked for the last search, rather than a tick.
     is_asked: bool,
     tune: Option<Loading<Track, Module>>,
     /// The order that the user wants things in.
     order: Option<Order>,
+    /// What the user picked, which is in force only while the facets are shown.
+    picks: Picks,
+    has_facets: bool,
     /// What is on screen, in its new order.
     sorted: Option<Resorting>,
     gathering: Option<Gathering>,
@@ -53,19 +57,61 @@ struct Gathering {
     basis: Basis,
     sorting: Sorting,
     /// Until it is done.
-    task: Option<Task<List>>,
+    task: Option<Task<Arranged>>,
 }
 
 /// A list on screen on its way to another order.
 struct Resorting {
     list: List,
-    sorting: Sorting,
+    manner: Manner,
     /// Until it is done.
-    task: Option<Task<List>>,
+    task: Option<Task<Arranged>>,
 }
 
 /// An order, and how much was known then. Without one, things are as they come.
 pub type Sorting = Option<(Order, usize)>;
+
+/// How to show a list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Manner {
+    sorting: Sorting,
+    /// Whether to tell the names to pick, and how much was known then.
+    facets: Option<usize>,
+}
+
+impl Manner {
+    /// Whether what was made for `self` will do for `wanted`. Names may be there unused, so
+    /// that they can be shown again at once.
+    fn is_enough(self, wanted: Self) -> bool {
+        let has_names = wanted.facets.is_none() || self.facets == wanted.facets;
+        self.sorting == wanted.sorting && has_names
+    }
+}
+
+/// Every item of a place in its order, and the names to pick, if they were asked for.
+struct Arranged {
+    list: List,
+    table: Option<Table>,
+    manner: Manner,
+}
+
+impl Arranged {
+    /// As it comes.
+    fn plain(list: List) -> Self {
+        Self {
+            list,
+            table: None,
+            manner: Manner::default(),
+        }
+    }
+}
+
+/// As [`Results`].
+struct Opened {
+    what: Arranged,
+    note: Option<String>,
+    left_out: Option<String>,
+}
 
 /// Something on its way, which the user knows by `name`.
 struct Loading<K, T> {
@@ -95,13 +141,15 @@ pub enum News {
 
 /// One screenful of choices.
 struct Listing {
+    all: Arranged,
+    /// What is left of it by what is picked.
     list: List,
+    narrowing: Narrowing,
     /// The selected item, wherever it is on screen. Until the user selects one at the top,
-    /// it is the first row, whatever arrives there.
+    /// or while it is left out, it is the first row, whatever arrives there.
     selected: Option<usize>,
     /// What was searched only in part, if anything.
     note: Option<String>,
-    sorting: Sorting,
 }
 
 /// What to draw, but for the [`rows`](crate::Session::rows).
@@ -114,6 +162,8 @@ pub struct View {
     pub is_top: bool,
     /// How many rows there are, which may be very many.
     pub len: usize,
+    /// How many there would be with nothing picked.
+    pub total: usize,
     /// The selected row, if there are any.
     pub selected: Option<usize>,
     /// The order asked for, if not that of the place itself.
@@ -127,8 +177,7 @@ impl Browser {
     /// Starts at the top level, where nothing is before [`prepare`](Self::prepare).
     pub fn new(collections: Vec<Box<dyn Collection>>, unticked: &[String]) -> Self {
         let sources = Sources::new(collections, unticked);
-        let mut top = Listing::new(sources.top(), None, None);
-        top.selected = None;
+        let top = Listing::top(Arranged::plain(sources.top()));
         Self {
             trail: vec![top],
             sources,
@@ -137,6 +186,8 @@ impl Browser {
             is_asked: false,
             tune: None,
             order: None,
+            picks: Picks::default(),
+            has_facets: false,
             sorted: None,
             gathering: None,
             gathered: None,
@@ -182,8 +233,7 @@ impl Browser {
         self.sources.tick_only(source);
         self.opening = None;
         self.trail.truncate(1);
-        self.trail[0] = Listing::new(List::new(Place::Top, vec![]), None, None);
-        self.trail[0].selected = None;
+        self.trail[0] = Listing::top(Arranged::plain(List::new(Place::Top, vec![])));
         self.show_top();
     }
 
@@ -192,10 +242,25 @@ impl Browser {
     fn show_top(&mut self) {
         self.gathered = None;
         if self.ticked_members().is_empty() {
-            self.trail[0].replace(self.sources.top(), None);
-            self.keep_sorted();
+            self.show_listed();
         }
         self.keep_gathered();
+    }
+
+    /// Shows the top without any tune from the finder.
+    fn show_listed(&mut self) {
+        let top = Arranged::plain(self.sources.top());
+        if self.lacks_names(&top) {
+            self.gather(move || top.list);
+            return;
+        }
+        self.replace_top(top);
+        self.keep_sorted();
+    }
+
+    fn replace_top(&mut self, top: Arranged) {
+        let picks = self.in_force();
+        self.trail[0].replace(top, &picks);
     }
 
     /// The ticked sources that are searched as one.
@@ -220,15 +285,17 @@ impl Browser {
         if self.gathering.is_some() || !self.is_outdated() {
             return;
         }
+        let (members, listed) = (self.ticked_members(), self.sources.top());
+        self.gather(move || everything(finder.as_ref(), &members, &listed));
+    }
+
+    /// Starts to arrange what is at the top, instead of anything else for it.
+    fn gather(&mut self, all: impl FnOnce() -> List + Send + 'static) {
         let basis = (self.sources.ticked(), self.sources.edition());
         self.gathered = Some(basis.clone());
-        let (members, listed) = (self.ticked_members(), self.sources.top());
         let collections = Arc::clone(self.sources.collections());
-        let sorting = self.sorting();
-        let task = Task::start(move || {
-            let all = everything(finder.as_ref(), &members, &listed);
-            Ok(arrange(&collections, &all, sorting))
-        });
+        let (sorting, manner) = (self.sorting(), self.manner());
+        let task = Task::start(move || Ok(arrange(&collections, &all(), manner)));
         self.gathering = Some(Gathering {
             basis,
             sorting,
@@ -246,11 +313,13 @@ impl Browser {
         // Or the rows would jump back to an order that the user has left.
         let order = |sorting: Sorting| sorting.map(|(order, _)| order);
         if order(sorting) != order(self.sorting()) {
-            self.gathered = None;
+            self.show_top();
             return None;
         }
         match result {
-            Ok(list) => self.trail[0].replace(list, sorting),
+            // The next one will have the names.
+            Ok(top) if self.lacks_names(&top) => self.show_top(),
+            Ok(top) => self.replace_top(top),
             Err(why) => return Some(News::Problem(format!("Could not list: {why}"))),
         }
         None
@@ -291,9 +360,90 @@ impl Browser {
         self.keep_sorted();
     }
 
-    /// What is on screen.
-    pub fn list(&self) -> &List {
-        &self.here().list
+    /// Whether the user can pick by facets. If not, everything is there.
+    pub fn show_facets(&mut self, is_on: bool) {
+        if self.has_facets != is_on {
+            self.has_facets = is_on;
+            self.narrow();
+            self.keep_sorted();
+        }
+    }
+
+    /// Leaves only the tunes that have what is picked.
+    fn narrow(&mut self) {
+        let picks = self.in_force();
+        for listing in &mut self.trail {
+            listing.narrow(&picks);
+        }
+    }
+
+    /// Whether nobody knows yet what is to be left out of `all`.
+    fn lacks_names(&self, all: &Arranged) -> bool {
+        self.has_facets && all.manner.facets.is_none()
+    }
+
+    /// Nothing may be left out while the user cannot see why.
+    fn in_force(&self) -> Picks {
+        match self.has_facets {
+            true => self.picks.clone(),
+            false => Picks::default(),
+        }
+    }
+
+    /// `None` where there are no names to pick, or not yet.
+    pub fn facet(&self, facet: Facet) -> Option<FacetView> {
+        let here = self.here();
+        let has_names = self.has_facets && here.all.table.is_some();
+        has_names.then(|| here.narrowing.view(facet))
+    }
+
+    /// Those of `rows` that there are.
+    pub fn names(&self, facet: Facet, rows: Range<usize>) -> Vec<Name> {
+        let here = self.here();
+        let table = here.all.table.as_ref().filter(|_| self.has_facets);
+        table.map_or_else(Vec::new, |it| it.names(&here.narrowing, facet, rows))
+    }
+
+    /// Picks the name in `row`, or the last one if there are fewer.
+    pub fn pick(&mut self, facet: Facet, row: usize) {
+        let Some(view) = self.facet(facet) else {
+            return;
+        };
+        let row = row.min(view.len - 1);
+        if row != view.selected {
+            let name = self.names(facet, row..row + 1).pop();
+            self.pick_name(facet, name.unwrap_or_default());
+        }
+    }
+
+    /// Picks all of every facet, also where a pick is not in force for now.
+    pub fn pick_all(&mut self) {
+        self.picks = Picks::default();
+        self.narrow();
+    }
+
+    /// Picks the first name that starts with `text`, in any case, if there is any.
+    pub fn jump(&mut self, facet: Facet, text: &str) -> bool {
+        let here = self.here();
+        let table = here.all.table.as_ref().filter(|_| self.has_facets);
+        let name = table.and_then(|it| it.starting_with(&here.narrowing, facet, text));
+        let Some(name) = name else {
+            return false;
+        };
+        self.pick_name(facet, name);
+        true
+    }
+
+    fn pick_name(&mut self, facet: Facet, name: Name) {
+        self.picks[facet as usize] = name;
+        self.narrow();
+    }
+
+    /// What is on screen, for the music to follow. `None` while it may have more than it
+    /// should.
+    pub fn list(&self) -> Option<&List> {
+        let here = self.here();
+        (!self.lacks_names(&here.all)).then_some(&here.list)
     }
 
     /// How to sort `order` by all that is known now.
@@ -306,22 +456,30 @@ impl Browser {
         self.sorting_by(self.order)
     }
 
+    /// How places should be shown now.
+    fn manner(&self) -> Manner {
+        Manner {
+            sorting: self.sorting(),
+            facets: self.has_facets.then(|| self.sources.edition()),
+        }
+    }
+
     /// Sorts what is on screen again if something has changed. One at a time, as the
     /// user may be quicker; the next [`poll`](Self::poll) catches up.
     fn keep_sorted(&mut self) {
-        let here = self.here();
-        let sorting = self.sorting();
-        if here.sorting == sorting || self.sorted.is_some() {
+        let all = &self.here().all;
+        let manner = self.manner();
+        if all.manner.is_enough(manner) || self.sorted.is_some() {
             return;
         }
-        let list = here.list.clone();
+        let list = all.list.clone();
         let collections = Arc::clone(self.sources.collections());
         let unsorted = list.clone();
         self.sorted = Some(Resorting {
             list,
-            sorting,
+            manner,
             task: Some(Task::start(move || {
-                Ok(arrange(&collections, &unsorted, sorting))
+                Ok(arrange(&collections, &unsorted, manner))
             })),
         });
     }
@@ -375,12 +533,15 @@ impl Browser {
         work: impl FnOnce() -> io::Result<Results> + Send + 'static,
     ) {
         if self.opening.as_ref().is_none_or(|it| it.what != what) {
-            let sorting = self.sorting();
+            let manner = self.manner();
             let collections = Arc::clone(self.sources.collections());
             let task = Task::start(move || {
-                let mut results = work()?;
-                results.list = arrange(&collections, &results.list, sorting);
-                Ok((results, sorting))
+                let results = work()?;
+                Ok(Opened {
+                    what: arrange(&collections, &results.list, manner),
+                    note: results.note,
+                    left_out: results.left_out,
+                })
             });
             self.opening = Some(Loading { what, name, task });
         }
@@ -413,8 +574,9 @@ impl Browser {
     pub fn follow(&mut self, from: &Track, to: &Track) {
         let here = self.here_mut();
         if let Some(item) = here.list.position(from)
-            && here.selected_item() == Some(item)
+            && here.selected.or_else(|| here.selected_item()) == Some(item)
             && let Some(item) = here.list.position(to)
+            && here.list.arrangement().row_of(item).is_some()
         {
             here.selected = Some(item);
         }
@@ -441,8 +603,8 @@ impl Browser {
     /// As if the user had opened an empty folder here.
     #[cfg(test)]
     pub fn show_folder(&mut self, place: Place) {
-        let list = List::new(place, vec![]);
-        self.trail.push(Listing::new(list, None, None));
+        let list = Arranged::plain(List::new(place, vec![]));
+        self.trail.push(Listing::new(list, None, &Picks::default()));
     }
 
     #[cfg(test)]
@@ -490,15 +652,22 @@ impl Browser {
     /// Shows the new order, unless the user is elsewhere by now.
     fn poll_sorted(&mut self) -> Option<News> {
         let result = take_done(&mut self.sorted.as_mut()?.task)?;
-        let Resorting { list, sorting, .. } = self.sorted.take()?;
+        let Resorting { list, manner, .. } = self.sorted.take()?;
+        if result.as_ref().is_ok_and(|all| self.lacks_names(all)) {
+            return None;
+        }
+        let picks = self.in_force();
         let here = self.here_mut();
         if !here.list.shares_items(&list) {
             return None;
         }
         // Even if it failed, or it would be tried for ever.
-        here.sorting = sorting;
+        here.all.manner = manner;
         match result {
-            Ok(list) => here.list = list,
+            Ok(all) => {
+                here.all = all;
+                here.narrow(&picks);
+            }
             Err(why) => return Some(News::Problem(format!("Could not sort: {why}"))),
         }
         None
@@ -515,6 +684,7 @@ impl Browser {
     }
 
     fn poll_opening(&mut self) -> Option<News> {
+        let name = self.opening.as_ref()?.name.clone();
         let (place, results) = match self.opening.take()?.poll() {
             Ok(arrived) => arrived,
             Err(opening) => {
@@ -522,45 +692,65 @@ impl Browser {
                 return None;
             }
         };
+        let (place, results) = match results {
+            Ok(opened) if self.lacks_names(&opened.what) => {
+                self.opening = Some(self.with_names(place, name, opened));
+                return None;
+            }
+            results => (place, results),
+        };
         if let Place::Folder { collection, .. } = place {
             self.sources.opened(collection);
         }
         let problem = match (results, place) {
-            (Ok((results, sorting)), _) => self
-                .show(results, sorting)
-                .map(|it| format!("Not searched: {it}")),
+            (Ok(opened), _) => self.show(opened).map(|it| format!("Not searched: {it}")),
             (Err(why), place @ Place::Results { .. }) => self.show_none(place, &why),
             (Err(why), _) => Some(format!("Could not open: {why}")),
         };
         problem.map(News::Problem)
     }
 
+    /// What was `opened` while nobody wanted its names, with them.
+    fn with_names(&self, what: Place, name: String, opened: Opened) -> Loading<Place, Opened> {
+        let manner = self.manner();
+        let collections = Arc::clone(self.sources.collections());
+        let task = Task::start(move || {
+            Ok(Opened {
+                what: arrange(&collections, &opened.what.list, manner),
+                ..opened
+            })
+        });
+        Loading { what, name, task }
+    }
+
     /// Tells what was left out.
-    fn show(&mut self, results: Results, sorting: Sorting) -> Option<String> {
-        let Results {
-            list,
+    fn show(&mut self, opened: Opened) -> Option<String> {
+        let Opened {
+            what,
             note,
             left_out,
-        } = results;
+        } = opened;
         // New results take the place of old ones.
-        if self.is_repeat(list.place()) {
+        if self.is_repeat(what.list.place()) {
             // It is no news then.
             let left_out = left_out.map(|it| format!("Not searched: {it}"));
-            self.renew(list, left_out.or(note), sorting);
+            self.renew(what, left_out.or(note));
             return None;
         }
-        if matches!(list.place(), Place::Results { .. }) {
+        if matches!(what.list.place(), Place::Results { .. }) {
             self.close_search();
         }
-        self.trail.push(Listing::new(list, note, sorting));
+        let picks = self.in_force();
+        self.trail.push(Listing::new(what, note, &picks));
         left_out
     }
 
     /// Shows other results in the same place.
-    fn renew(&mut self, list: List, note: Option<String>, sorting: Sorting) {
+    fn renew(&mut self, what: Arranged, note: Option<String>) {
+        let picks = self.in_force();
         let here = self.here_mut();
         here.note = note;
-        here.replace(list, sorting);
+        here.replace(what, &picks);
     }
 
     /// Whether `place` has the results on screen, searched again because of a tick. Going
@@ -573,7 +763,7 @@ impl Browser {
     fn show_none(&mut self, place: Place, why: &io::Error) -> Option<String> {
         if self.is_repeat(&place) {
             let note = format!("Not searched: {why}");
-            self.renew(List::new(place, vec![]), Some(note), None);
+            self.renew(Arranged::plain(List::new(place, vec![])), Some(note));
             return None;
         }
         Some(format!("Search is not available: {why}"))
@@ -637,6 +827,7 @@ impl Browser {
             },
             is_top: matches!(here.list.place(), Place::Top),
             len: here.list.len(),
+            total: here.all.list.len(),
             selected: here.selected_row(),
             order: self.order,
             note: here.note.clone(),
@@ -754,15 +945,42 @@ impl Browser {
 }
 
 impl Listing {
-    fn new(list: List, note: Option<String>, sorting: Sorting) -> Self {
+    fn new(all: Arranged, note: Option<String>, picks: &Picks) -> Self {
         let mut listing = Self {
-            list,
-            selected: None,
             note,
-            sorting,
+            ..Self::top(all)
         };
+        listing.narrow(picks);
         listing.select(0);
         listing
+    }
+
+    /// With nothing selected by the user yet, and nothing left out.
+    fn top(all: Arranged) -> Self {
+        Self {
+            list: all.list.clone(),
+            all,
+            narrowing: Narrowing::default(),
+            selected: None,
+            note: None,
+        }
+    }
+
+    /// Leaves only what has the `picks`, as far as there is any.
+    fn narrow(&mut self, picks: &Picks) {
+        let list = &self.all.list;
+        let Some(table) = &self.all.table else {
+            self.list = list.clone();
+            return;
+        };
+        self.narrowing = table.narrow(picks);
+        self.list = match self.narrowing.is_all() {
+            true => list.clone(),
+            false => {
+                let has = |item| self.narrowing.has(table, item);
+                list.arranged(list.arrangement().only(has))
+            }
+        };
     }
 
     fn select(&mut self, row: usize) {
@@ -770,32 +988,57 @@ impl Listing {
     }
 
     fn selected_item(&self) -> Option<usize> {
-        self.selected.or_else(|| self.list.arrangement().item(0))
+        let arrangement = self.list.arrangement();
+        let selected = self.selected;
+        let selected = selected.filter(|item| arrangement.row_of(*item).is_some());
+        selected.or_else(|| arrangement.item(0))
     }
 
     fn selected_row(&self) -> Option<usize> {
         self.list.arrangement().row_of(self.selected_item()?)
     }
 
-    /// Shows another `list` of the same place. The selection stays on its item, or else
+    /// Shows something else of the same place. The selection stays on its item, or else
     /// where it was.
-    fn replace(&mut self, list: List, sorting: Sorting) {
+    fn replace(&mut self, all: Arranged, picks: &Picks) {
         let row = self.selected_row();
-        let track = row.and_then(|row| self.list.item(row));
-        let moved = track.and_then(|it| list.find(it));
-        let is_moved = self.selected.is_some();
-        (self.list, self.sorting) = (list, sorting);
-        if is_moved {
+        let selected = self.selected.and_then(|item| self.list.items().nth(item));
+        let moved = selected.and_then(|it| all.list.find(it));
+        self.all = all;
+        self.narrow(picks);
+        if self.selected.is_some() {
             let nearest = row.map(|row| self.list.arrangement().nearest(row));
             self.selected = moved.or(nearest);
         }
     }
 }
 
-/// `list` in another order. May be slow, as it looks up every item.
-fn arrange(collections: &[Box<dyn Collection>], list: &List, sorting: Sorting) -> List {
-    let rows = list.items().map(|item| describe(collections, item));
-    list.arranged(Arrangement::sorted(rows, sorting.map(|(order, _)| order)))
+/// `list` in another manner. May be slow, as it looks up every item.
+fn arrange(collections: &[Box<dyn Collection>], list: &List, manner: Manner) -> Arranged {
+    // Folders are of sources without an index, which know nothing of what is in them.
+    let is_folder = matches!(list.place(), Place::Folder { .. });
+    let mut builder = (manner.facets.is_some() && !is_folder).then(Builder::default);
+    let has_names = builder.is_some();
+    let rows = list.items().map(|item| {
+        let row = describe(collections, item);
+        if let Some(builder) = &mut builder {
+            builder.add(&row);
+        }
+        row
+    });
+    let order = manner.sorting.map(|(order, _)| order);
+    let arrangement = match order {
+        None if has_names => {
+            rows.for_each(drop);
+            Arrangement::plain(list.items().len())
+        }
+        _ => Arrangement::sorted(rows, order),
+    };
+    Arranged {
+        list: list.arranged(arrangement),
+        table: builder.map(Builder::finish),
+        manner,
+    }
 }
 
 /// Every tune of these `members`, each once, and what is `listed` of other sources and of
@@ -1564,6 +1807,25 @@ mod tests {
         top_has_what_was_found: [] => ["found*", "one*"];
         top_of_indexes_in_part: [gap(0, false), gap(1, false)] => ["found*", "one*"];
         top_without_an_index: [gap(1, true)] => ["found*", "one*", "one*"];
+    }
+
+    // Invariant: what was gathered without names never shows in place of what is picked.
+    #[test]
+    fn gathering_while_hidden_keeps_the_picks() {
+        let hits = [(0, "a by X"), (1, "b by Y")];
+        let (mut browser, _) = browser_with(&hits, &[]);
+        browser.show_facets(true);
+        prepare(&mut browser);
+        settle(&mut browser);
+        assert!(browser.jump(Facet::Author, "Y"));
+        browser.show_facets(false);
+        browser.tick(0, true);
+        browser.show_facets(true);
+        for _ in 0..50 {
+            browser.poll();
+            assert_eq!(browser.view().len, 1);
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     // Invariant: a search names every collection that it left out.

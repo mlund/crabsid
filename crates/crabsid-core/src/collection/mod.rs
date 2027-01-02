@@ -504,7 +504,12 @@ pub mod testing {
 
         fn describe(&self, path: &str) -> Option<Details> {
             let name = Entry::at(path, Kind::Tune).name;
-            let after = |mark| name.split_once(mark).map(|(_, rest)| rest.to_string());
+            let after = |mark| {
+                let (_, rest) = name.split_once(mark)?;
+                let ends = [" by ", " in ", "."].into_iter();
+                let end = ends.filter_map(|it| rest.find(it)).min();
+                Some(rest[..end.unwrap_or(rest.len())].to_string())
+            };
             self.gate.2.fetch_add(1, Ordering::SeqCst);
             self.is_ready().then(|| Details {
                 title: format!("{name}*"),

@@ -520,7 +520,7 @@ fn rows_tell_what_is_known() {
     let expected = Row {
         album: None,
         title: "0 long x by me.mod*".into(),
-        author: Some("me.mod".into()),
+        author: Some("me".into()),
         about: None,
         format: Some("mod".into()),
         length: Some(Shelf::LENGTH * 2),

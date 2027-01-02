@@ -6,7 +6,7 @@
 use crossterm::event::KeyCode;
 use std::io;
 
-use super::app::{App, Popup};
+use super::app::{App, Focus, Popup};
 
 pub enum KeyHandled {
     Consumed(Option<io::Result<()>>),
@@ -15,26 +15,30 @@ pub enum KeyHandled {
 
 /// Processes key input, returning Some to exit the app.
 pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
-    // Save confirmation needs Y/N before other keys work
-    if matches!(app.popup, Popup::SaveConfirm) {
-        return handle_save_confirm(app, key);
-    }
-
     match handle_popups(app, key) {
         KeyHandled::Consumed(res) => return res,
         KeyHandled::PassThrough => {}
     }
 
+    if let (Focus::Names(_), KeyCode::Char(letter)) = (app.focus, key)
+        && letter.is_alphanumeric()
+    {
+        app.type_name(letter);
+        return None;
+    }
+
     match key {
-        KeyCode::Char('q') if app.request_quit() => return Some(Ok(())),
+        KeyCode::Char('q') => app.request_quit(),
         KeyCode::Esc => app.cancel(),
         KeyCode::Char(' ') => app.session.toggle_pause(),
         KeyCode::Char('s') => app.session.cycle_hardware(),
         KeyCode::Char('c') => app.open_color_picker(),
         KeyCode::Char('v') => app.next_visual(),
+        KeyCode::Char('b') => app.toggle_columns(),
         KeyCode::Char('h' | '?') => app.show_help(),
         KeyCode::Char('r') => app.refresh_collections(),
         KeyCode::Tab => app.switch_focus(),
+        KeyCode::BackTab => app.switch_focus_back(),
         KeyCode::Char('/') => app.start_search(),
         KeyCode::Char('x') => app.toggle_source(),
         KeyCode::Char('o') => app.sort_by_next_column(),
@@ -46,9 +50,13 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
 
         KeyCode::Up | KeyCode::Char('k') => app.browser_prev(),
         KeyCode::Down | KeyCode::Char('j') => app.browser_next(),
+        KeyCode::Char('*') => app.clear_filters(),
+        KeyCode::Home => app.clear_column(),
         KeyCode::PageUp => app.page_up(),
         KeyCode::PageDown => app.page_down(),
-        KeyCode::Left => app.browser_back(),
+        KeyCode::Left if app.focus == Focus::List => app.browser_back(),
+        KeyCode::Left => app.move_sideways(-1),
+        KeyCode::Right => app.move_sideways(1),
         KeyCode::Enter => app.load_selected(),
         KeyCode::Char('a') => app.add_current_to_playlist(),
         KeyCode::Backspace => handle_backspace(app),
@@ -62,6 +70,7 @@ fn handle_popups(app: &mut App, key: KeyCode) -> KeyHandled {
     match app.popup {
         Popup::Search(_) => KeyHandled::Consumed(handle_search_popup(app, key)),
         Popup::SaveConfirm => KeyHandled::Consumed(handle_save_confirm(app, key)),
+        Popup::Quit => KeyHandled::Consumed(handle_quit(app, key)),
         Popup::Help | Popup::Error(_) => {
             app.close_popup();
             KeyHandled::Consumed(None)
@@ -106,6 +115,11 @@ fn handle_save_confirm(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
             None
         }
     }
+}
+
+fn handle_quit(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
+    app.close_popup();
+    matches!(key, KeyCode::Char('y' | 'Y') | KeyCode::Enter).then_some(Ok(()))
 }
 
 fn handle_backspace(app: &mut App) {

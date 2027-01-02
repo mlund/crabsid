@@ -17,16 +17,6 @@ use ratatui::{
 
 /// The keys, or what is more urgent.
 pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
-    const KEYS: [(&str, &str); 8] = [
-        ("h", "Help"),
-        ("Tab", "Switch"),
-        ("x", "Tick"),
-        ("/", "Search"),
-        ("o", "Sort"),
-        ("v", "Visual"),
-        ("a", "Add"),
-        ("q", "Quit"),
-    ];
     let scheme = app.scheme();
     let key = Style::default().fg(scheme.accent).bold();
     let quiet = Style::default().fg(scheme.text_secondary);
@@ -45,11 +35,66 @@ pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
         frame.render_widget(Line::styled(format!(" {news}"), quiet), area);
         return;
     }
-    let spans = KEYS.iter().flat_map(|(name, what)| {
+    let mut left = usize::from(area.width);
+    let keys = keys(app).into_iter().map(|(name, what)| {
         let name = Span::styled(format!(" {name}"), key);
         [name, Span::styled(format!(" {what} "), quiet)]
     });
+    let fits = |spans: &[Span; 2]| {
+        let width = spans.iter().map(Span::width).sum();
+        let rest = left.checked_sub(width);
+        left = rest.unwrap_or(0);
+        rest.is_some()
+    };
+    let spans = keys.take_while(fits).flatten();
     frame.render_widget(Line::from_iter(spans), area);
+}
+
+type Key = (&'static str, &'static str);
+
+/// What to press here, the most useful first, as there may not be room for all.
+fn keys(app: &App) -> Vec<Key> {
+    const HELP: Key = ("?", "Help");
+    const TAB: Key = ("Tab", "Switch");
+    const SEARCH: Key = ("/", "Search");
+    const QUIT: Key = ("q", "Quit");
+    let (next, last) = match app.shows_names() {
+        true => (("Shift+Tab", "Filters"), Some(TAB)),
+        false => (TAB, None),
+    };
+    let here = match app.focus {
+        Focus::Side => vec![
+            HELP,
+            TAB,
+            ("x", "Tick"),
+            ("Enter", "Show only this"),
+            SEARCH,
+            QUIT,
+        ],
+        Focus::Names(_) => vec![
+            HELP,
+            ("a-z", "Find a name"),
+            ("Home", "All"),
+            ("\u{2190}\u{2192}", "Column"),
+            ("Enter", "List"),
+            SEARCH,
+            TAB,
+        ],
+        Focus::List => {
+            let others = [
+                ("o", "Sort"),
+                ("a", "Add"),
+                ("b", "Columns"),
+                QUIT,
+                ("v", "Visual"),
+            ];
+            let others = others.into_iter().chain(last);
+            [HELP, next, SEARCH].into_iter().chain(others).collect()
+        }
+    };
+    let search = app.query().map(|_| ("Esc", "Clear search"));
+    let filters = (!app.filters().is_empty()).then_some(("*", "Clear filters"));
+    search.into_iter().chain(filters).chain(here).collect()
 }
 
 fn draw_color_scheme_popup(frame: &mut Frame, app: &App) {
@@ -96,18 +141,12 @@ pub fn draw_popup(frame: &mut Frame, app: &App) {
         Popup::Error(msg) => (" Error ", vec![Line::from(msg.as_str())], false),
         Popup::SaveConfirm => (
             " Save Playlist? ",
-            vec![
-                Line::from(""),
-                Line::from("  Save changes before quitting?"),
-                Line::from(""),
-                Line::from(vec![
-                    Span::raw("    "),
-                    Span::styled("Y", Style::default().fg(scheme.accent).bold()),
-                    Span::raw("/Enter = Save    "),
-                    Span::styled("N", Style::default().fg(scheme.title).bold()),
-                    Span::raw(" = Discard"),
-                ]),
-            ],
+            question("Save changes before quitting?", ["Save", "Discard"], scheme),
+            true,
+        ),
+        Popup::Quit => (
+            " Quit? ",
+            question("Quit CrabSID?", ["Quit", "Stay"], scheme),
             true,
         ),
     };
@@ -128,6 +167,26 @@ pub fn draw_popup(frame: &mut Frame, app: &App) {
 
     let para = Paragraph::new(content).block(block);
     frame.render_widget(para, area);
+}
+
+/// With what yes and no mean.
+fn question(
+    text: &'static str,
+    [yes, no]: [&'static str; 2],
+    scheme: &ColorScheme,
+) -> Vec<Line<'static>> {
+    vec![
+        Line::default(),
+        Line::from(format!("  {text}")),
+        Line::default(),
+        Line::from(vec![
+            Span::raw("    "),
+            Span::styled("Y", Style::default().fg(scheme.accent).bold()),
+            Span::raw(format!("/Enter = {yes}    ")),
+            Span::styled("N", Style::default().fg(scheme.title).bold()),
+            Span::raw(format!(" = {no}")),
+        ]),
+    ]
 }
 
 fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
@@ -157,12 +216,16 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("1-9", "Subsong", "Enter", "Open/play"),
         row!("+/-", "Next/prev", "←/BS", "Parent dir"),
         row!("s", "Hardware", "/", "Search"),
-        row!("v", "Visual", "Tab", "List/sources"),
+        row!("v", "Visual", "Tab/⇧", "Other panel"),
         row!("c", "Colors", "BS", "Remove item"),
         row!("a", "Add to list", "o/O", "Sort/reverse"),
         row!("r", "Refresh", "x", "Tick source"),
-        row!("", "", "Pg↑↓", "Move a page"),
-        row!("", "", "Esc", "Stop loading"),
+        row!("b", "Columns", "Pg↑↓", "Move a page"),
+        row!("", "", "←→", "Next column"),
+        row!("", "", "a-z", "Find a name"),
+        row!("", "", "Home", "All names"),
+        row!("", "", "*", "Clear filters"),
+        row!("", "", "Esc", "Clear search"),
         Line::from("─────────────────┴─────────────────"),
         Line::from(vec![
             Span::styled(" h/?", key),

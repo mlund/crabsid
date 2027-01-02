@@ -159,7 +159,8 @@ impl Item {
     }
 }
 
-/// What is in a place, in the order on screen. Copies share the items.
+/// What is in a place, in the order on screen, where some may be left out. Copies share the
+/// items.
 #[derive(Clone)]
 pub struct List {
     place: Place,
@@ -200,16 +201,17 @@ impl List {
         &self.arrangement
     }
 
+    /// How many are on screen.
     pub fn len(&self) -> usize {
-        self.items.len()
+        self.arrangement.len()
     }
 
-    /// What is here, in the order that it has by itself.
+    /// All there are, in the order that they have by themselves.
     pub fn items(&self) -> impl ExactSizeIterator<Item = &Item> {
         self.items.iter()
     }
 
-    /// The same in another order.
+    /// The same in another order, or only some of it.
     pub fn arranged(&self, arrangement: Arrangement) -> Self {
         Self {
             arrangement,
@@ -217,7 +219,7 @@ impl List {
         }
     }
 
-    /// Whether it is the same in the same order.
+    /// Whether both show the same in the same order.
     pub fn is(&self, other: &Self) -> bool {
         self.shares_items(other) && self.arrangement == other.arrangement
     }
@@ -252,7 +254,7 @@ impl List {
         (item.entry.kind == Kind::Tune).then(|| item.track())
     }
 
-    /// Where exactly this tune is, or a copy of it.
+    /// Where exactly this tune is, or a copy of it, if it is on screen.
     pub fn row_of(&self, track: &Track) -> Option<usize> {
         let item = self.items.iter().position(|item| item.is(track));
         let item = item.or_else(|| self.copy_of(track))?;

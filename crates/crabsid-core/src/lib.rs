@@ -67,6 +67,7 @@ mod audio;
 mod browser;
 mod collection;
 mod engine;
+mod facets;
 mod list;
 mod platform;
 mod player;
@@ -83,6 +84,7 @@ pub use audio::{AudioOutput, AudioStream};
 pub use browser::View;
 pub use collection::{Archive, KeptBy, Kind};
 pub use engine::{EngineError, Frame, Trace, TuneInfo, Voice, VoiceGroup, Voices};
+pub use facets::{Facet, FacetView, Name};
 pub use platform::Settings as PlatformSettings;
 #[cfg(feature = "amiga")]
 pub use platform::amiga_judge;
