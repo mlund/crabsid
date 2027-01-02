@@ -952,3 +952,18 @@ fn tab_skips_hidden_columns() {
         assert_eq!(app.focus, focus);
     }
 }
+
+// Invariant: a name has all of its column but a gap before the line.
+#[test]
+fn long_names_are_cut_at_the_gap() {
+    const FITS: &str = "0 a by Abcdefghijklmnopq";
+    const LONGER: &str = "0 b by Bcdefghijklmnopqrs";
+    let app = with_columns(vec![Shelf::with_index("Shelf", &[FITS, LONGER])], 80, 24);
+    let screen = screen(&app, 80, 24);
+    for name in ["Abcdefghijklmnopq", "Bcdefghijklm\u{2026}pqrs"] {
+        assert!(
+            screen.contains(&format!("\u{2502}  {name} \u{2502}")),
+            "{screen}"
+        );
+    }
+}
