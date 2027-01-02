@@ -3,7 +3,7 @@
 
 //! The columns of names above the list, to narrow it by.
 
-use super::areas::{GAP, MARK, cut_left, cut_top};
+use super::areas::{Areas, GAP, MARK, cut_top};
 use super::list::window;
 use super::shortened;
 use crate::tui::app::{App, Focus};
@@ -16,19 +16,13 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-pub fn draw_names(frame: &mut Frame, area: Rect, app: &App) {
-    for facet in Facet::ALL {
-        draw_column(frame, column(area, facet), app, facet);
+pub fn draw_names(frame: &mut Frame, areas: &Areas, app: &App) {
+    if areas.names.is_empty() {
+        return;
     }
-}
-
-/// The part of the `area` for the names of `facet`.
-pub fn column(area: Rect, facet: Facet) -> Rect {
-    let size = |it: usize| u16::try_from(it).unwrap_or(1);
-    let width = area.width / size(Facet::ALL.len());
-    let mut rest = area;
-    cut_left(&mut rest, width * size(facet as usize));
-    cut_left(&mut rest, width)
+    for (facet, area) in Facet::ALL.into_iter().zip(areas.names()) {
+        draw_column(frame, area, app, facet);
+    }
 }
 
 /// The names of one `facet`, or only its heading until they are here.

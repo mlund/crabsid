@@ -18,7 +18,7 @@ use areas::Areas;
 #[cfg(test)]
 pub use list::order_name;
 use list::{Content, draw_list, draw_remarks};
-use names::{column, draw_names};
+use names::draw_names;
 use player::draw_player;
 use popups::{draw_footer, draw_popup};
 use ratatui::{
@@ -57,7 +57,7 @@ pub fn draw(frame: &mut Frame, app: &App) -> Room {
     draw_visual(frame, &areas, app);
     draw_side(frame, areas.side, app, &sources);
     let content = Content::of(app, &sources);
-    draw_names(frame, areas.names, app);
+    draw_names(frame, &areas, app);
     let list = draw_list(frame, areas.list, app, &content);
     draw_remarks(frame, &areas, &content, scheme);
     draw_footer(frame, areas.footer, app, &sources);
@@ -93,12 +93,11 @@ fn draw_lines(frame: &mut Frame, areas: &Areas, style: Style) {
     }
 }
 
-/// Thickens the lines around the panel in use. There are none at the sides of the window,
-/// nor between the columns of names.
+/// Thickens the lines around the panel in use. There are none at the sides of the window.
 fn draw_focus(frame: &mut Frame, areas: &Areas, app: &App) {
     let panel = match app.focus {
         Focus::Side => areas.side,
-        Focus::Names(facet) => column(areas.names, facet),
+        Focus::Names(facet) => areas.names()[facet as usize],
         Focus::List => areas.list,
     };
     if panel.is_empty() {

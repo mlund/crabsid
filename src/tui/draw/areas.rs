@@ -144,8 +144,26 @@ impl Areas {
         ]
     }
 
-    pub const fn posts(&self) -> [Rect; 2] {
-        [self.beside_search, self.beside_side]
+    pub fn posts(&self) -> [Rect; 4] {
+        let [first, second, _] = self.names().map(|column| Rect {
+            x: column.right(),
+            width: RULE.min(column.width),
+            ..column
+        });
+        [self.beside_search, self.beside_side, first, second]
+    }
+
+    /// A column for each facet, with room for a post after all but the last.
+    pub fn names(&self) -> [Rect; 3] {
+        let mut rest = self.names;
+        let width = rest.width.saturating_sub(2 * RULE) / 3;
+        let mut column = || {
+            let column = cut_left(&mut rest, width);
+            cut_left(&mut rest, RULE);
+            column
+        };
+        let (first, second) = (column(), column());
+        [first, second, rest]
     }
 }
 
@@ -333,13 +351,13 @@ mod tests {
             search,
             visual,
             side,
-            names,
             list,
             footer,
             ..
         } = *areas;
-        let panels = [name, facts, search, visual, side, names, list, footer];
-        let all = panels.into_iter().chain(areas.rules()).chain(areas.posts());
+        let panels = [name, facts, search, visual, side, list, footer];
+        let panels = panels.into_iter().chain(areas.names());
+        let all = panels.chain(areas.rules()).chain(areas.posts());
         all.filter(|area| !area.is_empty()).collect()
     }
 

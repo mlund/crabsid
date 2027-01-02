@@ -740,14 +740,14 @@ fn columns_are_above_the_list() {
     let screen = trimmed(&app, 80, 24);
     let lines: Vec<_> = screen.lines().skip(7).take(8).collect();
     let expected = [
-        " SOURCES         \u{2503}  Format (2)          Author (2)          Album (1)",
-        " [x] Shelf       \u{2503}  All                 All                 All",
-        "                 \u{2503}> mod                 Ann                 (none)",
-        " Playlist (0)    \u{2503}  sid                 Bob                 Game",
-        "                 \u{2503}",
-        "                 \u{2521}\u{2501}",
-        "                 \u{2502}  Album        Author       Title",
-        "                 \u{2502}               Ann          0 a by Ann.mod*",
+        " SOURCES         ┃  Format (2)        ┃  Author (2)        │  Album (1)",
+        " [x] Shelf       ┃  All               ┃  All               │  All",
+        "                 ┃> mod               ┃  Ann               │  (none)",
+        " Playlist (0)    ┃  sid               ┃  Bob               │  Game",
+        "                 ┃                    ┃                    │",
+        "                 ┡━━━━━━━━━━━━━━━━━━━━┹────────────────────┴────────",
+        "                 │  Album        Author       Title",
+        "                 │               Ann          0 a by Ann.mod*",
     ];
     for (line, start) in lines.iter().zip(expected) {
         assert!(line.starts_with(start), "{start}\n{screen}");
@@ -875,17 +875,16 @@ fn columns_are_there_from_the_start() {
 }
 
 macro_rules! focus_tests {
-    ($($name:ident: $tabs:expr => $top:expr, $middle:expr, $bottom:expr;)*) => {$(
+    ($($name:ident: $keys:expr => $top:expr, $middle:expr, $bottom:expr;)*) => {$(
         // Invariant: only the lines around the panel in use are thick.
         #[test]
         fn $name() {
             let mut app = with_columns(named(), 80, 24);
-            press(&mut app, &[KeyCode::Tab; $tabs]);
+            press(&mut app, &$keys);
             let screen = screen(&app, 80, 24);
             // Below the player, below the names, and above the footer.
             let found = [6, 12, 22].map(|line| {
-                let line: String = screen.lines().nth(line).unwrap().chars().skip(15).collect();
-                line.chars().take(24).collect::<String>()
+                screen.lines().nth(line).unwrap()
             });
             assert_eq!(found, [$top, $middle, $bottom], "{screen}");
         }
@@ -893,10 +892,24 @@ macro_rules! focus_tests {
 }
 
 focus_tests! {
-    thick_around_the_list: 0 =>
-        "──┬─────────────────────", "  ┢━━━━━━━━━━━━━━━━━━━━━", "──┺━━━━━━━━━━━━━━━━━━━━━";
-    thick_around_the_side: 1 =>
-        "━━┱─────────────────────", "  ┠─────────────────────", "━━┹─────────────────────";
-    thick_around_a_column: 2 =>
-        "──┲━━━━━━━━━━━━━━━━━━━━─", "  ┡━━━━━━━━━━━━━━━━━━━━─", "──┴─────────────────────";
+    thick_around_the_list: [] =>
+        "─────────────────┬────────────────────┬─────────┴──────────┬────────────────────",
+        "                 ┢━━━━━━━━━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━",
+        "─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
+    thick_around_the_side: [KeyCode::Tab] =>
+        "━━━━━━━━━━━━━━━━━┱────────────────────┬─────────┴──────────┬────────────────────",
+        "                 ┠────────────────────┴────────────────────┴────────────────────",
+        "━━━━━━━━━━━━━━━━━┹──────────────────────────────────────────────────────────────";
+    thick_around_the_first_column: [KeyCode::Tab, KeyCode::Tab] =>
+        "─────────────────┲━━━━━━━━━━━━━━━━━━━━┱─────────┴──────────┬────────────────────",
+        "                 ┡━━━━━━━━━━━━━━━━━━━━┹────────────────────┴────────────────────",
+        "─────────────────┴──────────────────────────────────────────────────────────────";
+    thick_around_the_second_column: [KeyCode::Tab, KeyCode::Tab, KeyCode::Right] =>
+        "─────────────────┬────────────────────┲━━━━━━━━━┷━━━━━━━━━━┱────────────────────",
+        "                 ├────────────────────┺━━━━━━━━━━━━━━━━━━━━┹────────────────────",
+        "─────────────────┴──────────────────────────────────────────────────────────────";
+    thick_around_the_last_column: [KeyCode::Tab, KeyCode::Tab, KeyCode::Right, KeyCode::Right] =>
+        "─────────────────┬────────────────────┬─────────┴──────────┲━━━━━━━━━━━━━━━━━━━━",
+        "                 ├────────────────────┴────────────────────┺━━━━━━━━━━━━━━━━━━━━",
+        "─────────────────┴──────────────────────────────────────────────────────────────";
 }
