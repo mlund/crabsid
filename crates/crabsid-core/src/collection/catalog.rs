@@ -787,7 +787,6 @@ mod tests {
         drop(go);
         let mut browser = Browser::new(collections, &[]).with_finder(finder);
         go_to(&mut browser, 0);
-        assert!(enter(&mut browser).unwrap().is_none());
         for _ in ["browsed to", "found"] {
             let row = browser.rows(0..1, None).remove(0);
             assert_eq!(

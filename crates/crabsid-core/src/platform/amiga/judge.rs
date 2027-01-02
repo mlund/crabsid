@@ -65,6 +65,9 @@ mod tests {
         caches
     }
 
+    /// What its archive is called.
+    const ZANY_GOLF: &str = "Will Harveys Zany Golf - Fulton Douglas";
+
     /// As after a start without a network.
     fn offline(caches: &TempFolder) -> (Box<dyn Collection>, Box<dyn Finder>) {
         let (mut collections, finder) = open(vec![archive(OFFLINE)], Some(caches.path()));
@@ -98,13 +101,7 @@ mod tests {
         let caches = kept(&golf);
         let mut browser = browser(&caches);
         go_to(&mut browser, 0);
-        for folder in [
-            "Game",
-            "Fulton Douglas",
-            "Will Harveys Zany Golf - Fulton Douglas",
-        ] {
-            assert!(choose(&mut browser, folder).is_none());
-        }
+        assert!(choose(&mut browser, ZANY_GOLF).is_none());
         assert_eq!(title(&choose(&mut browser, "mod.golf").unwrap()), "Zany");
         assert!(choose(&mut browser, "Perhaps music").is_none());
         assert_eq!(choose(&mut browser, "a.fp").unwrap().bytes, TEXT);
@@ -118,11 +115,7 @@ mod tests {
         go_to(&mut browser, 0);
         for is_at_top in [true, false] {
             assert_eq!(search(&mut browser, "fulton golf"), None);
-            let expected = (
-                "Will Harveys Zany Golf - Fulton Douglas".into(),
-                Kind::Folder,
-            );
-            assert_eq!(rows(&browser), [expected]);
+            assert_eq!(rows(&browser), [(ZANY_GOLF.into(), Kind::Folder)]);
             assert!(enter(&mut browser).unwrap().is_none());
             assert_eq!(enter(&mut browser).unwrap().unwrap().bytes, TEXT);
             browser.up();
@@ -130,7 +123,7 @@ mod tests {
             browser.close_search();
             assert_eq!(browser.view().is_top, is_at_top);
             if is_at_top {
-                choose(&mut browser, "Game");
+                choose(&mut browser, ZANY_GOLF);
             }
         }
     }

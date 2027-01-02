@@ -135,14 +135,6 @@ impl Arrangement {
         Self::of(items)
     }
 
-    /// Keeps items of the same group together, in the order of the groups.
-    pub fn grouped(&self, groups: impl Iterator<Item = usize>) -> Self {
-        let groups: Vec<_> = groups.collect();
-        let mut items = self.items.to_vec();
-        items.sort_by_key(|item| groups[*item]);
-        Self::of(items)
-    }
-
     /// Adds another item in the last row.
     pub fn push(&mut self) {
         let items = self.items.iter().copied();

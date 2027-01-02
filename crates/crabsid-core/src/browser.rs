@@ -18,7 +18,8 @@ use std::time::Duration;
 
 /// Where the user is among the collections.
 ///
-/// The top level has what is at the top of each ticked source. Search results are a listing
+/// The top level has every tune of the ticked sources, or what is at the top of those that
+/// are not searched as one. Search results are a listing
 /// like any other, so moving, opening and playing on work the same in both.
 ///
 /// Whatever may be slow is only started here; [`poll`](Self::poll) then tells
@@ -39,6 +40,20 @@ pub struct Browser {
     order: Option<Order>,
     /// What is on screen, in its new order.
     sorted: Option<Resorting>,
+    gathering: Option<Gathering>,
+    /// What the top level was last gathered from.
+    gathered: Option<Basis>,
+}
+
+/// What decides what is at the top: the ticked sources, and the edition of what is known.
+type Basis = (Vec<usize>, usize);
+
+/// Every tune for the top level, on its way.
+struct Gathering {
+    basis: Basis,
+    sorting: Sorting,
+    /// Until it is done.
+    task: Option<Task<List>>,
 }
 
 /// A list on screen on its way to another order.
@@ -123,6 +138,8 @@ impl Browser {
             tune: None,
             order: None,
             sorted: None,
+            gathering: None,
+            gathered: None,
         }
     }
 
@@ -165,14 +182,72 @@ impl Browser {
         self.sources.tick_only(source);
         self.opening = None;
         self.trail.truncate(1);
+        self.trail[0] = Listing::new(List::new(Place::Top, vec![]), None, None);
         self.trail[0].selected = None;
         self.show_top();
     }
 
-    /// Takes in what is at the top now. Sorting it may be slow, so that comes later.
+    /// Takes in what is at the top now. Sorting it, or gathering every tune, may be slow,
+    /// so that comes later.
     fn show_top(&mut self) {
-        self.trail[0].replace(self.sources.top(), None);
-        self.keep_sorted();
+        self.gathered = None;
+        if self.ticked_members().is_empty() {
+            self.trail[0].replace(self.sources.top(), None);
+            self.keep_sorted();
+        }
+        self.keep_gathered();
+    }
+
+    /// The ticked sources that are searched as one.
+    fn ticked_members(&self) -> Vec<usize> {
+        let count = self.finder.as_ref().map_or(0, |it| it.members());
+        let mut ticked = self.sources.ticked();
+        ticked.retain(|source| *source < count);
+        ticked
+    }
+
+    /// Whether the top lacks something that is known by now.
+    fn is_outdated(&self) -> bool {
+        let (ticked, edition) = (self.sources.ticked(), self.sources.edition());
+        edition > 0 && !self.ticked_members().is_empty() && self.gathered != Some((ticked, edition))
+    }
+
+    /// Gathers the top again if something has changed. One at a time, as for sorting.
+    fn keep_gathered(&mut self) {
+        let Some(finder) = self.finder.clone() else {
+            return;
+        };
+        if self.gathering.is_some() || !self.is_outdated() {
+            return;
+        }
+        let basis = (self.sources.ticked(), self.sources.edition());
+        self.gathered = Some(basis.clone());
+        let (members, listed) = (self.ticked_members(), self.sources.top());
+        let collections = Arc::clone(self.sources.collections());
+        let sorting = self.sorting();
+        let task = Task::start(move || {
+            let all = everything(finder.as_ref(), &members, &listed);
+            Ok(arrange(&collections, &all, sorting))
+        });
+        self.gathering = Some(Gathering {
+            basis,
+            sorting,
+            task: Some(task),
+        });
+    }
+
+    /// Shows every tune at the top, unless others are ticked by now.
+    fn poll_gathered(&mut self) -> Option<News> {
+        let result = take_done(&mut self.gathering.as_mut()?.task)?;
+        let Gathering { basis, sorting, .. } = self.gathering.take()?;
+        if basis.0 != self.sources.ticked() {
+            return None;
+        }
+        match result {
+            Ok(list) => self.trail[0].replace(list, sorting),
+            Err(why) => return Some(News::Problem(format!("Could not list: {why}"))),
+        }
+        None
     }
 
     /// Goes back to where the user came from if the folder on screen is no longer wanted.
@@ -372,7 +447,8 @@ impl Browser {
     /// Whether anything is on its way, be it an index.
     pub fn is_busy(&self) -> bool {
         let is_loading = self.opening.is_some() || self.tune.is_some();
-        self.sources.is_busy() || is_loading || self.sorted.is_some()
+        let is_changing = self.sorted.is_some() || self.gathering.is_some();
+        self.sources.is_busy() || is_loading || is_changing || self.is_outdated()
     }
 
     /// The name of what is on its way.
@@ -388,7 +464,9 @@ impl Browser {
             .or_else(|| self.poll_opening())
             .or_else(|| self.poll_sorted())
             .or_else(|| self.poll_sources())
+            .or_else(|| self.poll_gathered())
             .or_else(|| {
+                self.keep_gathered();
                 self.keep_results();
                 self.keep_sorted();
                 None
@@ -706,12 +784,24 @@ impl Listing {
 /// `list` in another order. May be slow, as it looks up every item.
 fn arrange(collections: &[Box<dyn Collection>], list: &List, sorting: Sorting) -> List {
     let rows = list.items().map(|item| describe(collections, item));
-    let arrangement = Arrangement::sorted(rows, sorting.map(|(order, _)| order));
-    list.arranged(match list.place() {
-        // Each source has its place there.
-        Place::Top => arrangement.grouped(list.items().map(|item| item.collection)),
-        Place::Folder { .. } | Place::Results { .. } => arrangement,
-    })
+    list.arranged(Arrangement::sorted(rows, sorting.map(|(order, _)| order)))
+}
+
+/// Every tune of these `members`, each once, and what is `listed` of other sources and of
+/// those without an index so far. May be slow.
+fn everything(finder: &dyn Finder, members: &[usize], listed: &List) -> List {
+    const ANYTHING: &str = "";
+    let found = finder.search(ANYTHING, members);
+    let is_known = |source: usize| {
+        let mut gaps = found.gaps.iter();
+        members.contains(&source) && !gaps.any(|it| it.is_empty && it.collection == source)
+    };
+    let others = listed.items().filter(|item| !is_known(item.collection));
+    let others: Vec<_> = others.cloned().collect();
+    let mut items: Vec<_> = found.hits.into_iter().map(Item::from).collect();
+    items.extend(others);
+    items.sort_by_key(|item| item.collection);
+    List::new(Place::Top, items)
 }
 
 /// The way to the folder at `path` of the collection called `name`.
@@ -768,7 +858,8 @@ pub mod testing {
         browser.tick_only(source);
         wait_until(|| {
             browser.poll();
-            !browser.sources()[source].is_loading
+            let is_shown = browser.gathering.is_none() && !browser.is_outdated();
+            is_shown && !browser.sources()[source].is_loading
         });
     }
 
@@ -1340,6 +1431,29 @@ mod tests {
         assert_eq!(search(&mut browser, "one"), None);
         assert_eq!(enter(&mut browser).unwrap().unwrap().source, "C://one");
         assert_eq!(searches.load(Ordering::SeqCst), 1);
+    }
+
+    // Invariant: all that are searched as one are flat, and others are not.
+    #[test]
+    fn every_tune_of_the_members_is_at_the_top() {
+        let shelves = vec![
+            Shelf::with_index("A", &["x/one", "x/y/two"]),
+            Shelf::plain("B", &["z/three", "four"]),
+        ];
+        let finder = FakeFinder {
+            members: 1,
+            hits: vec![(0, "x/one"), (0, "x/y/two")],
+            gaps: vec![],
+            searches: Arc::default(),
+        };
+        let mut browser = Browser::new(shelves, &[]).with_finder(Box::new(finder));
+        prepare(&mut browser);
+        let all = ["one*", "two*", "z", "four"];
+        assert_screen!(browser, "Collections", all, Some(0));
+        go_to(&mut browser, 1);
+        assert_screen!(browser, "B", all[2..], Some(0));
+        go_to(&mut browser, 0);
+        assert_screen!(browser, "A", all[..2], Some(0));
     }
 
     // Invariant: a tune is the same row whether it was found or browsed to.
