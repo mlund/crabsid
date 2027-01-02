@@ -78,7 +78,9 @@ fn play(session: &mut Session, letter: char) {
 
 fn next(session: &mut Session) -> char {
     play_on(session);
-    playing_name(session).chars().nth(2).unwrap()
+    let name = playing_name(session);
+    assert!(name.starts_with("0 "), "{name}");
+    name.chars().nth(2).unwrap()
 }
 
 fn sort(session: &mut Session, by: Column, is_reversed: bool) {
@@ -286,6 +288,89 @@ fn music_follows_another_pick_that_has_the_tune() {
     session.update();
     sort(&mut session, Column::Title, true);
     assert_eq!(next(&mut session), 'd');
+}
+
+/// Plays `a` of Ann's `a` and `e`, and looks at Bob's, which lack it.
+fn look_elsewhere(session: &mut Session) {
+    pick(session, Facet::Author, "Ann");
+    play(session, 'a');
+    pick(session, Facet::Author, "Bob");
+    session.update();
+}
+
+/// What a frontend may do in between, without an update.
+fn sort_while_hidden(session: &mut Session) {
+    session.show_facets(false);
+    session.sort(Some(Order {
+        by: Column::Title,
+        is_reversed: false,
+    }));
+    session.show_facets(true);
+}
+
+macro_rules! elsewhere_tests {
+    ($($name:ident: $act:expr;)*) => {$(
+        // Invariant: a list that is still without its names decides nothing about the music.
+        #[test]
+        fn $name() {
+            let two = Shelf::with_index("Two", &["0 z by Zoe.mod"]);
+            let mut session = with(vec![Shelf::with_index("Shelf", &TUNES), two]);
+            look_elsewhere(&mut session);
+            let act: fn(&mut Session) = $act;
+            act(&mut session);
+            session.update();
+            settle(&mut session);
+            assert_eq!(letters(&session), "bcd");
+            assert_eq!(next(&mut session), 'e');
+        }
+    )*};
+}
+
+elsewhere_tests! {
+    music_goes_on_after_the_same_tick: |it| it.tick(0, true);
+    music_goes_on_after_another_tick: |it| it.tick(1, false);
+    music_goes_on_after_a_refresh: Session::refresh;
+    music_goes_on_after_sorting_while_hidden: sort_while_hidden;
+}
+
+// Invariant: the whole list never shows in place of what is picked, however short.
+#[test]
+fn sorting_while_hidden_brings_back_the_names() {
+    let mut session = browsing();
+    pick(&mut session, Facet::Author, "Bob");
+    sort_while_hidden(&mut session);
+    for _ in 0..50 {
+        session.update();
+        assert_eq!(letters(&session), "bcd");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert!(session.facet(Facet::Author).is_some());
+}
+
+// Invariant: the music moves the cursor only from the tune it was on.
+#[test]
+fn cursor_left_out_is_not_moved_by_the_music() {
+    let mut session = browsing();
+    play(&mut session, 'a');
+    session.select(3);
+    pick(&mut session, Facet::Author, "Ann");
+    assert_eq!(next(&mut session), 'e');
+    session.pick(Facet::Author, 0);
+    assert_eq!(cursor(&session), 'd');
+}
+
+// Invariant: nothing to pick or play is no problem.
+#[test]
+fn empty_lists_have_only_all() {
+    let mut session = with(vec![Shelf::with_index("Shelf", &[])]);
+    for facet in Facet::ALL {
+        session.pick(facet, 9);
+        assert!(!session.jump(facet, ""));
+        assert_eq!(names(&session, facet), ["*"]);
+    }
+    session.select(7);
+    session.open_selected();
+    assert_eq!(session.view().selected, None);
 }
 
 #[derive(Debug, Clone)]

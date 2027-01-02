@@ -329,7 +329,9 @@ impl Session {
         if self.playlist_sorting != sorting {
             self.arrange_playlist(sorting);
         }
-        self.sequencer.follow(self.browser.list());
+        if let Some(list) = self.browser.list() {
+            self.sequencer.follow(list);
+        }
     }
 
     fn arrange_playlist(&mut self, sorting: Sorting) {

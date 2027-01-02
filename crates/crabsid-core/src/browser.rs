@@ -304,6 +304,8 @@ impl Browser {
             return None;
         }
         match result {
+            // The next one will have the names.
+            Ok(top) if self.lacks_names(&top) => self.gathered = None,
             Ok(top) => self.replace_top(top),
             Err(why) => return Some(News::Problem(format!("Could not list: {why}"))),
         }
@@ -362,6 +364,11 @@ impl Browser {
         }
     }
 
+    /// Whether nobody knows yet what is to be left out of `all`.
+    fn lacks_names(&self, all: &Arranged) -> bool {
+        self.has_facets && all.manner.facets.is_none()
+    }
+
     /// Nothing may be left out while the user cannot see why.
     fn in_force(&self) -> Picks {
         match self.has_facets {
@@ -413,9 +420,11 @@ impl Browser {
         self.narrow();
     }
 
-    /// What is on screen.
-    pub fn list(&self) -> &List {
-        &self.here().list
+    /// What is on screen, for the music to follow. `None` while it may have more than it
+    /// should.
+    pub fn list(&self) -> Option<&List> {
+        let here = self.here();
+        (!self.lacks_names(&here.all)).then_some(&here.list)
     }
 
     /// How to sort `order` by all that is known now.
@@ -546,7 +555,7 @@ impl Browser {
     pub fn follow(&mut self, from: &Track, to: &Track) {
         let here = self.here_mut();
         if let Some(item) = here.list.position(from)
-            && here.selected_item() == Some(item)
+            && here.selected.or_else(|| here.selected_item()) == Some(item)
             && let Some(item) = here.list.position(to)
             && here.list.arrangement().row_of(item).is_some()
         {
@@ -625,6 +634,9 @@ impl Browser {
     fn poll_sorted(&mut self) -> Option<News> {
         let result = take_done(&mut self.sorted.as_mut()?.task)?;
         let Resorting { list, manner, .. } = self.sorted.take()?;
+        if result.as_ref().is_ok_and(|all| self.lacks_names(all)) {
+            return None;
+        }
         let picks = self.in_force();
         let here = self.here_mut();
         if !here.list.shares_items(&list) {
@@ -1754,6 +1766,25 @@ mod tests {
         top_has_what_was_found: [] => ["found*", "one*"];
         top_of_indexes_in_part: [gap(0, false), gap(1, false)] => ["found*", "one*"];
         top_without_an_index: [gap(1, true)] => ["found*", "one*", "one*"];
+    }
+
+    // Invariant: what was gathered without names never shows in place of what is picked.
+    #[test]
+    fn gathering_while_hidden_keeps_the_picks() {
+        let hits = [(0, "a by X"), (1, "b by Y")];
+        let (mut browser, _) = browser_with(&hits, &[]);
+        browser.show_facets(true);
+        prepare(&mut browser);
+        settle(&mut browser);
+        assert!(browser.jump(Facet::Author, "Y"));
+        browser.show_facets(false);
+        browser.tick(0, true);
+        browser.show_facets(true);
+        for _ in 0..50 {
+            browser.poll();
+            assert_eq!(browser.view().len, 1);
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     // Invariant: a search names every collection that it left out.
