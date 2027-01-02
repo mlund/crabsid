@@ -162,7 +162,7 @@ fn unique(name: &str, is_taken: impl Fn(&str) -> bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::collection::testing::{TempFolder, collection_contract_tests};
+    use crate::collection::testing::{TempFolder, collection_contract_tests, wait_until};
     use crate::collection::{Collection, Gap};
     use crate::engine::TuneInfo;
     use std::io::{Read, Write};
@@ -303,7 +303,13 @@ mod tests {
         let kept = cached(&url, &folder);
         kept.prepare(false).unwrap();
         // The same address again, but now nobody answers.
-        let server = TcpListener::bind(url.trim_start_matches("http://")).unwrap();
+        let mut server = None;
+        // The last one may take a moment to let go of it.
+        wait_until(|| {
+            server = TcpListener::bind(url.trim_start_matches("http://")).ok();
+            server.is_some()
+        });
+        let server = server.unwrap();
         thread::scope(|scope| {
             let refresh = scope.spawn(|| kept.prepare(true));
             let client = server.accept().unwrap();
