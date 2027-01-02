@@ -71,6 +71,11 @@ pub trait Layout: Send + Sync {
     /// from anywhere.
     fn tune(&self, path: &str) -> Option<Names>;
 
+    /// That of the tune at `path`, for the few where someone has looked.
+    fn checksum(&self, _path: &str) -> Option<Checksum> {
+        None
+    }
+
     /// Improves the names of all tunes by what they tell together, such as the album that
     /// several are from.
     fn compare(&self, _tunes: &mut [Names]) {}
@@ -243,7 +248,12 @@ impl Archive {
         let (paths, mut names): (Vec<_>, Vec<_>) = files.iter().filter_map(tune).unzip();
         self.layout.compare(&mut names);
         let rows = paths.iter().zip(names);
-        rows.map(|(path, names)| Row::listed(path, names)).collect()
+        let row = |(path, names): (&String, _)| {
+            let mut row = Row::listed(path, names);
+            row.checksum = self.layout.checksum(path);
+            row
+        };
+        rows.map(row).collect()
     }
 
     /// The tune at `path` with all it needs. A playlist may start with one before

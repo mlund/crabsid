@@ -45,15 +45,16 @@ fn main() {
     let albums = albums();
     let mut catalog = Catalog::new(Nothing);
     let modland = catalog.add(Source::modland("nowhere"));
-    println!("# Tunes of Modland that UnExoticA has, too: path, tab, game or demo.");
+    println!("# Tunes of Modland that UnExoticA has, too: path, tab, MD5, tab, game or demo.");
     println!("# Made by the example `modland_albums` of crabsid-core.");
     for file in files(root) {
         let path = file.strip_prefix(root).expect("a file below it");
         let path = path.to_str().expect("a readable path").replace('\\', "/");
         let bytes = fs::read(&file).expect("a readable file");
-        let known = albums.get(&Checksum::of(&bytes));
+        let checksum = Checksum::of(&bytes);
+        let known = albums.get(&checksum);
         if let Some(known) = known.filter(|_| catalog.at(&modland, &path).is_some()) {
-            println!("{path}\t{}", best(known, &path));
+            println!("{path}\t{checksum}\t{}", best(known, &path));
         }
     }
 }

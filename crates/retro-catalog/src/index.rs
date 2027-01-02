@@ -171,15 +171,14 @@ impl<'a> Index<'a> {
     }
 
     /// Every place with the same file, in order. Without a checksum, nobody can tell
-    /// whether there are others. Songs of an album stay there, or it would have gaps, and
-    /// what they need is packed with them.
+    /// whether there are others. Those of other albums are not the same, or some would
+    /// have gaps.
     fn copies(&self, place: Place) -> impl Iterator<Item = Place> {
         let row = self.row(place);
-        let checksum = row.checksum.filter(|_| row.album.is_none());
-        let alone = checksum.is_none().then_some(place);
-        let copies = checksum.into_iter();
+        let alone = row.checksum.is_none().then_some(place);
+        let copies = row.checksum.into_iter();
         let copies = copies.flat_map(|it| self.with_checksum(it));
-        let copies = copies.filter(|it| self.row(*it).album.is_none());
+        let copies = copies.filter(|it| self.row(*it).album == row.album);
         copies.chain(alone)
     }
 
@@ -226,11 +225,24 @@ impl<'a> Index<'a> {
         }
     }
 
+    /// The same for every copy. Songs of an album go by their place, as they may need
+    /// other files that are there.
     fn id(&self, place: Place) -> TuneId {
         let row = self.row(place);
-        let by_place = || TuneId::at(self.shelves[place.0].source.id(), &row.path);
+        let by_place = || {
+            let (shelf, at) = self.best_place(place);
+            let source = self.shelves[shelf].source;
+            TuneId::at(source.id(), &self.row((shelf, at)).path)
+        };
         let checksum = row.checksum.filter(|_| row.album.is_none());
         checksum.map_or_else(by_place, TuneId::of)
+    }
+
+    /// Where to load a tune from: best not from an archive, which has much else.
+    fn best_place(&self, place: Place) -> Place {
+        let is_packed = |it: &Place| self.shelves[it.0].source.is_packed();
+        let best = self.copies(place).find(|it| !is_packed(it));
+        best.or_else(|| self.copies(place).next()).unwrap_or(place)
     }
 }
 

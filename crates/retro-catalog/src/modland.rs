@@ -7,7 +7,7 @@
 use crate::namesakes::{namesakes, stem};
 use crate::table::name;
 use crate::unzip::unzip;
-use crate::{File, Layout, Names, Platform};
+use crate::{Checksum, File, Layout, Names, Platform};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::LazyLock;
 use std::{io, mem};
@@ -62,7 +62,7 @@ impl Layout for Modland {
         folders.next_back();
         let composer = folders.next();
         let game = folders.find(|it| !it.starts_with(TOGETHER));
-        let album = BY_PATH.get(path).copied().or(game);
+        let album = BY_PATH.get(path).map(|it| it.album).or(game);
         Some(Names {
             album: album.map(Into::into),
             title: format.title(name(path))?.to_string(),
@@ -70,6 +70,10 @@ impl Layout for Modland {
             format: folder,
             platform: Platform::Amiga,
         })
+    }
+
+    fn checksum(&self, path: &str) -> Option<Checksum> {
+        BY_PATH.get(path).map(|it| it.checksum)
     }
 
     /// Tunes of one composer that start with the same name are from the same game.
@@ -201,8 +205,21 @@ fn letters(name: &str) -> String {
     letters.flat_map(char::to_lowercase).collect()
 }
 
-/// Albums by the path of a tune.
-static BY_PATH: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| pairs(ALBUMS));
+/// A tune that `UnExoticA` has, too.
+struct Shared {
+    checksum: Checksum,
+    album: &'static str,
+}
+
+/// By the path of the tune here.
+static BY_PATH: LazyLock<HashMap<&str, Shared>> = LazyLock::new(|| {
+    let shared = |(path, rest): (_, &'static str)| {
+        let (checksum, album) = rest.split_once('\t')?;
+        let checksum = checksum.parse().ok()?;
+        Some((path, Shared { checksum, album }))
+    };
+    pairs(ALBUMS).into_iter().filter_map(shared).collect()
+});
 /// The names of composers elsewhere by those here.
 static BY_COMPOSER: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| pairs(AUTHORS));
 
@@ -337,9 +354,9 @@ mod tests {
     #[test]
     fn listed_albums_are_of_tunes() {
         assert!(BY_PATH.len() > 2000);
-        for (path, album) in BY_PATH.iter() {
+        for (path, shared) in BY_PATH.iter() {
             let names = Modland.tune(path).unwrap();
-            assert_eq!(names.album.as_deref(), Some(*album), "{path}");
+            assert_eq!(names.album.as_deref(), Some(shared.album), "{path}");
         }
     }
 
