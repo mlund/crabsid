@@ -1086,3 +1086,24 @@ fn footers_name_the_next_steps() {
         assert!(line.starts_with(expected), "{line}");
     }
 }
+
+// Invariant: what is filtered is cut before it hides the whole line.
+#[test]
+fn long_filters_leave_some_of_the_line() {
+    const TUNE: &str = "0 a by Someone with a very long name in A game with a very long name.mod";
+    let mut app = with_columns(vec![Shelf::with_index("Shelf", &[TUNE])], 80, 24);
+    press(&mut app, &[KeyCode::Tab, KeyCode::Tab]);
+    for letter in ['m', 's', 'a'] {
+        press(&mut app, &[KeyCode::Char(letter), KeyCode::Right]);
+    }
+    press(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.filters().len(), 3);
+    let screen = screen(&app, 80, 24);
+    let line = screen.lines().nth(22).unwrap();
+    assert!(
+        line.contains("\u{2501} 1 \u{b7} Format: mod \u{b7} Author: Some"),
+        "{screen}"
+    );
+    assert!(line.ends_with("\u{2026}name \u{2501}"), "{screen}");
+    assert_eq!(line.chars().count(), 80);
+}

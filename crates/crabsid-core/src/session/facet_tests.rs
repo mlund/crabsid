@@ -399,6 +399,30 @@ fn empty_lists_have_only_all() {
     assert_eq!(session.view().selected, None);
 }
 
+// Invariant: no pick is left behind, not even one that a search set aside.
+#[test]
+fn picking_all_forgets_what_was_set_aside() {
+    let mut session = browsing();
+    pick(&mut session, Facet::Author, "Bob");
+    search(&mut session, "Ann");
+    session.pick_all();
+    session.close_search();
+    assert_eq!(letters(&session), "abcdef");
+    let view = session.view();
+    assert_eq!((view.len, view.total), (6, 6));
+}
+
+// Invariant: the whole count is known whatever is left out.
+#[test]
+fn total_counts_what_is_left_out() {
+    let mut session = browsing();
+    pick(&mut session, Facet::Author, "Bob");
+    let view = session.view();
+    assert_eq!((view.len, view.total), (3, 6));
+    session.pick_all();
+    assert_eq!(letters(&session), "abcdef");
+}
+
 #[derive(Debug, Clone)]
 enum Act {
     Pick(usize, usize),

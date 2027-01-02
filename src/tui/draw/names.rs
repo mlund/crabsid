@@ -3,7 +3,7 @@
 
 //! The columns of names above the list, to narrow it by.
 
-use super::areas::{Areas, GAP, MARK, cut_top};
+use super::areas::{Areas, GAP, MARK, cut_left, cut_top};
 use super::list::window;
 use super::search::count;
 use super::shortened;
@@ -37,24 +37,16 @@ pub fn draw_filters(frame: &mut Frame, areas: &Areas, app: &App) {
     let names = names.map(|(facet, name)| format!("{}: {}", title(facet), label(name)));
     let parts = iter::once(count(&app.session.view())).chain(names);
     let text = parts.collect::<Vec<_>>().join(" \u{b7} ");
-    let line = areas.above_footer.intersection(Rect {
-        x: areas.list.x + GAP,
-        ..areas.above_footer
-    });
+    let mut line = areas.above_footer;
+    // So that the line shows on both sides.
+    let before = areas.list.x - line.x + GAP;
+    cut_left(&mut line, before);
     let text = shortened(
         &text,
         usize::from(line.width.saturating_sub(GAP + GAP + GAP)),
     );
     let style = Style::default().fg(app.scheme().accent);
-    let text = Line::styled(format!(" {text} "), style);
-    let width = u16::try_from(text.width()).unwrap_or(line.width);
-    frame.render_widget(
-        text,
-        Rect {
-            width: width.min(line.width),
-            ..line
-        },
-    );
+    frame.render_widget(Span::styled(format!(" {text} "), style), line);
 }
 
 /// The names of one `facet`, or only its heading until they are here.
