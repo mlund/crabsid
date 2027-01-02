@@ -146,10 +146,15 @@ impl App {
         let update = self.session.update();
         self.vu_meter.update(&update.voices);
         self.voice_scopes.update(&update.voices);
+        self.leave_hidden_names();
+        self.show_notice();
+    }
+
+    /// Keys must not go to columns that are not on screen.
+    fn leave_hidden_names(&mut self) {
         if matches!(self.focus, Focus::Names(_)) && !self.shows_names() {
             self.focus = Focus::List;
         }
-        self.show_notice();
     }
 
     /// Takes in how much fits on screen. What the user cannot see leaves nothing out.
@@ -157,6 +162,8 @@ impl App {
         self.room = room;
         let has_room = room.names > 0;
         self.session.show_facets(has_room);
+        // The next key may come before the next update.
+        self.leave_hidden_names();
         let is_asked = std::mem::take(&mut self.is_asked_for_columns);
         if is_asked && self.columns && !has_room {
             self.popup = Popup::Error("The window is too small for the columns.".into());

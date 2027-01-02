@@ -710,12 +710,17 @@ fn with_columns(shelves: Vec<Box<dyn Collection>>, width: u16, height: u16) -> A
     app
 }
 
-/// Draws as the app does, and waits for the names.
-fn fit(app: &mut App, width: u16, height: u16) {
+/// Draws as the app does, before it reads a key.
+fn show(app: &mut App, width: u16, height: u16) {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     let mut room = Room::default();
     terminal.draw(|frame| room = draw(frame, app)).unwrap();
     app.fit(room);
+}
+
+/// Draws, and waits for the names.
+fn fit(app: &mut App, width: u16, height: u16) {
+    show(app, width, height);
     wait_until(|| {
         app.update();
         !app.shows_names() || app.session.facet(Facet::Format).is_some()
@@ -966,4 +971,16 @@ fn long_names_are_cut_at_the_gap() {
             "{screen}"
         );
     }
+}
+
+// Invariant: a key right after the window got smaller is not for columns that are gone.
+#[test]
+fn keys_after_shrinking_are_for_the_list() {
+    let mut app = with_columns(named(), 80, 24);
+    press(&mut app, &[KeyCode::Tab, KeyCode::Tab]);
+    assert_eq!(app.focus, Focus::Names(Facet::Format));
+    show(&mut app, 80, 19);
+    assert!(handle_key(&mut app, KeyCode::Char('q')).is_none());
+    assert!(matches!(app.popup, Popup::Quit));
+    assert_eq!(app.focus, Focus::List);
 }
