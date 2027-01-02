@@ -66,7 +66,7 @@ mod tests {
     }
 
     /// What its archive is called.
-    const ZANY_GOLF: &str = "Will Harveys Zany Golf - Fulton Douglas";
+    const ZANY_GOLF: &str = "Will Harveys Zany Golf";
 
     /// As after a start without a network.
     fn offline(caches: &TempFolder) -> (Box<dyn Collection>, Box<dyn Finder>) {
@@ -115,7 +115,7 @@ mod tests {
         go_to(&mut browser, 0);
         for is_at_top in [true, false] {
             assert_eq!(search(&mut browser, "fulton golf"), None);
-            assert_eq!(rows(&browser), [(ZANY_GOLF.into(), Kind::Folder)]);
+            assert_eq!(rows(&browser), [(ZANY_GOLF.into(), Kind::Archive)]);
             assert!(enter(&mut browser).unwrap().is_none());
             assert_eq!(enter(&mut browser).unwrap().unwrap().bytes, TEXT);
             browser.up();

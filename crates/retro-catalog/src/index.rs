@@ -205,6 +205,12 @@ impl<'a> Index<'a> {
         }
     }
 
+    pub fn folder_at(&self, source: &SourceId, path: &str) -> Option<Folder> {
+        let shelf = self.shelf(source)?;
+        let place = (shelf, self.shelves[shelf].table.position(path)?);
+        self.row(place).is_folder.then(|| self.folder(place))
+    }
+
     /// One that has to be opened.
     fn folder(&self, place: Place) -> Folder {
         let row = self.row(place);
@@ -212,6 +218,7 @@ impl<'a> Index<'a> {
             source: self.shelves[place.0].source.id().clone(),
             path: row.path.clone(),
             name: row.title.clone().unwrap_or_default(),
+            author: row.author.clone(),
         }
     }
 

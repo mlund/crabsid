@@ -129,7 +129,31 @@ order_tests! {
         ["a/0", "b/0", "0 c", "0 d"], down(Column::Title) => ["a", "b", "0 d", "0 c"];
 }
 
-// As archives among the results.
+// Invariant: an archive is sorted as if it was a tune.
+#[test]
+fn archives_go_among_the_tunes() {
+    let row = |name: &str, author: &str, kind| Row {
+        author: Some(author.into()),
+        ..Row::new(name, kind)
+    };
+    let rows = [
+        row("a", "z", Kind::Tune),
+        row("b", "y", Kind::Archive),
+        row("c", "x", Kind::Tune),
+    ];
+    for (order, expected) in [
+        (by(Column::Title), [0, 1, 2]),
+        (by(Column::Author), [2, 1, 0]),
+        (down(Column::Title), [2, 1, 0]),
+    ] {
+        let arrangement = Arrangement::sorted(rows.clone().into_iter(), order);
+        assert_eq!(
+            [0, 1, 2].map(|row| arrangement.item(row).unwrap()),
+            expected
+        );
+    }
+}
+
 #[test]
 fn folders_go_by_name_whatever_the_order() {
     let folders = ["b", "a"].map(|name| Row::new(name, Kind::Folder));

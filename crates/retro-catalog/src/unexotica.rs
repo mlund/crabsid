@@ -40,7 +40,8 @@ pub struct Unexotica {
 
 impl Unexotica {
     pub fn new(judge: impl Fn(&str, &[u8]) -> Verdict + Send + Sync + 'static) -> Self {
-        let rows = archives(INDEX).map(|path| Row::folder(path, title(path), Platform::Amiga));
+        let rows = archives(INDEX)
+            .map(|path| Row::folder(path, table::title(path), composer(path), Platform::Amiga));
         Self {
             table: Arc::new(Table::new(rows.collect())),
             judge: Box::new(judge),
@@ -243,15 +244,6 @@ fn size(archive: &str) -> Option<usize> {
 /// Tracks from a game's CD, which are nothing for an Amiga's players.
 fn is_cd_audio(archive: &str) -> bool {
     stem(archive).ends_with("_cdda")
-}
-
-/// Game and composer of an `archive`, as people write them.
-fn title(archive: &str) -> String {
-    let game = table::title(archive);
-    match composer(archive) {
-        Some(composer) => format!("{game} - {composer}"),
-        None => game,
-    }
 }
 
 /// The folder that an `archive` is in.

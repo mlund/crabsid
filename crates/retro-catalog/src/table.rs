@@ -128,7 +128,7 @@ impl Row {
     }
 
     /// A folder called `title`. Nobody knows the format of what is in it.
-    pub fn folder(path: &str, title: String, platform: Platform) -> Self {
+    pub fn folder(path: &str, title: String, author: Option<String>, platform: Platform) -> Self {
         Self {
             is_folder: true,
             format: None,
@@ -136,7 +136,7 @@ impl Row {
                 path,
                 Names {
                     title,
-                    author: None,
+                    author,
                     format: "",
                     platform,
                 },

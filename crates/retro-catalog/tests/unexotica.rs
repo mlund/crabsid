@@ -20,7 +20,7 @@ const ROOT: &str = "ftp://example.org/pub/UnExoticA";
 /// In the bundled index.
 const GOLF: &str = "Game/Fulton_Douglas/Will_Harveys_Zany_Golf.lha";
 const IMMORTAL: &str = "Game/Fulton_Douglas/Immortal.lha";
-const GOLF_NAME: &str = "Will Harveys Zany Golf - Fulton Douglas";
+const GOLF_NAME: &str = "Will Harveys Zany Golf";
 const APART: &str = ":unsure";
 
 const TEXT: &[u8] = b"some music";
@@ -153,10 +153,7 @@ fn names_are_for_people() {
     assert_eq!(unexotica.browse(""), tops);
     let composer = folder("Game/Fulton_Douglas", "Fulton Douglas");
     assert!(unexotica.browse("Game").contains(&composer));
-    let archives = [
-        folder(IMMORTAL, "Immortal - Fulton Douglas"),
-        folder(GOLF, GOLF_NAME),
-    ];
+    let archives = [folder(IMMORTAL, "Immortal"), folder(GOLF, GOLF_NAME)];
     assert_eq!(unexotica.browse("Game/Fulton_Douglas"), archives);
 
     let inside = unexotica.open(GOLF).unwrap();

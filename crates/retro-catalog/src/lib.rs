@@ -205,6 +205,8 @@ pub struct Folder {
     pub path: String,
     /// What to call it.
     pub name: String,
+    /// Who made what is in it, if known.
+    pub author: Option<String>,
 }
 
 /// Whether a file is music, for a [`Source::unexotica`].
@@ -380,6 +382,11 @@ impl<H: Host> Catalog<H> {
     /// What is known about a tune, if anything.
     pub fn tune(&self, id: &TuneId) -> Option<Tune> {
         self.index().find(id)
+    }
+
+    /// What is known about an archive at `path` of a source, without opening it.
+    pub fn folder(&self, source: &SourceId, path: &str) -> Option<Folder> {
+        self.index().folder_at(source, path)
     }
 
     /// Whatever is at `origin`, if that can be a tune in one of the sources, which

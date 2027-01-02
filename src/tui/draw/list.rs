@@ -177,7 +177,7 @@ impl Look<'_> {
             };
             let style = match (is_selected, row.kind) {
                 (true, _) => highlight(self.scheme),
-                (false, Kind::Folder) => Style::default().fg(self.scheme.accent),
+                (false, Kind::Folder | Kind::Archive) => Style::default().fg(self.scheme.accent),
                 (false, Kind::Tune) => Style::default().fg(self.scheme.text_primary),
             };
             self.row(mark, |column| self.cell(row, column, is_selected))
@@ -192,7 +192,7 @@ impl Look<'_> {
         };
         let unknown = match row.kind {
             Kind::Folder => "",
-            Kind::Tune => UNKNOWN,
+            Kind::Tune | Kind::Archive => UNKNOWN,
         };
         let text = |it: &'a Option<String>| it.as_deref().unwrap_or_default();
         match column {
@@ -262,7 +262,7 @@ fn length(time: Duration) -> String {
 /// What a row is called.
 fn label(row: &Row) -> String {
     match (row.kind, row.subsong) {
-        (Kind::Folder, _) => format!("{}/", row.title),
+        (Kind::Folder | Kind::Archive, _) => format!("{}/", row.title),
         (Kind::Tune, Some(subsong)) => format!("{} @{subsong}", row.title),
         (Kind::Tune, None) => row.title.clone(),
     }
@@ -324,6 +324,7 @@ mod tests {
 
     label_tests! {
         tune_has_its_title: tune("Delta") => "Delta";
+        archive_has_a_slash: Row::new("Turrican", Kind::Archive) => "Turrican/";
         folder_has_a_slash: Row::new("Hubbard", Kind::Folder) => "Hubbard/";
         subsong_follows_the_title: Row { subsong: Some(2), ..tune("Delta") } => "Delta @2";
     }

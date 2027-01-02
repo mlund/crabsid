@@ -102,7 +102,11 @@ impl Library {
     fn folder_hit(&self, folder: Folder) -> Option<Hit> {
         Some(Hit {
             collection: self.position(&folder.source)?,
-            entry: folder_entry(folder.path, folder.name),
+            entry: Entry {
+                path: folder.path,
+                name: folder.name,
+                kind: Kind::Archive,
+            },
             tune: None,
         })
     }
@@ -395,7 +399,15 @@ impl Collection for Shelf {
     }
 
     fn describe(&self, path: &str) -> Option<Details> {
-        let tune = self.catalog().tune(&self.id(path)?)?;
+        let tune = self.id(path).and_then(|id| self.catalog().tune(&id));
+        let Some(tune) = tune else {
+            let archive = self.catalog().folder(&self.member().source, path)?;
+            return Some(Details {
+                title: archive.name,
+                author: archive.author,
+                ..Details::default()
+            });
+        };
         Some(Details {
             title: tune.title,
             author: tune.author,
@@ -763,7 +775,7 @@ mod tests {
         assert!(hits.is_sorted_by_key(|hit| hit.collection));
         let kinds = hits.iter().map(|hit| (hit.collection, hit.entry.kind));
         let kinds: std::collections::BTreeSet<_> = kinds.collect();
-        let expected = [(0, Kind::Tune), (1, Kind::Folder), (2, Kind::Tune)];
+        let expected = [(0, Kind::Tune), (1, Kind::Archive), (2, Kind::Tune)];
         assert_eq!(kinds, expected.into());
         assert!((hits.iter()).all(|hit| hit.tune.is_some() == (hit.entry.kind == Kind::Tune)));
     }

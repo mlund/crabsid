@@ -836,7 +836,7 @@ fn describe(collections: &[Box<dyn Collection>], item: &Item) -> Row {
         ..Row::new(name, *kind)
     };
     let details = match kind {
-        Kind::Tune => collection.describe(path),
+        Kind::Tune | Kind::Archive => collection.describe(path),
         Kind::Folder => None,
     };
     row.with(details)
