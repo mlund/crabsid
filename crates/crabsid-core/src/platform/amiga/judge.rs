@@ -15,11 +15,16 @@ pub fn judge() -> impl Fn(&str, &[u8]) -> Verdict + Send + Sync + 'static {
     move |name, bytes| verdict(&uade, name, bytes)
 }
 
+/// Samples and a format without a player, whose names may end like those of others.
+const NO_MUSIC: [&str; 2] = ["8svx.", "mxtx."];
+
 fn verdict(uade: &Uade, name: &str, bytes: &[u8]) -> Verdict {
     if bytes.len() as u64 > LARGEST_FILE {
         Verdict::No
     } else if uade.recognises(name, bytes) {
         Verdict::Music
+    } else if NO_MUSIC.iter().any(|it| name.starts_with(it)) {
+        Verdict::No
     } else if uade.may_play(name, bytes) {
         // Many instruments have such names, too.
         Verdict::Perhaps
@@ -35,7 +40,7 @@ mod tests {
     use super::lha::{archive as lha, joined, latin1_archive};
     use super::*;
     use crate::browser::Browser;
-    use crate::browser::testing::{enter, go_to, rows, search};
+    use crate::browser::testing::{enter, rows, search};
     use crate::collection::testing::TempFolder;
     use crate::collection::{Archive, Collection, Finder, KeptBy, Kind, open};
     use crate::engine::testing::{SAMPLE_RATE, render};
@@ -65,9 +70,6 @@ mod tests {
         caches
     }
 
-    /// What its archive is called.
-    const STARLORD: &str = "Starlord";
-
     /// As after a start without a network.
     fn offline(caches: &TempFolder) -> (Box<dyn Collection>, Box<dyn Finder>) {
         let (mut collections, finder) = open(vec![archive(OFFLINE)], Some(caches.path()));
@@ -92,55 +94,26 @@ mod tests {
         enter(browser).unwrap()
     }
 
+    // Invariant: a song needs no opening of its archive, which is only read to play it.
     #[test]
-    fn leads_from_the_top_to_a_playing_tune() {
-        let golf = lha(&[
-            ("Starlord/mod.golf", &tracker_module("Zany", NORMAL)),
-            ("Starlord/a.fp", TEXT),
-        ]);
-        let caches = kept(&golf);
+    fn found_songs_play() {
+        let caches = kept(&lha(&[
+            ("Starlord/mars1.dat", &tracker_module("Zany", NORMAL)),
+            ("Starlord/mars2.dat", TEXT),
+        ]));
         let mut browser = browser(&caches);
-        go_to(&mut browser, 0);
-        assert!(choose(&mut browser, STARLORD).is_none());
-        let inside = browser.rows(0..1, None).remove(0);
-        let known = (
-            &*inside.title,
-            inside.author.as_deref(),
-            inside.format.as_deref(),
-        );
-        assert_eq!(known, ("golf", Some("Robotham Paul"), Some("Protracker")));
-        const PLACE: &str = "UnExoticA \u{203a} Starlord";
-        assert_eq!(browser.view().title, PLACE);
+        search(&mut browser, "starlord");
+        let songs = ["mars1.dat", "mars2.dat"].map(|name| (name.into(), Kind::Tune));
+        assert_eq!(rows(&browser), songs);
+        let first = browser.rows(0..1, None).remove(0);
+        let known = (first.author.as_deref(), first.album.as_deref());
+        assert_eq!(known, (Some("Robotham Paul"), Some("Starlord")));
         let (list, row) = browser.enter().unwrap();
-        // The folder in it, of the same name, is not worth telling.
-        assert_eq!(
-            browser.origin(&list.track(row).unwrap()).as_deref(),
-            Some(PLACE)
-        );
-        assert_eq!(title(&choose(&mut browser, "golf").unwrap()), "Zany");
-        assert!(choose(&mut browser, "Perhaps music").is_none());
-        assert_eq!(choose(&mut browser, "a.fp").unwrap().bytes, TEXT);
-    }
-
-    // Invariant: an archive that was found is opened, not played.
-    #[test]
-    fn found_archives_open() {
-        let caches = kept(&lha(&[("Golf/fp.a", TEXT)]));
-        let mut browser = browser(&caches);
-        go_to(&mut browser, 0);
-        for is_at_top in [true, false] {
-            assert_eq!(search(&mut browser, "robotham starlord"), None);
-            assert_eq!(rows(&browser), [(STARLORD.into(), Kind::Archive)]);
-            assert!(enter(&mut browser).unwrap().is_none());
-            assert_eq!(enter(&mut browser).unwrap().unwrap().bytes, TEXT);
-            browser.up();
-            assert_eq!(browser.view().title, "Search: robotham starlord (1 found)");
-            browser.close_search();
-            assert_eq!(browser.view().is_top, is_at_top);
-            if is_at_top {
-                choose(&mut browser, STARLORD);
-            }
-        }
+        // The folder in the archive, of the same name, is not worth telling.
+        let origin = browser.origin(&list.track(row).unwrap());
+        assert_eq!(origin.as_deref(), Some("UnExoticA \u{203a} Starlord"));
+        assert_eq!(title(&choose(&mut browser, "mars1.dat").unwrap()), "Zany");
+        assert_eq!(choose(&mut browser, "mars2.dat").unwrap().bytes, TEXT);
     }
 
     // Invariant: what earlier versions downloaded opens without a network, and stays.
@@ -149,7 +122,6 @@ mod tests {
         let caches = kept(&lha(&[("fp.a", TEXT)]));
         for _ in ["update", "restart"] {
             let (collection, _) = offline(&caches);
-            assert_eq!(collection.list(GOLF).unwrap().len(), 1);
             collection.prepare(true).unwrap();
             assert_eq!(
                 collection.fetch(&format!("{GOLF}/fp.a")).unwrap().bytes,
@@ -161,7 +133,8 @@ mod tests {
     #[test]
     fn archives_that_cannot_be_had_are_errors() {
         let (collection, _) = offline(&TempFolder::new());
-        for folder in [GOLF, "Game/Nobody", "Games"] {
+        assert!(collection.fetch(&format!("{GOLF}/fp.a")).is_err());
+        for folder in ["Game/Nobody", "Games"] {
             assert!(collection.list(folder).is_err(), "{folder}");
         }
     }
@@ -169,11 +142,16 @@ mod tests {
     // Invariant: a tune's source leads back to it, whatever its name.
     #[test]
     fn oddly_named_tunes_survive_a_playlist() {
-        for name in ["A/B/fp.a", "fp.#1 @3?", "fp.\u{e9}\nb ", "a\\fp.b"] {
+        // Backslashes end folders, and letters are in Latin-1.
+        for (name, path) in [
+            ("A/B/fp.a", "A/B/fp.a"),
+            ("fp.#1 @3?", "fp.#1 @3?"),
+            ("fp.\u{e9}\nb ", "fp.\u{c3}\u{a9}\nb "),
+            ("a\\fp.b", "a/fp.b"),
+        ] {
             let caches = kept(&lha(&[(name, TEXT)]));
             let (collection, _) = offline(&caches);
-            let path = collection.list(GOLF).unwrap().remove(0).path;
-            survives_a_playlist(collection, &path, Some(2));
+            survives_a_playlist(collection, &format!("{GOLF}/{path}"), Some(2));
         }
     }
 
@@ -205,6 +183,7 @@ mod tests {
         content_is_enough: "x", &tracker_module("", NORMAL) => Verdict::Music,
         prefixes_are_enough: "fp.title", TEXT => Verdict::Music,
         suffixes_are_not: "title.fp", TEXT => Verdict::Perhaps,
+        samples_are_no_music: "8svx.fp", TEXT => Verdict::No,
         texts_are_no_music: "readme", TEXT => Verdict::No,
         // Players would refuse it.
         huge_files_are_no_music: "fp.title", &vec![1; LARGEST_FILE as usize + 1] => Verdict::No,
@@ -216,10 +195,8 @@ mod tests {
     #[ignore = "needs the network"]
     fn real_tune_in_two_files_plays() {
         let collection = open(vec![archive(ROOT)], None).0.remove(0);
-        let entries = collection.list("Game/Huelsbeck_Chris/Monkey_Island.lha");
-        let entries = entries.unwrap();
-        assert_eq!(entries.len(), 1);
-        let module = collection.fetch(&entries[0].path).unwrap();
+        let path = "Game/Huelsbeck_Chris/Monkey_Island.lha/Monkey_Island/mdat.Monkey_Island";
+        let module = collection.fetch(path).unwrap();
         let mut engine = Uade::new().open(&module, None, SAMPLE_RATE).ok().unwrap();
         let sound = render(&mut *engine, SAMPLE_RATE as usize, 512);
         assert!(sound.iter().any(|frame| *frame != SILENCE));

@@ -186,27 +186,10 @@ pub struct Found {
     pub total: usize,
     /// The first of them from each source.
     pub tunes: Vec<Tune>,
-    /// Archives with tunes in them, to [`open`](Catalog::open). They count in `total`, and
-    /// towards the limit of their source.
-    pub folders: Vec<Folder>,
     /// Those of which something is not here yet or could not be read, so that a later
     /// search may find more.
     /// This can be any, as words may come from every place of a tune.
     pub incomplete: Vec<SourceId>,
-}
-
-/// A folder that a search found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct Folder {
-    /// What it is in.
-    pub source: SourceId,
-    /// What to [`open`](Catalog::open).
-    pub path: String,
-    /// What to call it.
-    pub name: String,
-    /// Who made what is in it, if known.
-    pub author: Option<String>,
 }
 
 /// Whether a file is music, for a [`Source::unexotica`].
@@ -389,9 +372,9 @@ impl<H: Host> Catalog<H> {
         })
     }
 
-    /// What the `path` of an archive in a source tells about it, without opening it.
-    pub fn folder(&self, source: &SourceId, path: &str) -> Option<Folder> {
-        self.source(source)?.folder(path)
+    /// What to call the archive at `path` in a source, if that is one to open.
+    pub fn archive_name(&self, source: &SourceId, path: &str) -> Option<String> {
+        self.source(source)?.archive_name(path)
     }
 
     /// Whatever is at `origin`, if that can be a tune in one of the sources, which

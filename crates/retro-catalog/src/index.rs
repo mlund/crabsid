@@ -6,7 +6,7 @@
 
 use crate::names::Target;
 use crate::table::{Row, Table, name, searchable, title};
-use crate::{Checksum, Entry, Folder, Found, Location, Query, Source, SourceId, Tune, TuneId};
+use crate::{Checksum, Entry, Found, Location, Query, Source, SourceId, Tune, TuneId};
 use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::iter;
@@ -64,11 +64,9 @@ impl<'a> Index<'a> {
         hits.dedup();
         let by_shelf = hits.chunk_by(|a, b| a.0 == b.0);
         let first = by_shelf.flat_map(|hits| hits.iter().copied().take(limit));
-        let (folders, tunes): (Vec<_>, Vec<_>) = first.partition(|&it| self.row(it).is_folder);
         Some(Found {
             total: hits.len(),
-            tunes: tunes.into_iter().map(|it| self.tune(it)).collect(),
-            folders: folders.into_iter().map(|it| self.folder(it)).collect(),
+            tunes: first.map(|it| self.tune(it)).collect(),
             incomplete: self.missed(query),
         })
     }
@@ -115,13 +113,8 @@ impl<'a> Index<'a> {
 
     /// What a row is in its folder, where it has this `name`.
     fn entry(&self, place: Place, name: &str) -> Entry {
-        let row = self.row(place);
-        if row.is_folder {
-            let Folder { path, name, .. } = self.folder(place);
-            return Entry::Folder { path, name };
-        }
         Entry::Tune {
-            path: row.path.clone(),
+            path: self.row(place).path.clone(),
             name: name.to_string(),
             tune: Box::new(self.tune(place)),
         }
@@ -137,8 +130,7 @@ impl<'a> Index<'a> {
             Target::Content(checksum) => self.with_checksum(*checksum).next(),
             Target::Place(source, path) => {
                 let shelf = self.shelf(source)?;
-                let place = (shelf, self.shelves[shelf].table.position(path)?);
-                (!self.row(place).is_folder).then_some(place)
+                Some((shelf, self.shelves[shelf].table.position(path)?))
             }
         }
     }
@@ -206,17 +198,6 @@ impl<'a> Index<'a> {
             origin: source.origin(&path),
             source: source.id().clone(),
             path,
-        }
-    }
-
-    /// One that has to be opened.
-    fn folder(&self, place: Place) -> Folder {
-        let row = self.row(place);
-        Folder {
-            source: self.shelves[place.0].source.id().clone(),
-            path: row.path.clone(),
-            name: row.title.clone().unwrap_or_default(),
-            author: row.author.clone(),
         }
     }
 

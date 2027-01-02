@@ -7,12 +7,11 @@
 use crate::index::level;
 use crate::lha::{self, Unpacked, unlha};
 use crate::modland::tagged;
-use crate::namesakes::stem;
 use crate::source::Snapshot;
 use crate::table::{self, Row, Table, is_plain, name, words};
 use crate::{
-    Checksum, Companion, Entry, Folder, Host, Loaded, Location, Names, Platform, SourceId, Tune,
-    TuneId, Verdict,
+    Checksum, Companion, Entry, Host, Loaded, Location, Names, Platform, SourceId, Tune, TuneId,
+    Verdict,
 };
 use std::collections::HashSet;
 use std::io;
@@ -20,7 +19,7 @@ use std::sync::{Arc, LazyLock};
 
 /// Every archive there was at the last crawl, as the server has no such list.
 const INDEX: &str = include_str!("unexotica.txt");
-/// The songs in nearly all of them, with checksums. Made by an example of crabsid-core.
+/// The songs in them, with checksums. Made by an example of crabsid-core.
 const SONGS: &str = include_str!("unexotica_songs.txt");
 const COMMENT: char = '#';
 /// Before the size of an archive.
@@ -37,21 +36,13 @@ const UNSURE_NAME: &str = "Perhaps music";
 type Judge = dyn Fn(&str, &[u8]) -> Verdict + Send + Sync;
 
 pub struct Unexotica {
-    /// All songs, and as folders the archives of which nobody has listed them.
+    /// All songs that are known, without opening anything.
     table: Arc<Table>,
     judge: Box<Judge>,
 }
 
 /// The same for every mirror.
-static TABLE: LazyLock<Arc<Table>> = LazyLock::new(|| {
-    let mut listed = HashSet::new();
-    let mut rows = songs(SONGS, &mut listed);
-    let unlisted = archives(INDEX).filter(|path| !listed.contains(path));
-    rows.extend(
-        unlisted.map(|path| Row::folder(path, table::title(path), composer(path), Platform::Amiga)),
-    );
-    Arc::new(Table::new(rows))
-});
+static TABLE: LazyLock<Arc<Table>> = LazyLock::new(|| Arc::new(Table::new(songs(SONGS))));
 
 impl Unexotica {
     pub fn new(judge: impl Fn(&str, &[u8]) -> Verdict + Send + Sync + 'static) -> Self {
@@ -246,25 +237,16 @@ pub fn describe(id: &SourceId, path: &str) -> Tune {
 
 /// What people call a folder, or an archive, with this `name`.
 pub fn folder_name(name: &str) -> String {
-    match is_archive(name) {
-        true => table::title(name),
-        false => words(name),
-    }
+    archive_name(name).unwrap_or_else(|| words(name))
 }
 
-/// What the `path` of an archive tells about it.
-pub fn folder(source: &SourceId, path: &str) -> Option<Folder> {
-    is_archive(path).then(|| Folder {
-        source: source.clone(),
-        path: path.to_string(),
-        name: table::title(path),
-        author: composer(path),
-    })
+/// What people call the archive at `path`, if it is one.
+pub fn archive_name(path: &str) -> Option<String> {
+    is_archive(path).then(|| table::title(path))
 }
 
 /// The songs in a `list` with lines such as `archive`, and below it `<TAB>MD5<TAB>path`.
-/// Adds each archive to those `listed`.
-fn songs<'a>(list: &'a str, listed: &mut HashSet<&'a str>) -> Vec<Row> {
+fn songs(list: &str) -> Vec<Row> {
     let mut archive = "";
     let mut rows = vec![];
     for line in list.lines().filter(|line| !line.starts_with(COMMENT)) {
@@ -273,7 +255,6 @@ fn songs<'a>(list: &'a str, listed: &mut HashSet<&'a str>) -> Vec<Row> {
             .and_then(|it| it.split_once(SEPARATOR))
         else {
             archive = line;
-            listed.insert(archive);
             continue;
         };
         let mut row = song(&format!("{archive}/{path}"));
@@ -285,26 +266,16 @@ fn songs<'a>(list: &'a str, listed: &mut HashSet<&'a str>) -> Vec<Row> {
 
 /// What the `path` of a song tells.
 fn song(path: &str) -> Row {
-    let Some((archive, _)) = split(path) else {
-        return Row::folder(path, name(path).into(), None, Platform::Amiga);
-    };
+    let archive = split(path).map(|(archive, _)| archive);
     let (title, format) = tagged(name(path)).unwrap_or((name(path), None));
     let names = Names {
         title: words(title),
-        author: composer(archive),
-        album: Some(table::title(archive)),
+        author: archive.and_then(composer),
+        album: archive.map(table::title),
         format: "",
         platform: Platform::Amiga,
     };
     Row::packed(path, names, format)
-}
-
-fn archives(index: &str) -> impl Iterator<Item = &str> {
-    let lines = index.lines();
-    lines
-        .filter(|line| !line.is_empty() && !line.starts_with(COMMENT))
-        .map(|line| line.split_once(SEPARATOR).map_or(line, |(path, _)| path))
-        .filter(|path| !is_cd_audio(path))
 }
 
 /// How many bytes an `archive` had at the last crawl.
@@ -312,11 +283,6 @@ fn size(archive: &str) -> Option<usize> {
     let mut lines = INDEX.lines();
     let size = lines.find_map(|line| line.strip_prefix(archive)?.strip_prefix(SEPARATOR));
     size?.parse().ok()
-}
-
-/// Tracks from a game's CD, which are nothing for an Amiga's players.
-fn is_cd_audio(archive: &str) -> bool {
-    stem(archive).ends_with("_cdda")
 }
 
 /// The folder that an `archive` is in.
@@ -336,4 +302,34 @@ fn split(path: &str) -> Option<(&str, &str)> {
 fn is_archive(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     path.ends_with(".lha") || path.ends_with(".lzh")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    /// Tracks from a game's CD, which are nothing for an Amiga's players.
+    const CD_AUDIO: &str = "_cdda.lha";
+
+    fn first<'a>(list: &'a str, is_wanted: impl Fn(&str) -> bool + 'a) -> HashSet<&'a str> {
+        let lines = list.lines().filter(move |line| is_wanted(line));
+        let paths = lines.map(|line| line.split(SEPARATOR).next().unwrap());
+        paths
+            .filter(|path| !path.to_lowercase().ends_with(CD_AUDIO))
+            .collect()
+    }
+
+    // Invariant: no archive is hidden because nobody listed its songs.
+    #[test]
+    fn songs_of_every_archive_are_listed() {
+        let is_archive = |line: &str| !line.starts_with([COMMENT, SEPARATOR]) && !line.is_empty();
+        assert_eq!(first(INDEX, is_archive), first(SONGS, is_archive));
+    }
+
+    #[test]
+    fn listed_songs_have_checksums() {
+        let songs = songs(SONGS);
+        assert!(songs.iter().all(|song| song.checksum.is_some()));
+    }
 }

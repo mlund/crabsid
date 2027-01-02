@@ -336,6 +336,9 @@ Demo/Juhl_Henrik/Gevalia.lha
 	b95bc754842a1a908a9dd0fb135d494a	Gevalia/mod.stave 2 kontrol.awk
 Demo/Juhl_Henrik/No!.lha
 	c55a3c276d7663fd226a7ce246565a09	No!/tp3.spritzstunden.5
+Demo/Kaarlonen_Markus/Lapsuus.lha
+	64a418349fdd618afb7b62197f24db5e	Lapsuus/cust.Lapsuus
+	fc79797ce8266c7e59ee0b00b994d98b	Lapsuus/cust.Lapsuus_alt
 Demo/Kaartinen_Jukka/Dive.lha
 	f57a9f867022af51e81e8a0688c8bc77	Dive/p60.dive
 	9dabb09c8c68fa6b58a58bf8388a4b9b	Dive/p60.dive_end
@@ -704,6 +707,7 @@ Game/Abromont_Claude/Killerball.lha
 	309cb993711bc2aeb9bbecf24b4df4ed	Killerball/sfx.Killerball
 Game/Abromont_Claude/Sliders.lha
 	9858e0c28014fdd5213604e933cb8ebf	Sliders/sfx.sliders
+Game/Allardice_Simon/Alien_Breed_TA_CD32.lha
 Game/Allsopp_Phil/Mayday_Squad_Heroes.lha
 	ef2921c7b47ef5d2df601a60bf9a9a88	Mayday_Squad_Heroes/cust.Mayday_Squad_Heroes
 Game/Almered_Per/Obsession.lha
@@ -1260,6 +1264,8 @@ Game/Brimble_Allister/Arcade_Pool.lha
 	33e63f7f6463dadec342c809b9e58bb0	Arcade_Pool/p4x.jingle_1
 	caec15ff86e6f49f94b53ce0d4e19b61	Arcade_Pool/p4x.jingle_2
 	16d639b22280f13c4791d946a34e3a38	Arcade_Pool/p4x.title
+Game/Brimble_Allister/Arcade_Pool_CD32.lha
+	16d639b22280f13c4791d946a34e3a38	Arcade_Pool_CD32/p4x.title
 Game/Brimble_Allister/Arcade_Snooker.lha
 	33e63f7f6463dadec342c809b9e58bb0	Arcade_Snooker/p4x.jingle_1
 	caec15ff86e6f49f94b53ce0d4e19b61	Arcade_Snooker/p4x.jingle_2
@@ -1691,6 +1697,8 @@ Game/Brooke_Jason/Vixen.lha
 Game/Brooke_Jason/World_Darts.lha
 	1afac50c5c59145ea17870cb00c39cf9	World_Darts/Custom_Version/cust.World_Darts
 	94a61969f01fc5680f9ba06df84e80a4	World_Darts/jcb.World_Darts
+Game/Broomhall_John/Gunship_2000_CD32.lha
+Game/Broomhall_John/Pirates_Gold_CD32.lha
 Game/Brown_Mike/Galdregons_Domain.lha
 	457c71bba61e05e4a26ce32f8a34a076	Galdregons_Domain/mod.galdregons
 Game/Bruce_Kev/Power_Drive.lha
@@ -1724,8 +1732,29 @@ Game/Burrows_Robin/Fatal_Mission.lha
 Game/Busse_Jens/Aufschwung_Ost.lha
 	72177a013f9d7e43f51dc8dbd5ca2d66	Aufschwung_Ost/mod.aufschwung.
 Game/Cain_Steven/Badlands_Pete.lha
+Game/Callet_Charles/Bob_Morane_Ocean.lha
+	c25c9bfeb22b52a1b375c1271f87cca3	Bob_Morane_Ocean/BOB4B.DUM
+	f6d40b89f1a873c652e28cc9a573d5b9	Bob_Morane_Ocean/BOB4C.DUM
+	f3190b06a712003e0cf57731147fccbc	Bob_Morane_Ocean/BOB4D.DUM
+	071b7971a1ea30eb67cd6a6e7a9b15c8	Bob_Morane_Ocean/BOB4E.DUM
+	d68b174d48f659130e69b34c3a781d38	Bob_Morane_Ocean/BOB4F.DUM
+	5f8af8efc84d1d6416e4e813293933a5	Bob_Morane_Ocean/bob4a.dum
 Game/Callet_Charles/Horror_Zombies_f_t_Crypt.lha
 	b4e84965f34ea2fc1ca2ad7c99acddc5	Horror_Zombies_f_t_Crypt/cust.Horror_Zombies_f_t_Crypt
+Game/Callet_Charles/Operation_Neptune.lha
+	c25c9bfeb22b52a1b375c1271f87cca3	Operation_Neptune/BOB4B.DUM
+	f6d40b89f1a873c652e28cc9a573d5b9	Operation_Neptune/BOB4C.DUM
+	f3190b06a712003e0cf57731147fccbc	Operation_Neptune/BOB4D.DUM
+	071b7971a1ea30eb67cd6a6e7a9b15c8	Operation_Neptune/BOB4E.DUM
+	d68b174d48f659130e69b34c3a781d38	Operation_Neptune/BOB4F.DUM
+	5f8af8efc84d1d6416e4e813293933a5	Operation_Neptune/bob4a.dum
+Game/Callet_Charles/Project_Neptune.lha
+	c25c9bfeb22b52a1b375c1271f87cca3	Project_Neptune/BOB4B.DUM
+	f6d40b89f1a873c652e28cc9a573d5b9	Project_Neptune/BOB4C.DUM
+	f3190b06a712003e0cf57731147fccbc	Project_Neptune/BOB4D.DUM
+	071b7971a1ea30eb67cd6a6e7a9b15c8	Project_Neptune/BOB4E.DUM
+	d68b174d48f659130e69b34c3a781d38	Project_Neptune/BOB4F.DUM
+	5f8af8efc84d1d6416e4e813293933a5	Project_Neptune/bob4a.dum
 Game/Callet_Charles/Sierra_Soccer_WCE.lha
 	f711c51300df7206c0a16e84d569eafb	Sierra_Soccer_WCE/mod.soccer1
 	f99e0f1fa301ee2ed25834c0f8ca3c20	Sierra_Soccer_WCE/mod.soccer4
@@ -2381,6 +2410,22 @@ Game/Davis_Will/Under_Pressure.lha
 Game/Deenen_Charles/Battle_Chess_2.lha
 	2eed5227d6dbb54c456ef5173a678161	Battle_Chess_2/mon.Chinese
 	2423881a6898e1682926b055029185fe	Battle_Chess_2/mon.Tags
+Game/Deenen_Charles/Castles_2_CD32.lha
+	3c48ff6edada33bca0615eea0bcd176b	Castles_2_CD32/mod.01intro_1.6
+	4ef6ca0bd7b2a08678736b3dff2d0ff7	Castles_2_CD32/mod.02game_1.6
+	83a297c29ccdfec414199cc46470183e	Castles_2_CD32/mod.03merchant_1.3
+	4e563676717785c6b7c30a1d1f72ceea	Castles_2_CD32/mod.04pope_1.3
+	16e235c9cf84cb811c6ae0ccabc0b656	Castles_2_CD32/mod.06endwin_1.4
+	06c125677132d998a036d86e9ace9652	Castles_2_CD32/mod.07endlose_1.3
+	56910ce54f2e83fd75c640048f6744bb	Castles_2_CD32/mod.08diplomat_1.3
+	7ea379a4f249a7a4038b1ed6297b851a	Castles_2_CD32/mod.09generic_1.3
+	386356eaccf68ac419c48038bea3b158	Castles_2_CD32/mod.10tune1_1.8
+	6885545c780c5154fddb330f489e4212	Castles_2_CD32/mod.11tune2_1.2
+	e440c18d9b44f47cf3f0c2037b307fbd	Castles_2_CD32/mod.12tune2pt2_1.5
+	de9cd2eb46d664554afad633b352871e	Castles_2_CD32/mod.13battle_1.8
+	a3c6512335445b586e91ccd2835738a7	Castles_2_CD32/mod.14battwin_1.4
+	8baa12d614a34d9ce174f93465d6cc16	Castles_2_CD32/mod.15battlose_1.3
+	1ec732633a8c24025e8a49be9eec378c	Castles_2_CD32/mod.sebspope_1.3
 Game/Deenen_Charles/Dragon_Wars.lha
 	5dfdb1a85afd23a41414933e7f655d41	Dragon_Wars/mon.combat.tune
 	a9d3babef01831f6c12d70bf8ab6d6a7	Dragon_Wars/mon.end.tune
@@ -2513,6 +2558,8 @@ Game/Dragon_George/Fatman_the_Caped_Consumer.lha
 	3509b263afafd48c23dcdca7648c2450	Fatman_the_Caped_Consumer/mod.takony1.1.gyors
 Game/Dragon_George/Super_Street_F2T.lha
 	a830562fcf413a36caa113add8a732ff	Super_Street_F2T/pru2.pro.i_riska
+Game/Dragon_George/Super_Street_F2T_CD32.lha
+	a830562fcf413a36caa113add8a732ff	Super_Street_F2T_CD32/pro.i_riska
 Game/Drake_Andrew/Quest_of_Agravain.lha
 	b75069ae37cfe7eb5e85c25cca752504	Quest_of_Agravain/gmc.TUN1
 	0c0891d5ecec806068348f4c7df4d4d2	Quest_of_Agravain/gmc.TUN2
@@ -2922,6 +2969,8 @@ Game/Fothergill_Adam/Jetstrike.lha
 	834e8e7feba648e57190d9134adf62ff	Jetstrike/p4x.Jetendthem
 	039310212edaafc8457fdf19ca7b2fed	Jetstrike/p4x.Jettheme2
 	b04e26b0eaca2ca7c498d397477c825e	Jetstrike/p4x.Scrolly_Strike
+Game/Fothergill_Adam/Jetstrike_CD32.lha
+	834e8e7feba648e57190d9134adf62ff	Jetstrike_CD32/p4x.Jetendtheme
 Game/Francis_Tony/Dominator.lha
 	b60e3b4d187babb8d6d299af817e7097	Dominator/sfx.MUSIC
 Game/Franck_Hans-Hermann/Atomino.lha
@@ -3057,6 +3106,8 @@ Game/Furniss_Matt/Legends.lha
 	0a612cda5596b7cc1247aeb3d4e43082	Legends/mod.legworld2new
 	91fc1bb5d0cea25a8de8257030ed0b83	Legends/mod.legworld3new
 	94fe3b63fecbcff9d915cbe2fffd2a37	Legends/mod.title
+Game/Furniss_Matt/Legends_CD32.lha
+	94fe3b63fecbcff9d915cbe2fffd2a37	Legends_CD32/mod.title
 Game/Furniss_Matt/Lords_of_Chaos.lha
 	1508af020df0087cbe79a4d454057206	Lords_of_Chaos/mod.chaos
 Game/Furniss_Matt/Mad_Professor_Mariarti.lha
@@ -3967,6 +4018,13 @@ Game/Gustafsson_Olof/Pinball_Fantasies.lha
 	7db5ee1599587f96332d1aaa11c1a14c	Pinball_Fantasies/di.speed_devils
 	f24e80809380ceea1fca6bc0c11516bc	Pinball_Fantasies/di.stones_n_bones
 	606cd11ed82d2037102a68aa9b87e12e	Pinball_Fantasies/di.title
+Game/Gustafsson_Olof/Pinball_FantasiesCD32.lha
+	41f769beceb80e266afe31905a6ebeef	Pinball_FantasiesCD32/di.billion_dollar_gameshow
+	c9b08406b6a786f98e265bae3306ee74	Pinball_FantasiesCD32/di.menu
+	dfbcf18ccb5602aab0a35df6ec96eafa	Pinball_FantasiesCD32/di.partyland
+	7db5ee1599587f96332d1aaa11c1a14c	Pinball_FantasiesCD32/di.speed_devils
+	f24e80809380ceea1fca6bc0c11516bc	Pinball_FantasiesCD32/di.stones_n_bones
+	ec12088003d72b61c2ac3d1539e23007	Pinball_FantasiesCD32/di.title
 Game/Gustafsson_Olof/Pinball_Illusions.lha
 	3e01ea42dc663c170f92c2cbb407a336	Pinball_Illusions/pru2.intro
 	2b81a5dd01b613429fd47cb7d5641403	Pinball_Illusions/pru2.menu
@@ -3976,6 +4034,15 @@ Game/Gustafsson_Olof/Pinball_Illusions.lha
 	55a9db1dd4dddd21a058bf24d17be1d3	Pinball_Illusions/pru2.t2_babewatch-sfx
 	b81993948e8bbb81e91bfef3cae2928f	Pinball_Illusions/pru2.t3_extreme_sports-music
 	1f02e1ae59ad06226ee48769367cd1f3	Pinball_Illusions/pru2.t3_extreme_sports-sfx
+Game/Gustafsson_Olof/Pinball_IllusionsCD32.lha
+	f5fed3a53e617b6d613f45f9acef69f9	Pinball_IllusionsCD32/pru2.babewatch_music
+	cdcba529727e45fbe0fd41e21d3147a9	Pinball_IllusionsCD32/pru2.babewatch_sfx
+	b81993948e8bbb81e91bfef3cae2928f	Pinball_IllusionsCD32/pru2.extreme_sports_music
+	b4a8200b20f41a774785e09cc764c226	Pinball_IllusionsCD32/pru2.extreme_sports_sfx
+	acc79c2ca2700d65d17605e2ef94b886	Pinball_IllusionsCD32/pru2.intro
+	f0ad0a69676ef566af25d9420e615617	Pinball_IllusionsCD32/pru2.law_n_justice_music
+	84dae9761659b377ef04c117ee86fcf3	Pinball_IllusionsCD32/pru2.law_n_justice_sfx
+	950fdc7ef9da54533811f6d4100c1bb8	Pinball_IllusionsCD32/pru2.menu
 Game/Habich_Michael/Imagems.lha
 	7a3f1b66058b45ecc4a6b70fdb764114	Imagems/cust.Imagems
 Game/Haggard_Gregory/Antheads.lha
@@ -4042,6 +4109,7 @@ Game/Hahn_Frederic/Ilyad.lha
 Game/Halberg_Martin/Genetic_Species.lha
 	9e0a9c2a543892dd0a60484206a8d790	Genetic_Species/tp3.Genetic acid3
 	ccb8c9e05bad5f7f1f725749333a1c94	Genetic_Species/tp3.Genetic intro final
+Game/Hales_Steve/Contraption_Zack.lha
 Game/Hales_Steve/SimAnt.lha
 Game/Hales_Steve/SimEarth.lha
 Game/Hanlon_David/Dragons_Breath.lha
@@ -4200,6 +4268,29 @@ Game/Helbock_Clemens/Clue.lha
 	704014d298daed24de449a17ae189ea8	Clue/mod.slowfox-autohandel
 	4bb653ca841e11e5f3f6ea2a38b9d3fa	Clue/mod.title song
 	02e61e6550c57ea253eedf519ff1e29e	Clue/mod.watching you-beob.
+Game/Helbock_Clemens/Clue_CD32.lha
+	8e5d1753d0a071a43e7fb6f64dc975b1	Clue_CD32/mod.bar 1
+	cf744cd5b1439540e09cee20bb0ecfc7	Clue_CD32/mod.bar 2
+	e03eda7305b9cf5c38b7571707ba4c1c	Clue_CD32/mod.bruch 1
+	282ab04606c8d2a162040f6b27da3783	Clue_CD32/mod.bruch 2
+	9956a4546b48fdb2dcc16ef009eb395f	Clue_CD32/mod.coup failed
+	43966e13be2d866bec52410a15ea1b48	Clue_CD32/mod.coup ok
+	56b5ac71769f42ababb03108e5330f9b	Clue_CD32/mod.endsequence
+	0ab50e07fe681a73dac008b1e9a7d70f	Clue_CD32/mod.final draw
+	607c6022308d261b43f5f739aaf06b5b	Clue_CD32/mod.hehler 2
+	7b24e8113904c553faaa3b958936ba46	Clue_CD32/mod.hehlerin
+	ba6fa0bdbd50d1ad86bb72dd0dbf0222	Clue_CD32/mod.hotel
+	1e62857871fd26d9bc95556d3c0e8186	Clue_CD32/mod.in the streets (i)
+	a28061fa4bb03afa33ddf335c6115fc8	Clue_CD32/mod.in the streets (ii)
+	22276a66355a7d52f0162e3ae02cb845	Clue_CD32/mod.in the streets(iii)
+	607ac6644291413a00937caa5bfebad2	Clue_CD32/mod.inspector cluedo
+	d76a7c41d87408cb6d62ecc95d6a510b	Clue_CD32/mod.jazzy groove-fahnd.
+	d82cc4752b73042abd1fdca79bf1eacc	Clue_CD32/mod.on the scent-shop
+	ea03a070747043e67c43af19acf04cab	Clue_CD32/mod.peruanischer hehler
+	7a9e9472bc169884c5ad2de890ff5976	Clue_CD32/mod.sabien(hs)
+	704014d298daed24de449a17ae189ea8	Clue_CD32/mod.slowfox-autohandel
+	4bb653ca841e11e5f3f6ea2a38b9d3fa	Clue_CD32/mod.title song
+	02e61e6550c57ea253eedf519ff1e29e	Clue_CD32/mod.watching you-beob.
 Game/Helbock_Clemens/Whales_Voyage_2.lha
 	000c1cf9ab316a475b9a16b856b0a23e	Whales_Voyage_2/mod.backchr
 	46a909bb77d850903c43bbfd8fb936af	Whales_Voyage_2/mod.jingle1
@@ -4418,6 +4509,11 @@ Game/Howe_Ian/Humans.lha
 	33c2c9d6445069057d1abd8dfc71ad8c	Humans/mod.level2
 	c7c59effb52683ec03b7c0b00a9fbd47	Humans/mod.level5
 	11687a426aa686137dd18ba3875265a1	Humans/mod.level6
+Game/Howe_Ian/Humans_CD32.lha
+	711356ec93167f9f22f4ab2175f9fd16	Humans_CD32/mod.level1
+	33c2c9d6445069057d1abd8dfc71ad8c	Humans_CD32/mod.level2
+	c7c59effb52683ec03b7c0b00a9fbd47	Humans_CD32/mod.level5
+	11687a426aa686137dd18ba3875265a1	Humans_CD32/mod.level6
 Game/Howe_Ian/Super_Cars_2.lha
 	a278914b643ed0efe2a52f898e07b0bf	Super_Cars_2/mod.supercars
 Game/Hubbard_Rob/Bards_Tale_3.lha
@@ -4695,6 +4791,24 @@ Game/Iveson_Martin/Chuck_Rock_2-Son_of_Chuck.lha
 	6173033a2cce2fc210910ade760c1e80	Chuck_Rock_2-Son_of_Chuck/np3.Title
 	36655ea670abba001e86985894abe635	Chuck_Rock_2-Son_of_Chuck/np3.Trouble_in_the_Tree
 	18b41ed3ac02f21140ada71d445ef74c	Chuck_Rock_2-Son_of_Chuck/np3.Unknown
+Game/Iveson_Martin/Chuck_Rock_2_CD32.lha
+	ca1761f14dc7a810fcb2082f7f9880fc	Chuck_Rock_2_CD32/mod.chuck2(endgame)
+	98216dc66b8b68c4aed9b2b09248f1ed	Chuck_Rock_2_CD32/np3.Brick_Jagger
+	4c07e17fa658c6c46489e6a1445fb614	Chuck_Rock_2_CD32/np3.Dippy_the_Diplodocus
+	ddeb42217f29613235c8b766565d09f3	Chuck_Rock_2_CD32/np3.Fiery_Fire+Caves
+	cc6db625be9334581c7b7a3fef13de10	Chuck_Rock_2_CD32/np3.Fruit_Mountain+Piste
+	5bfd86d28fe824e0206771b2672edef6	Chuck_Rock_2_CD32/np3.Game_Over
+	cda4ad47c260cbb7caaf02a73c930952	Chuck_Rock_2_CD32/np3.Intro
+	999c11f86f98ca2a7195fd6a76e5c6c9	Chuck_Rock_2_CD32/np3.Monkey_Trouble+Waterfalls
+	d156d4192757fbf4bbcf303ddb8a8fa9	Chuck_Rock_2_CD32/np3.Nigel_the_Nest_Bird
+	5d26c35ce97ea912d6d36fd6305bf78b	Chuck_Rock_2_CD32/np3.Ozrics_Tentacles
+	701df6fbf965e55842b3031aa5094730	Chuck_Rock_2_CD32/np3.Samuel_Sea_Monster
+	d6a421638cb2bd41531c2f3bd93c9d2c	Chuck_Rock_2_CD32/np3.Sewerage+Car_Factory
+	cfab1e794209cf541f05fab1b0c9ef67	Chuck_Rock_2_CD32/np3.Start_Level
+	fcf658cd8b966ca988f80c7fa11e519b	Chuck_Rock_2_CD32/np3.Stoneage_Suburbs
+	8b5d9210aa365372404e682612384a43	Chuck_Rock_2_CD32/np3.Subgames
+	6173033a2cce2fc210910ade760c1e80	Chuck_Rock_2_CD32/np3.Title
+	36655ea670abba001e86985894abe635	Chuck_Rock_2_CD32/np3.Trouble_in_the_Tree
 Game/Iveson_Martin/Curse_of_Enchantia.lha
 	372feeceffdda7f60dd24f63d0db3783	Curse_of_Enchantia/mod.curse(titlemusic)
 Game/Iveson_Martin/Darkmere.lha
@@ -4712,6 +4826,15 @@ Game/Iveson_Martin/Dragonstone.lha
 	673139f0294d7e8a479de88554a2dc8d	Dragonstone/np3.ingame_fx_5
 	c05ddad6340e0066467c2bff9a190077	Dragonstone/np3.ingame_fx_6
 	85f63c2b3f1916dae8a2345abc8d8349	Dragonstone/np3.ingame_fx_7
+Game/Iveson_Martin/Dragonstone_CD32.lha
+	ae313d977f2145d5d3e18d4f277a1ac3	Dragonstone_CD32/mod.endpart
+	1108bfdcca5774ddb01715f5bae06f3e	Dragonstone_CD32/np3.ingame_fx_1
+	44559fd9da88eb4ae5bd16108160010b	Dragonstone_CD32/np3.ingame_fx_2
+	51e9df3c13cd8460bb0e4d2aa4e2af24	Dragonstone_CD32/np3.ingame_fx_3
+	32761524cf4003d41fc4d40a14411b83	Dragonstone_CD32/np3.ingame_fx_4
+	673139f0294d7e8a479de88554a2dc8d	Dragonstone_CD32/np3.ingame_fx_5
+	c05ddad6340e0066467c2bff9a190077	Dragonstone_CD32/np3.ingame_fx_6
+	85f63c2b3f1916dae8a2345abc8d8349	Dragonstone_CD32/np3.ingame_fx_7
 Game/Iveson_Martin/Heimdall.lha
 	8d96eeb9e411c55bca37d522660a6ee9	Heimdall/MOD.cheers
 	da13dfe2b25c461d4b321dff28e002b4	Heimdall/MOD.endtune
@@ -4723,6 +4846,11 @@ Game/Iveson_Martin/Heimdall_2.lha
 	5a9da2907a2d7bfaac0b781f136b5c90	Heimdall_2/mod.heim(2)deathtune
 	c225b3b1c4ff34cf090a6780dfb2ddb7	Heimdall_2/mod.heim(2)title
 	46aa62b062f90d49dd424c9f7b772037	Heimdall_2/mod.heim(2)xtratune1
+Game/Iveson_Martin/Heimdall_2_CD32.lha
+	5a9da2907a2d7bfaac0b781f136b5c90	Heimdall_2_CD32/mod.heim(2)deathtune
+	c225b3b1c4ff34cf090a6780dfb2ddb7	Heimdall_2_CD32/mod.heim(2)title
+	46aa62b062f90d49dd424c9f7b772037	Heimdall_2_CD32/mod.heim(2)xtratune1
+	becd6ee7f4ffdf14f6d61514b0fff3f3	Heimdall_2_CD32/mod.heim(2)xtratune2
 Game/Iveson_Martin/Jaguar_XJ220.lha
 	8d7bcee8f20db1e2b12f4d325f6b5a5f	Jaguar_XJ220/Unused/mod.troubled journey
 	c3af9fb8fcb8985001f1153f67826c92	Jaguar_XJ220/mod.19ktune
@@ -4761,6 +4889,8 @@ Game/Iveson_Martin/Skeleton_Krew.lha
 	512a448f1c1531bf4df86e1121d264f0	Skeleton_Krew/mod.(continue)tune
 	92cbd314a485e71e0b21e385f41476e5	Skeleton_Krew/mod.(loader)tune
 	8fb4596b52c5e1a9eaaa1b735578559b	Skeleton_Krew/mod.qqoo9o
+Game/Iveson_Martin/Skeleton_Krew_CD32.lha
+	89d2b7b64ec3ce4d812a799370c49729	Skeleton_Krew_CD32/np3.endmus
 Game/Iveson_Martin/Universe.lha
 	8be52259e42a97161edaf00414ac6d4a	Universe/np2.Universe-Ingame_01
 	0d739df9b2a684e1a574317cc0735e83	Universe/np2.Universe-Ingame_02
@@ -4906,6 +5036,10 @@ Game/Joseph_Richard/Brutal_Football.lha
 	70e85ff3cf50ca70021543e7f9622b25	Brutal_Football/rjp.INGAME
 	053c34f2af847082156cd71edab828d0	Brutal_Football/rjp.LOCKER
 	5f7de8bcf73d44e572f620f4ecc82af5	Brutal_Football/rjp.TITLE
+Game/Joseph_Richard/Brutal_Football_CD32.lha
+	70e85ff3cf50ca70021543e7f9622b25	Brutal_Football_CD32/rjp.INGAME
+	053c34f2af847082156cd71edab828d0	Brutal_Football_CD32/rjp.LOCKER
+	5f7de8bcf73d44e572f620f4ecc82af5	Brutal_Football_CD32/rjp.TITLE
 Game/Joseph_Richard/Cadaver.lha
 	939fbbc794918185e5abbd47c514fafb	Cadaver/cust.Cadaver
 Game/Joseph_Richard/Cannon_Fodder.lha
@@ -4924,6 +5058,14 @@ Game/Joseph_Richard/Cannon_Fodder_2.lha
 	3586ae65553650056059b3c6eda35ffd	Cannon_Fodder_2/rjp.JUNBASE
 	3911c1555670f72e725fdad9a3b88d22	Cannon_Fodder_2/rjp.KILLER
 	b3aac35da6cbb0840a3be318f4e0fa75	Cannon_Fodder_2/rjp.MORBASE
+Game/Joseph_Richard/Cannon_Fodder_CD32.lha
+	cb4782f8f831d624f0d20cdc704dd02c	Cannon_Fodder_CD32/rjp.desbase
+	e9707112e3dcc2fdfbd34dbc61b95b57	Cannon_Fodder_CD32/rjp.icebase
+	535faad9fb414f96e6d53777d85073fc	Cannon_Fodder_CD32/rjp.intbase
+	d2343838ec51c5becc3337415c26e0f6	Cannon_Fodder_CD32/rjp.jon
+	8d8c84d83b451e513c78f9afcf1ace02	Cannon_Fodder_CD32/rjp.junbase
+	4049fc6b00b1e171b906f58c5816ea31	Cannon_Fodder_CD32/rjp.morbase
+	b4464307eaa4edc42efa3ccbf824c247	Cannon_Fodder_CD32/rjp.warx4
 Game/Joseph_Richard/Chaos_Engine.lha
 	5caf1c667eecd54ea3da1b284cd73ba6	Chaos_Engine/Unused/rjp.Chaos_Engine_Demo
 	77b8b30a2a1406cb74126357a2773db6	Chaos_Engine/Unused/rjp.SHOP_S
@@ -4958,6 +5100,8 @@ Game/Joseph_Richard/Demoniak.lha
 	0f1fb8022f1442e1fa500a145448f0e8	Demoniak/mod.demon
 Game/Joseph_Richard/Diggers.lha
 	d2dc21cdf590d19818ec6d3f8925a380	Diggers/rjp.dig
+Game/Joseph_Richard/Diggers_CD32.lha
+	8aef4a310f31ce866f9e875306eada91	Diggers_CD32/rjp.dig
 Game/Joseph_Richard/Extractors.lha
 	8aef4a310f31ce866f9e875306eada91	Extractors/rjp.EXT
 Game/Joseph_Richard/Flight_of_the_Amazon_Queen.lha
@@ -4977,6 +5121,8 @@ Game/Joseph_Richard/Flight_of_the_Amazon_Queen.lha
 	444d1496fbf08d8c85705858207ffe40	Flight_of_the_Amazon_Queen/rjp.title
 Game/Joseph_Richard/Global_Effect.lha
 	7b0b5db6c8528bdc1d983899153f343e	Global_Effect/mod.kit11
+Game/Joseph_Richard/Global_Effect_CD32.lha
+	7b0b5db6c8528bdc1d983899153f343e	Global_Effect_CD32/mod.kit11
 Game/Joseph_Richard/Gods.lha
 	c59e57b43044826d842747055ba17bf4	Gods/mod.gods17
 Game/Joseph_Richard/James_Pond.lha
@@ -4995,9 +5141,14 @@ Game/Joseph_Richard/James_Pond_2.lha
 	7af6e0eee0efcf817ca9fc57e90a1fc6	James_Pond_2/cust.ingame_3
 	79fc8e57d93432df6eb6326b1621f392	James_Pond_2/cust.ingame_4
 	9fe727ea36c4552a42dcca39a266596e	James_Pond_2/cust.title
+Game/Joseph_Richard/James_Pond_2_CD32.lha
+	8c27f5acde79f09238976ee01cba2cf2	James_Pond_2_CD32/rjp.RoboCod
 Game/Joseph_Richard/James_Pond_3.lha
 	26eb778b352d80915e84f503e6d7de95	James_Pond_3/Direct_from_Composer/mod.splash3
 	fddb89fd99a58b230fc7bdd5afaad41f	James_Pond_3/rjp.James_Pond_3
+Game/Joseph_Richard/James_Pond_3_CD32.lha
+	26eb778b352d80915e84f503e6d7de95	James_Pond_3_CD32/Direct_from_Composer/mod.splash3
+	fddb89fd99a58b230fc7bdd5afaad41f	James_Pond_3_CD32/rjp.James_Pond_3
 Game/Joseph_Richard/Knightmare.lha
 	fc4ebe87b9a4367249bcca32c9947e9a	Knightmare/mmdc.Victory
 	becffcfa8bb25e391cc9fb2391f1cd69	Knightmare/mmdc.title
@@ -5428,6 +5579,14 @@ Game/Leitch_Barry/Humans.lha
 	afdab20fe87ad6ad35540141c701a2af	Humans/mod.level4
 	975a47247f2b169811539c1e155d52ad	Humans/mod.mongbongo
 	cc825bd24e1923c134535c10aad1e7ae	Humans/mod.new
+Game/Leitch_Barry/Humans_CD32.lha
+	6175e7396eaff534aeef2f749891c7e7	Humans_CD32/mod.dintitxtradrums
+	eeaf03dcff5b94ec677036554fc5b4e2	Humans_CD32/mod.hiscore-mellow
+	4983f05b6bc6f7299ada17e52be76789	Humans_CD32/mod.insertdiskbeat
+	78bc360e2e7595959d822f87f4b830d3	Humans_CD32/mod.level3
+	afdab20fe87ad6ad35540141c701a2af	Humans_CD32/mod.level4
+	975a47247f2b169811539c1e155d52ad	Humans_CD32/mod.mongbongo
+	cc825bd24e1923c134535c10aad1e7ae	Humans_CD32/mod.new
 Game/Leitch_Barry/Impossamole.lha
 	62c6ddaaeae9c9846739aad2af8b41f0	Impossamole/Direct_from_Composer/mod.HiScore
 	8f9a384461188387c7b44d5c987d7754	Impossamole/Direct_from_Composer/mod.MontyInGame
@@ -5844,6 +6003,22 @@ Game/Lowe_Dave/Bangkok_Knights.lha
 Game/Lowe_Dave/Beneath_a_Steel_Sky.lha
 	41b9253bb0b989b80b0593a0a920878e	Beneath_a_Steel_Sky/dl.game_complete
 	d739575bef70d6b2b412cda3749c2b93	Beneath_a_Steel_Sky/dl.intro
+Game/Lowe_Dave/Beneath_a_Steel_Sky_CD32.lha
+	89d5de40684c8dfc4411b4607cbfb014	Beneath_a_Steel_Sky_CD32/dln.game_complete
+	17744231416ff9b1cdda691d5e65b7a3	Beneath_a_Steel_Sky_CD32/dln.game_over
+	35284b7cca27defb866c7f06053b53de	Beneath_a_Steel_Sky_CD32/dln.hobbin's_theme
+	0660931ea5bdb43c42d456cef23f1251	Beneath_a_Steel_Sky_CD32/dln.ingame_01
+	bd274c12a122c4c24c050a8918254af4	Beneath_a_Steel_Sky_CD32/dln.ingame_02
+	65a746d420de3632a67ef11b25625187	Beneath_a_Steel_Sky_CD32/dln.ingame_03
+	64c83df8eb17d101c4cd5e9553682242	Beneath_a_Steel_Sky_CD32/dln.ingame_04
+	21753dd92471a9d1c34d7f8285cdaa43	Beneath_a_Steel_Sky_CD32/dln.ingame_05
+	9cd68e9f7db8851bb455292ace34e272	Beneath_a_Steel_Sky_CD32/dln.ingame_06
+	f2feeac040e9a7ea5a814e8de4f21f03	Beneath_a_Steel_Sky_CD32/dln.ingame_07_and_menu
+	afb7f5803ba8ea48d97448c13b2ea01d	Beneath_a_Steel_Sky_CD32/dln.ingame_08
+	52a706857d5a3fa845f09f75455ba57e	Beneath_a_Steel_Sky_CD32/dln.ingame_09
+	7b385ae595b304f7ffbb96a7df3364fb	Beneath_a_Steel_Sky_CD32/dln.ingame_10
+	584f9de84ddf3f915ed957c8e913aafe	Beneath_a_Steel_Sky_CD32/dln.intro
+	cd7ff9c9e2cf3b1406b037d13872605c	Beneath_a_Steel_Sky_CD32/dln.mrs_piermont's_theme
 Game/Lowe_Dave/Betrayal.lha
 	f522736a7af171c34e26cfc2899eb924	Betrayal/dl.ingame
 	32bb4814e216f04c71dc67d1d18b5b7c	Betrayal/dl.title
@@ -6112,6 +6287,7 @@ Game/Lynne_Bjorn/Super_Obliteration.lha
 	f817ea4d61c232545ca73b36a93f66ea	Super_Obliteration/mod.intromusic2
 Game/Lynne_Bjorn/Worms_-_The_Directors_Cut.lha
 	8a693a44560cc688729256fe9a54626b	Worms_-_The_Directors_Cut/mod.worms-theme2
+Game/Lynne_Bjorn/Worms_CD32.lha
 Game/MC_Slack/Team_Suzuki.lha
 	e6398edc268b1b7ef6dc833a239b434a	Team_Suzuki/mod.mod.6
 	a7f988f25bae9ced6838d07718bf292d	Team_Suzuki/mod.mod.suzy_2
@@ -6340,6 +6516,11 @@ Game/McGinty_Andi/McDonaldland.lha
 Game/McGinty_Andi/Nick_Faldos_Golf.lha
 	d0299ee0eb68bc7fb0cf1c3461cf6223	Nick_Faldos_Golf/mod.n.f.golf(league)
 	47d3d1da9d3e6e3828ca2d3dd538abf7	Nick_Faldos_Golf/mod.n.f.golf(title)
+Game/McGinty_Andi/Nick_Faldos_Golf_CD32.lha
+	0fcfde92f2e43f023080d272e6704159	Nick_Faldos_Golf_CD32/mod.faldo(pc-league)
+	e17982fa998ce286f0953374e741554f	Nick_Faldos_Golf_CD32/mod.n.f.golf(intro)
+	d0299ee0eb68bc7fb0cf1c3461cf6223	Nick_Faldos_Golf_CD32/mod.n.f.golf(league)
+	47d3d1da9d3e6e3828ca2d3dd538abf7	Nick_Faldos_Golf_CD32/mod.n.f.golf(title)
 Game/McGinty_Andi/Simpsons_Bart_vs_The_World.lha
 	7c72b9d114c8a7c419be841d02a3e0f3	Simpsons_Bart_vs_The_World/mod.simpsons(arctic)
 	6bb7f2879580df13d94f4c18c41d8ddf	Simpsons_Bart_vs_The_World/mod.simpsons(bartman)
@@ -6504,6 +6685,16 @@ Game/Motte_Frederic/Fury_o_t_Furries.lha
 	39928d4908489940eb8f9dc93091bc06	Fury_o_t_Furries/chan.teckno
 	9125079cc8db436855ed4f2fc75c1e70	Fury_o_t_Furries/chan.usine
 	590146c9d4971f092a22e10eb98b0150	Fury_o_t_Furries/chan.village
+Game/Motte_Frederic/Fury_o_t_Furries_CD32.lha
+	2cc7d3b17be70d701953903fb647ba34	Fury_o_t_Furries_CD32/chan.castle
+	14be7ede64353c80d0d024917bc1c6f7	Fury_o_t_Furries_CD32/chan.desert
+	e8ac3cfe7526cc73c75dd170aafeae9f	Fury_o_t_Furries_CD32/chan.foret
+	811fc935151d109fb851837c2128aa24	Fury_o_t_Furries_CD32/chan.lagon
+	364d36bb992781d5dcf09d833b1cd3c1	Fury_o_t_Furries_CD32/chan.montagne
+	8a5b1a4ddb9b6a95cc6e869f6b679e90	Fury_o_t_Furries_CD32/chan.pyramide
+	39928d4908489940eb8f9dc93091bc06	Fury_o_t_Furries_CD32/chan.teckno
+	9125079cc8db436855ed4f2fc75c1e70	Fury_o_t_Furries_CD32/chan.usine
+	590146c9d4971f092a22e10eb98b0150	Fury_o_t_Furries_CD32/chan.village
 Game/Motte_Frederic/Galactic_Empire.lha
 	8f55db6f017cf029cfd0ffc7ac83112c	Galactic_Empire/Direct_from_Composer/mod.imperium
 Game/Motte_Frederic/Geisha.lha
@@ -6990,6 +7181,14 @@ Game/Nixon_Phillip/Oscar.lha
 	a89ba522caa3607a2ddf72ca3511fc2a	Oscar/mod.tune6
 	e9fade5d693cac75502a47f005e54962	Oscar/mod.tune7
 	c2c186d19fd8a16d06756d0afe78ba6a	Oscar/mod.tune8
+Game/Nixon_Phillip/Oscar_CD32.lha
+	b51728fd7ecd0b8550ab46e22534791e	Oscar_CD32/mod.game finish
+	5407aeeb876d9de4438f3ddfe62ea525	Oscar_CD32/mod.tune3
+	0648eef78481e031051fbfc9cb221dd2	Oscar_CD32/mod.tune4
+	eab85ddbed2c233f84bc7ab84fdc1cf0	Oscar_CD32/mod.tune5
+	a89ba522caa3607a2ddf72ca3511fc2a	Oscar_CD32/mod.tune6
+	94e7374664726dfbdefd06f82f4b275d	Oscar_CD32/mod.tune7
+	c2c186d19fd8a16d06756d0afe78ba6a	Oscar_CD32/mod.tune8
 Game/Nixon_Phillip/Trolls.lha
 	f837a32337228824444f70eb69371cdc	Trolls/mod.tune1
 	c09fa6ff09d2efd657a555abbd1302f4	Trolls/mod.tune10
@@ -7172,6 +7371,9 @@ Game/Ouwehand_Reyn/Unreal.lha
 Game/Owens_Matthew/Death_Mask.lha
 	275a227191002b67b8216b923be1c102	Death_Mask/med.hea
 	160ba84ce524ce76f32b22bd12f02b90	Death_Mask/med.som
+Game/Owens_Matthew/Death_Mask_CD32.lha
+	275a227191002b67b8216b923be1c102	Death_Mask_CD32/med.hea
+	160ba84ce524ce76f32b22bd12f02b90	Death_Mask_CD32/med.som
 Game/Owens_Matthew/Super_Methane_Bros.lha
 	a2b9b847c11bde77462aa6dd9ab80c54	Super_Methane_Bros/med.boss
 	b906489a943ac65d197ff4a584d407c1	Super_Methane_Bros/med.game_end
@@ -7193,6 +7395,9 @@ Game/Page_Jason/Fire_and_Ice.lha
 	0b340edde2e0c8fea35703d8753def63	Fire_and_Ice/jpn.7
 	b97a89cd095f0d7dde7d290289b2a9b8	Fire_and_Ice/jpn.game_over_&_hiscore
 	c6f626d67c8d06a39bec7872f27cfdb6	Fire_and_Ice/jpn.title
+Game/Page_Jason/Fire_and_Ice_CD32.lha
+	b97a89cd095f0d7dde7d290289b2a9b8	Fire_and_Ice_CD32/jpn.game_over_&_hiscore
+	c6f626d67c8d06a39bec7872f27cfdb6	Fire_and_Ice_CD32/jpn.title
 Game/Page_Jason/Ivan_Stewart_Super_O_R.lha
 	208ca833b7ea240fc7aca351adb91953	Ivan_Stewart_Super_O_R/jpo.Ivan_Stewart_Super_O_R
 Game/Page_Jason/Master_Axe.lha
@@ -7283,6 +7488,7 @@ Game/Parton_Andrew/Civilization.lha
 	25b928353e325ee9a6892a796a1480fb	Civilization/med.title
 	dbcdf9867434a06ab65188f7b726736f	Civilization/med.war
 	8d3a2ed50c3cac6da8e0225def3a5f7f	Civilization/med.winspace
+Game/Parton_Andrew/Impossible_Miss_25_CD.lha
 Game/Pedersen_Allan/North_Sea_Inferno.lha
 	4db2ff7129e4d6dc8a880df7aa0ace0b	North_Sea_Inferno/sct.NORTH
 	89ae36c011e820148f3df9bff8af28fe	North_Sea_Inferno/sct.ONGAME1
@@ -7345,6 +7551,11 @@ Game/Phelan_Patrick/Hero_Quest_2.lha
 	d6319a4e4a0cbf53b20afa8cb9be049a	Hero_Quest_2/mod.notthesame
 	76e8ed48e00d94dfb95593b1eaf92b30	Hero_Quest_2/mod.trader
 	69ddc63cab29cda29e52917c9d2a45e3	Hero_Quest_2/mod.tree of life
+Game/Phelan_Patrick/Hero_Quest_2_CD32.lha
+	c34fc90f7807506870634c54699173f8	Hero_Quest_2_CD32/mod.hquingame
+	e7e136673a74411045038218021ce0ce	Hero_Quest_2_CD32/mod.intro
+	d6319a4e4a0cbf53b20afa8cb9be049a	Hero_Quest_2_CD32/mod.notthesame
+	76e8ed48e00d94dfb95593b1eaf92b30	Hero_Quest_2_CD32/mod.trader
 Game/Phelan_Patrick/Lotus_3.lha
 	53f823de26961d0b1c51631565f8fe5b	Lotus_3/mod.l3_cd1-breathless
 	93da946d59f315729d5c4fb95ef58d19	Lotus_3/mod.l3_cd2-metalmachine
@@ -7393,6 +7604,20 @@ Game/Phelan_Patrick/Zool_2.lha
 	b1504f43988e9ba9e32f30b5f0d84377	Zool_2/mod.swan
 	c79dfa94ac250fbc839a32f6b72738d9	Zool_2/mod.zool2
 	cd6c708eab414253d1e84fcb652b39b6	Zool_2/mod.zoolegyptian
+Game/Phelan_Patrick/Zool_2_CD32.lha
+	3fbd256cd33f6e051b0dd3cb6d356366	Zool_2_CD32/mod.bulb
+	46af5cd7dd8de9cc15eae13ce7616af1	Zool_2_CD32/mod.cou
+	e92b3d0785c6d8730747fe026b0b593f	Zool_2_CD32/mod.ices
+	b1504f43988e9ba9e32f30b5f0d84377	Zool_2_CD32/mod.swan
+	c79dfa94ac250fbc839a32f6b72738d9	Zool_2_CD32/mod.zool2
+	cd6c708eab414253d1e84fcb652b39b6	Zool_2_CD32/mod.zoolegyptian
+Game/Phelan_Patrick/Zool_CD32.lha
+	f2d2a9c100b4af5b37add3d48b62d0fc	Zool_CD32/mod.acidtrak
+	7cbad677c3f36cc1c859ffe2929689af	Zool_CD32/mod.rock n zool
+	bcc7044494b4b02cda1e1b47eb761fe4	Zool_CD32/mod.sonic basher
+	cc3a99b50b89a2f913070fdaa5bfa7b3	Zool_CD32/mod.sweetie land funk
+	f23306d284defdbbe8e47a9de3c665b6	Zool_CD32/mod.zoollink
+	e180ea2e1aece3e15a1cd39a43495c6d	Zool_CD32/mod.zoolrave
 Game/Phillips_Geoff/Spy_vs_Spy_1.lha
 	5b4b72892a1d7bead90a2a8eeabf8819	Spy_vs_Spy_1/cust.Spy_vs_Spy
 Game/Phillips_Geoff/Spy_vs_Spy_2.lha
@@ -7622,10 +7847,30 @@ Game/Riley_Mark/A-10_Tank_Killer.lha
 Game/Robin_Olivier/B_A_T_2.lha
 	6568a07e844d2d1b1307b2611aa28eea	B_A_T_2/mod.creation1
 	02d24b4f67160e717a1d3eff2a2150a1	B_A_T_2/mod.creation2
+Game/Robotham_Paul/Ashes_of_Empire.lha
+	185758abaab7aab12389337e335f328e	Ashes_of_Empire/air.dat
+	522b39ad5bf7bb08b64fbe1ffbe68592	Ashes_of_Empire/auto.dat
+	54538c228e873fc0567bf012707f4a17	Ashes_of_Empire/enemy.dat
+	89b907f5fd2085aa55bc12666151c30b	Ashes_of_Empire/finale.dat
+	9365a2efdc3fd480deb36be1327553c0	Ashes_of_Empire/land.dat
+	072903aa92c8cf811721f3bd9af776e2	Ashes_of_Empire/sea.dat
+	ff21d110232f26850c34acdcd860df6c	Ashes_of_Empire/theme.dat
+	33aa01d4ac5ffaa58440c6576c6a8be5	Ashes_of_Empire/under.dat
+Game/Robotham_Paul/Dawn_Patrol.lha
+	7012423d195efa76cee76c80e27721d7	Dawn_Patrol/fanfare.dat
+	2b0c18c1475dc45cdc071e4c946bfc4e	Dawn_Patrol/happy.dat
+	998f58567bc1eae8995bdfd0c77d23ca	Dawn_Patrol/neutral.dat
+	dede4c4fedbeba21674ca1d8dc390d55	Dawn_Patrol/sad.dat
+	90094bd0910247fef5cc6cbcaa19359f	Dawn_Patrol/stern.dat
 Game/Robotham_Paul/MegaTraveller_2.lha
 	eb93c46de2ef425449a3acd41cba6345	MegaTraveller_2/dat.intromus
 	5ac2f9e8a53242aad65c8cc69c0e4f9e	MegaTraveller_2/dat.mdtest
 	260a4617f2f62939d8421809ecf2f05d	MegaTraveller_2/dat.win
+Game/Robotham_Paul/Space_1889.lha
+	abc245d66db9901675acc62687a04007	Space_1889/Space 1889.dat
+Game/Robotham_Paul/Starlord.lha
+	47aca503bea5810dea82aa40aa8c23b7	Starlord/mars1.dat
+	b52e8948c0c9c340a7f364d471562000	Starlord/mars2.dat
 Game/Rodger_Andrew/Arnie_2.lha
 	58e4c89133ca477ca0fa8e926bba1ab6	Arnie_2/mod.arnie_2_music
 Game/Rogers_J_Dave/Exolon.lha
@@ -8123,6 +8368,7 @@ Game/Simmonds_Matthew/Violator.lha
 	9489b9ae953e6950cd458a4e57720f93	Violator/mod.codemasters
 Game/Simmonds_Matthew/Warzone.lha
 	7e0da9c019923a21e69f4d93fa74df9d	Warzone/mod.warzone
+Game/Skelly_Jason/Waynes_World_Pong.lha
 Game/Skorupa_Adam/Behind_the_Iron_Gate.lha
 	653a349db77c438ae5376d1b094f970f	Behind_the_Iron_Gate/pp21.game_over
 	29579e0e613995b04d448f0e71b05c2b	Behind_the_Iron_Gate/pp21.menu
@@ -8152,6 +8398,9 @@ Game/Soar_Andy/Bump_n_Burn.lha
 	d199b56726a7a0d54d53a5f40dec2828	Bump_n_Burn/mod.mod.endoflevel
 	7366b26a28225fb661981de518d014f9	Bump_n_Burn/mod.mod.loadingtune
 	493b3474997e0cb75ad89ce82a674e7e	Bump_n_Burn/mod.mod.mapmusic
+Game/Soar_Andy/Bump_n_Burn_CD32.lha
+	184bd13344a5f82b75b6d720a74c9e61	Bump_n_Burn_CD32/mod.b&boverture ii
+	d199b56726a7a0d54d53a5f40dec2828	Bump_n_Burn_CD32/mod.mod.endoflevel
 Game/Soar_Andy/Ruffian.lha
 	1d0b3bcbf5215c0e1f6fbc7f3bcc7acd	Ruffian/mod.mod.InGameModules1
 	51bb9f3bad054e5441d4b63f6a6449a9	Ruffian/mod.mod.Ruffian96
@@ -8909,6 +9158,10 @@ Game/Unknown/Beam.lha
 Game/Unknown/Belial.lha
 	da37ab7076bf45c5aa5be6e96b940c3f	Belial/mod.ACE
 Game/Unknown/Bermuda_Project.lha
+Game/Unknown/Bivouac.lha
+	022f54c6bdf03c7bf88b4862f9c7c280	Bivouac/bivouac.dum
+	4a4ed3a64e75af578b048cc35d49d4ce	Bivouac/bivouac3.dum
+	892a8aa4c38fe033c8ce0108ceb7e053	Bivouac/us.dum
 Game/Unknown/Black_Cauldron.lha
 	c68f06f4cc83bbf18deff15e85e160d0	Black_Cauldron/agi.ingame_01
 	49b76d2deacd68b46ef60a23906143cf	Black_Cauldron/agi.ingame_02
@@ -8965,6 +9218,10 @@ Game/Unknown/Castlevania.lha
 	db8b3a13a727465825d4d23e49059226	Castlevania/ntp.gameover
 	2b64d299ede70aa227c7a82b1d6745bd	Castlevania/ntp.hellojarre
 	41466369d3a6cf0435090d68412cf267	Castlevania/ntp.stagecleared
+Game/Unknown/Chamonix_Challenge.lha
+	022f54c6bdf03c7bf88b4862f9c7c280	Chamonix_Challenge/bivouac.dum
+	4a4ed3a64e75af578b048cc35d49d4ce	Chamonix_Challenge/bivouac3.dum
+	892a8aa4c38fe033c8ce0108ceb7e053	Chamonix_Challenge/us.dum
 Game/Unknown/Crack_Down.lha
 	6ac7073d8cf569fccc5b29d1176f33d5	Crack_Down/cust.Crack_Down
 Game/Unknown/Crazy_Cars.lha
@@ -9019,6 +9276,10 @@ Game/Unknown/Espana_-_The_Games_92.lha
 	3d6779e366a24dfafd3f81906ef657c4	Espana_-_The_Games_92/mod.fanfare2
 Game/Unknown/F40_Pursuit_Simulator.lha
 	03aabf526026ff9c72c026d52d828828	F40_Pursuit_Simulator/cust.F40_Pursuit_Simulator
+Game/Unknown/Final_Assault.lha
+	022f54c6bdf03c7bf88b4862f9c7c280	Final_Assault/bivouac.dum
+	4a4ed3a64e75af578b048cc35d49d4ce	Final_Assault/bivouac3.dum
+	892a8aa4c38fe033c8ce0108ceb7e053	Final_Assault/us.dum
 Game/Unknown/Fire_and_Forget.lha
 	8326c5664d0232ecdbec485b41139a61	Fire_and_Forget/cust.Fire_and_Forget
 Game/Unknown/Fire_and_Forget_2.lha
@@ -9068,6 +9329,7 @@ Game/Unknown/Knights_of_the_Sky.lha
 	db13103672e694ef118e069867742ada	Knights_of_the_Sky/gmc.knightsdata4
 Game/Unknown/Labyrinth.lha
 	4bb7e99d16728dfa4837a4a3bd743627	Labyrinth/tme.Labyrinth.msx
+Game/Unknown/Labyrinth_of_Time.lha
 Game/Unknown/Last_Duel.lha
 	63ecfde3c35a42bfc10d36579b86b331	Last_Duel/mod.ditty
 	e17b26b5de5fb1aca87e7ecbfe7c89ae	Last_Duel/mod.markone
@@ -9448,6 +9710,26 @@ Game/Vuori_Risto/Super_Stardust.lha
 	1b8bba159637828320f86e353b2c3fad	Super_Stardust/p60.tunnel_2
 	5e3585c534cab687537cb3c22b2013b6	Super_Stardust/p60.tunnel_3
 	92992dc232e7ca0cd92f19aca9ca45bd	Super_Stardust/p60.tunnel_4
+Game/Vuori_Risto/Super_Stardust_CD32.lha
+	8a0a2583f876990938ce52ce7dd21242	Super_Stardust_CD32/Unused/p4x.INGAME1
+	c18bfbe078ef13d88c274329c54d1fe1	Super_Stardust_CD32/p60.CDMAPSCREEN
+	db5021327d6cd71c3b240a8b8b0f793f	Super_Stardust_CD32/p60.button
+	df5ece62226574fbd27fa439006d2a6c	Super_Stardust_CD32/p60.demo1
+	e7f1c9e06fcd323bfc66dac4a0c2ed62	Super_Stardust_CD32/p60.demo2
+	d7e148fb139445c3404307b1d02d3e8d	Super_Stardust_CD32/p60.demo3-i
+	94b95b06dd93ad61b4d58bf7e43276f7	Super_Stardust_CD32/p60.demo3-iii
+	29add7859f84a345f295579851c04f79	Super_Stardust_CD32/p60.demo4-i
+	5f202cf8e88020df99cc95f6d51478a6	Super_Stardust_CD32/p60.demo4-ii
+	a761fa11b82a87e23932cdec892150e2	Super_Stardust_CD32/p60.flyby0
+	4bf1099c0ea195db313686415ded64f0	Super_Stardust_CD32/p60.flyby1
+	6b3c908c0c2321ace97ef97c327545df	Super_Stardust_CD32/p60.grapplemove
+	6f6cca7a39191f9874a25468fdf3906f	Super_Stardust_CD32/p60.grappling
+	a6e9052a13df679f7ba797c8c47d16be	Super_Stardust_CD32/p60.hangarcloseup
+	3094952b60c10aced64cf9f186ee92a2	Super_Stardust_CD32/p60.lift
+	1223c8c1b32572bdbaeb6417c9dfdae7	Super_Stardust_CD32/p60.planetblows
+	62cdd304c409f3cd966fb48850669463	Super_Stardust_CD32/p60.room
+	59f501bc0ec330f21aea446da9c0b9fe	Super_Stardust_CD32/p60.shiprelease
+	2d6d94fa643acbb570885a9b41e37e19	Super_Stardust_CD32/p60.starscroll
 Game/Wagner_Oliver/Bally_2.lha
 	5d844401b0a457566cb5d2f242238597	Bally_2/mod.bally
 Game/Walker_Martin/9_Lives.lha
@@ -9605,6 +9887,8 @@ Game/Whittaker_David/APB.lha
 	a2e13fc2222dcc03595883d50f036054	APB/dw.APB
 Game/Whittaker_David/Alfred_Chicken.lha
 	f24508f25f4a235e81ed410a4c4bb797	Alfred_Chicken/dw.Alfred_Chicken
+Game/Whittaker_David/Alfred_Chicken_CD32.lha
+	f24508f25f4a235e81ed410a4c4bb797	Alfred_Chicken_CD32/dw.Alfred_Chicken_CD32
 Game/Whittaker_David/Alien_Syndrome.lha
 	9ff38d05078e8d178ed4cfa0ea3e59bc	Alien_Syndrome/dw.Alien_Syndrome
 Game/Whittaker_David/Aquaventura.lha
@@ -9683,6 +9967,8 @@ Game/Whittaker_David/Grimblood.lha
 	47d4ccae07f71d85adee28858bd1e308	Grimblood/dw.Grimblood
 Game/Whittaker_David/Gunship_2000.lha
 	1eb05fad2a68d3d29dfa06dd197f89dd	Gunship_2000/dw.fe_snd
+Game/Whittaker_David/Gunship_2000_CD32.lha
+	1eb05fad2a68d3d29dfa06dd197f89dd	Gunship_2000_CD32/dw.fe_snd
 Game/Whittaker_David/Hunt_for_Red_October.lha
 	88609eba0e5c6461f5f9efed0205fa11	Hunt_for_Red_October/dw.The_Hunt_for_Red_October
 Game/Whittaker_David/International_Soccer.lha
@@ -10192,6 +10478,15 @@ Game/Zuppicich_Blair/Seek_and_Destroy.lha
 	2be210b38e78e865be6c92331e2d2d43	Seek_and_Destroy/med.mission3
 	87e2a4043fec22d9c56b4f3641925ea5	Seek_and_Destroy/med.mission4
 	5026c839f6339f2e5469c1b8d65d0114	Seek_and_Destroy/med.title
+Game/Zuppicich_Blair/Seek_and_Destroy_CD32.lha
+	8c175fc39321d305fb5b2372d6df6855	Seek_and_Destroy_CD32/med.end
+	6af7eaa7fe155b636445a69d0ae18fa4	Seek_and_Destroy_CD32/med.hiscore
+	644d40abfa64f6d04f683a86fdb1b14c	Seek_and_Destroy_CD32/med.mission0
+	0077897e8162819b67ee471a915ff093	Seek_and_Destroy_CD32/med.mission1
+	b5c98df69bd5aa0cb84550b3f70736b2	Seek_and_Destroy_CD32/med.mission2
+	2be210b38e78e865be6c92331e2d2d43	Seek_and_Destroy_CD32/med.mission3
+	87e2a4043fec22d9c56b4f3641925ea5	Seek_and_Destroy_CD32/med.mission4
+	5026c839f6339f2e5469c1b8d65d0114	Seek_and_Destroy_CD32/med.title
 Game/Zuppicich_Blair/Sirius7.lha
 	86a0371649b034e050a768c984518a02	Sirius7/mod.siriusend
 	060126e088005ee80d14c63a21bf6c80	Sirius7/mod.siriushst

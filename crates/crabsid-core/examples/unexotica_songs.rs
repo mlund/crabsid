@@ -58,27 +58,32 @@ struct Mirror {
 
 impl Mirror {
     /// Paths of the songs in `folder`, and of those in folders there. What is only perhaps
-    /// a song is not among them.
+    /// a song is often an instrument, so it counts only if there is nothing else.
     fn songs(&self, folder: &str) -> io::Result<Vec<String>> {
-        let mut songs = vec![];
+        let (mut songs, mut unsure) = (vec![], vec![]);
         for entry in now(self.catalog.open(&self.source, folder))? {
             match entry {
                 Entry::Folder { path, .. } if path.ends_with(UNSURE) => {
-                    eprintln!("{path}: {} left out", self.songs(&path)?.len());
+                    unsure = self.songs(&path)?;
                 }
                 Entry::Folder { path, .. } => songs.extend(self.songs(&path)?),
                 Entry::Tune { path, .. } => songs.push(path),
             }
         }
+        if songs.is_empty() {
+            return Ok(unsure);
+        }
+        if !unsure.is_empty() {
+            eprintln!("{folder}: {} left out", unsure.len());
+        }
         Ok(songs)
     }
 
-    /// The lines about `archive`. There are none if it has only what may be a song.
+    /// The lines about `archive`.
     fn lines(&self, archive: &str) -> io::Result<String> {
         let mut songs = match self.songs(archive) {
             // That there is none is worth telling.
             Err(why) if why.kind() == io::ErrorKind::Other => return Ok(format!("{archive}\n")),
-            Ok(songs) if songs.is_empty() => return Ok(String::new()),
             songs => songs?,
         };
         songs.sort();

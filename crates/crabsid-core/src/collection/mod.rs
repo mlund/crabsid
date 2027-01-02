@@ -156,8 +156,6 @@ pub struct Entry {
 pub enum Kind {
     /// Something to open.
     Folder,
-    /// A file to open, which goes among the tunes.
-    Archive,
     /// Something to play.
     Tune,
 }

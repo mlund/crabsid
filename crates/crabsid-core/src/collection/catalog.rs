@@ -11,7 +11,7 @@ use super::{
     path_on_disk, read,
 };
 use crate::engine::{Module, TuneInfo};
-use retro_catalog::{Catalog, Folder, Host, Listing, Location, Query, SourceId, Tune, TuneId};
+use retro_catalog::{Catalog, Host, Listing, Location, Query, SourceId, Tune, TuneId};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
@@ -98,19 +98,6 @@ impl Library {
         })
     }
 
-    /// An archive, which can only be opened.
-    fn folder_hit(&self, folder: Folder) -> Option<Hit> {
-        Some(Hit {
-            collection: self.position(&folder.source)?,
-            entry: Entry {
-                path: folder.path,
-                name: folder.name,
-                kind: Kind::Archive,
-            },
-            tune: None,
-        })
-    }
-
     /// Which of the collections `source` is.
     fn position(&self, source: &SourceId) -> Option<usize> {
         let mut members = self.members.iter();
@@ -184,13 +171,8 @@ impl Finder for Arc<Library> {
                 gaps: members.iter().copied().map(nothing).collect(),
             };
         };
-        let tunes = found
-            .tunes
-            .into_iter()
-            .filter_map(|tune| self.hit(tune, members));
-        let folders = found.folders.into_iter();
-        let folders = folders.filter_map(|folder| self.folder_hit(folder));
-        let mut hits: Vec<_> = tunes.chain(folders).collect();
+        let tunes = found.tunes.into_iter();
+        let mut hits: Vec<_> = tunes.filter_map(|tune| self.hit(tune, members)).collect();
         // Each collection has its place in the list, whatever is in it.
         hits.sort_by_key(|hit| hit.collection);
         Found {
@@ -399,15 +381,7 @@ impl Collection for Shelf {
     }
 
     fn describe(&self, path: &str) -> Option<Details> {
-        let tune = self.id(path).and_then(|id| self.catalog().tune(&id));
-        let Some(tune) = tune else {
-            let archive = self.catalog().folder(&self.member().source, path)?;
-            return Some(Details {
-                title: archive.name,
-                author: archive.author,
-                ..Details::default()
-            });
-        };
+        let tune = self.catalog().tune(&self.id(path)?)?;
         Some(Details {
             title: tune.title,
             author: tune.author,
@@ -423,8 +397,8 @@ impl Collection for Shelf {
         let ends = folder.match_indices('/').map(|(at, _)| at);
         let source = &self.member().source;
         let archive = ends.chain([folder.len()]).find_map(|end| {
-            let archive = self.catalog().folder(source, &folder[..end])?;
-            Some((archive.name, &folder[end..]))
+            let name = self.catalog().archive_name(source, &folder[..end])?;
+            Some((name, &folder[end..]))
         });
         let (name, rest) = archive.map_or((None, folder), |(name, rest)| (Some(name), rest));
         // Most have all in a folder of the same name.
@@ -781,7 +755,7 @@ mod tests {
     // Invariant: results come in the order of the collections, also where a search finds
     // archives, and only tunes can be played.
     #[test]
-    fn found_archives_are_between_the_tunes_of_others() {
+    fn found_tunes_are_in_the_order_of_the_sources() {
         let folders = ["x/starlord_a.sid", "x/starlord_b.sid"].map(|name| {
             let folder = TempFolder::new();
             folder.write(name, sid(name, "", 1));
@@ -796,11 +770,8 @@ mod tests {
         prepare(&library);
         let hits = search_all(&*library.1, "starlord").hits;
         assert!(hits.is_sorted_by_key(|hit| hit.collection));
-        let kinds = hits.iter().map(|hit| (hit.collection, hit.entry.kind));
-        let kinds: std::collections::BTreeSet<_> = kinds.collect();
-        let expected = [(0, Kind::Tune), (1, Kind::Archive), (2, Kind::Tune)];
-        assert_eq!(kinds, expected.into());
-        assert!((hits.iter()).all(|hit| hit.tune.is_some() == (hit.entry.kind == Kind::Tune)));
+        let found: std::collections::BTreeSet<_> = hits.iter().map(|hit| hit.collection).collect();
+        assert_eq!(found, [0, 1, 2].into());
     }
 
     /// A folder with the files of the archive.

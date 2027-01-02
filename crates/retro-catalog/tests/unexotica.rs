@@ -17,12 +17,16 @@ use std::collections::HashMap;
 use std::io;
 
 const ROOT: &str = "ftp://example.org/pub/UnExoticA";
-/// In the bundled index, but without a list of their songs.
+/// In the bundled index.
 const LORD: &str = "Game/Robotham_Paul/Starlord.lha";
 const SPACE: &str = "Game/Robotham_Paul/Space_1889.lha";
 const ASHES: &str = "Game/Robotham_Paul/Ashes_of_Empire.lha";
 const DAWN: &str = "Game/Robotham_Paul/Dawn_Patrol.lha";
 const LORD_NAME: &str = "Starlord";
+const MARS: &str = "Game/Robotham_Paul/Starlord.lha/Starlord/mars1.dat";
+const MARS_2: &str = "Game/Robotham_Paul/Starlord.lha/Starlord/mars2.dat";
+const SPEED: &str =
+    "Game/Gustafsson_Olof/Pinball_FantasiesCD32.lha/Pinball_FantasiesCD32/di.speed_devils";
 const APART: &str = ":unsure";
 
 const TEXT: &[u8] = b"some music";
@@ -234,26 +238,24 @@ impl Host for Cautious {
     }
 }
 
-// Invariant: nothing is downloaded before an archive is opened.
+// Invariant: nothing is downloaded before a song is played.
 #[test]
 fn looking_around_needs_no_network() {
     let unexotica = Unexotica::new(Cautious);
     for refresh in [false, true] {
         now(unexotica.catalog.prepare(&unexotica.source, refresh)).unwrap();
     }
-    for folder in ["", "Game", "Game/Robotham_Paul"] {
+    for folder in ["", "Game", "Game/Robotham_Paul", LORD] {
         assert!(!unexotica.browse(folder).is_empty());
     }
-    // Only opening tells what is in there.
-    assert!(unexotica.browse(LORD).is_empty());
-    assert_eq!(unexotica.search(&Query::new("starlord")).total, 1);
 }
 
+/// The paths of the songs that a search finds.
 fn found(query: &Query) -> Vec<String> {
     let found = Unexotica::new(Cautious).search(query);
-    assert_eq!((found.tunes, found.incomplete), (vec![], vec![]));
-    assert_eq!(found.total, found.folders.len());
-    found.folders.into_iter().map(|it| it.path).collect()
+    assert_eq!((found.total, found.incomplete), (found.tunes.len(), vec![]));
+    let mut places = found.tunes.into_iter().flat_map(|it| it.locations);
+    places.by_ref().map(|it| it.path).collect()
 }
 
 macro_rules! search_tests {
@@ -268,7 +270,7 @@ macro_rules! search_tests {
 }
 
 fn of_format(format: &str) -> Query {
-    let mut query = Query::new("starlord");
+    let mut query = Query::new("speed_devils cd32");
     query.format = Some(format.into());
     query
 }
@@ -280,76 +282,38 @@ fn for_platform(platform: Platform) -> Query {
 }
 
 search_tests! {
-    by_title: Query::new("StarLord") => [LORD],
-    by_file_name: Query::new("starlord.lha") => [LORD],
-    by_composer: Query::new("CALLET NEPTUNE") => [
-        "Game/Callet_Charles/Operation_Neptune.lha",
-        "Game/Callet_Charles/Project_Neptune.lha",
-    ],
-    by_path: Query::new("robotham_paul/spa") => [SPACE],
-    by_words_in_any_order: Query::new("lord paul") => [LORD],
+    by_title: Query::new("Mars1.dat") => [MARS],
+    by_album: Query::new("STARLORD") => [MARS, MARS_2],
+    by_composer: Query::new("robotham paul mars1") => [MARS],
+    by_path: Query::new("starlord/mars2") => [MARS_2],
+    by_words_in_any_order: Query::new("lord paul") => [MARS, MARS_2],
     without_matches: Query::new("no such game") => [""; 0],
     // Tracks from CDs, which no player for an Amiga plays.
     without_cd_audio: Query::new("_cdda") => [""; 0],
-    by_platform: for_platform(Platform::Amiga) => [LORD],
+    by_platform: for_platform(Platform::Amiga) => [MARS, MARS_2],
     without_other_platforms: for_platform(Platform::C64) => [""; 0],
-    // Nobody knows the formats of what is in an archive.
-    without_formats: of_format("Protracker") => [""; 0],
+    by_format: of_format("Protracker") => [SPEED],
     without_an_empty_format: of_format("") => [""; 0],
 }
 
 #[test]
-fn found_archives_open() {
-    let host = serving(named(&["fp.a"]));
-    let unexotica = Unexotica::new(&host);
-    let found = unexotica.search(&Query::new("starlord")).folders.remove(0);
-    assert_eq!(found.name, LORD_NAME);
-    assert_eq!(found.author.as_deref(), Some("Robotham Paul"));
-    let folder_at = |path: &str| unexotica.catalog.folder(&unexotica.source, path);
-    assert_eq!(folder_at(LORD).as_ref(), Some(&found));
-    assert_eq!(folder_at("Game/Nobody"), None);
-    let entries = now(unexotica.catalog.open(&found.source, &found.path)).unwrap();
-    assert_eq!(path(&entries[0]), lord("fp.a"));
+fn archives_have_names() {
+    let unexotica = Unexotica::new(Cautious);
+    let name = |path: &str| unexotica.catalog.archive_name(&unexotica.source, path);
+    assert_eq!(name(LORD).as_deref(), Some(LORD_NAME));
+    assert_eq!(name("Game/Nobody"), None);
 }
 
-// Invariant: a search never returns a `TuneId` that is an archive, and nothing else does.
+// Invariant: a `TuneId` is never an archive.
 #[test]
 fn archives_are_no_tunes() {
     let unexotica = Unexotica::new(Cautious);
-    let everything = unexotica.search(&Query::default());
-    assert!(everything.tunes.len() > 8000);
-    assert_eq!(everything.folders.len(), 53);
-    for folder in everything.folders {
-        let address = address(&folder.path);
-        assert_eq!(unexotica.catalog.at(&unexotica.source, &folder.path), None);
-        assert_eq!(unexotica.catalog.find(&address), None);
-        // Such as one that a program has saved.
-        let id = format!("at:{}:{address}", ROOT.len());
-        assert_eq!(unexotica.catalog.tune(&id.parse().unwrap()), None);
-    }
-}
-
-#[test]
-fn limits_count_archives() {
-    let found = Unexotica::new(Cautious).catalog;
-    let found = found.search(&Query::new("cd32"), 3).unwrap();
-    assert_eq!(found.folders.len(), 3);
-    assert!(found.total > 3);
-}
-
-#[test]
-fn one_search_finds_archives_and_tunes() {
-    let host = serving(named(&["fp.a"]));
-    host.write(
-        &format!("{MUSIC}/golf.sid"),
-        host::sid::named(b"Starlord", b"Me", b"1987"),
-    );
-    let Unexotica { mut catalog, .. } = Unexotica::new(&host);
-    let files = catalog.add(Source::files(MUSIC));
-    now(catalog.prepare(&files, false)).unwrap();
-    let found = catalog.search(&Query::new("starlord"), 10).unwrap();
-    assert_eq!(found.tunes.len(), 1);
-    assert_eq!(found.total, 1 + found.folders.len());
+    let address = address(LORD);
+    assert_eq!(unexotica.catalog.at(&unexotica.source, LORD), None);
+    assert_eq!(unexotica.catalog.find(&address), None);
+    // Such as one that a program has saved.
+    let id = format!("at:{}:{address}", ROOT.len());
+    assert_eq!(unexotica.catalog.tune(&id.parse().unwrap()), None);
 }
 
 /// Asserts that all in the archive that is music loads, by what its address finds.

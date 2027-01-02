@@ -17,8 +17,6 @@ pub struct Table {
 
 #[derive(Clone)]
 pub struct Row {
-    /// Whether it is a folder that has to be opened to see what is in it.
-    pub is_folder: bool,
     /// Below the root of the source, without a `/` in front.
     pub path: String,
     /// Path, title and author, to search in.
@@ -100,7 +98,6 @@ impl Row {
         checksum: Checksum,
     ) -> Self {
         Self {
-            is_folder: false,
             lowercase: words_of(path, [title.as_deref(), author.as_deref()]),
             path: path.to_string(),
             title,
@@ -117,7 +114,6 @@ impl Row {
     /// One of which only the path is known, and what that tells.
     pub fn listed(path: &str, names: Names) -> Self {
         Self {
-            is_folder: false,
             lowercase: words_of(path, [Some(&names.title), names.author.as_deref()]),
             path: path.to_string(),
             title: Some(names.title),
@@ -136,24 +132,6 @@ impl Row {
         Self {
             format,
             ..Self::listed(path, names)
-        }
-    }
-
-    /// A folder called `title`. Nobody knows the format of what is in it.
-    pub fn folder(path: &str, title: String, author: Option<String>, platform: Platform) -> Self {
-        Self {
-            is_folder: true,
-            format: None,
-            ..Self::listed(
-                path,
-                Names {
-                    title,
-                    author,
-                    album: None,
-                    format: "",
-                    platform,
-                },
-            )
         }
     }
 

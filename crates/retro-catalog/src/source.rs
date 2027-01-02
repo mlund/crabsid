@@ -12,7 +12,7 @@ use crate::sid;
 use crate::table::Table;
 use crate::turns::Turns;
 use crate::unexotica::{self, Unexotica};
-use crate::{Entry, Folder, Host, Loaded, Tune, Verdict};
+use crate::{Entry, Host, Loaded, Tune, Verdict};
 use std::io;
 use std::sync::Arc;
 
@@ -222,10 +222,10 @@ impl Source {
         is_in_archive.then(|| unexotica::describe(self.id(), path))
     }
 
-    /// What the `path` of an archive tells.
-    pub(crate) fn folder(&self, path: &str) -> Option<Folder> {
+    /// What to call the archive at `path`, if it is one.
+    pub(crate) fn archive_name(&self, path: &str) -> Option<String> {
         match &self.kind {
-            Kind::Unexotica(_) => unexotica::folder(self.id(), path),
+            Kind::Unexotica(_) => unexotica::archive_name(path),
             Kind::Hvsc(_) | Kind::Files(_) | Kind::Archive(_) => None,
         }
     }
