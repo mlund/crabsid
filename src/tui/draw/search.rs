@@ -74,6 +74,17 @@ mod tests {
         )*};
     }
 
+    #[test]
+    fn only_source_is_named() {
+        let source = SourceState {
+            name: "A".into(),
+            is_ticked: true,
+            is_loading: false,
+            note: None,
+        };
+        assert_eq!(scope(&[source]), "Search A");
+    }
+
     scope_tests! {
         nothing_to_search: [false; 3] => "Tick a source to search";
         one_to_search: [false, true, false] => "Search B";

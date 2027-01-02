@@ -38,7 +38,10 @@ pub fn draw_player(frame: &mut Frame, areas: &Areas, app: &App) {
         }
         return;
     }
-    let name = vec![title_line(app), author_line(app, areas.name.width)];
+    let name = vec![
+        title_line(app),
+        author_line(app.session.info(), app.scheme(), areas.name.width),
+    ];
     frame.render_widget(Paragraph::new(name), areas.name);
     draw_facts(frame, areas.facts, app, areas.name.width);
 }
@@ -56,9 +59,7 @@ fn title_line(app: &App) -> Line<'_> {
     ])
 }
 
-fn author_line(app: &App, width: u16) -> Line<'_> {
-    let scheme = app.scheme();
-    let tune = app.session.info();
+fn author_line<'a>(tune: &'a TuneInfo, scheme: &ColorScheme, width: u16) -> Line<'a> {
     let release = match place_of_release(tune, width) {
         Release::Beside(release) => release,
         Release::Below => String::new(),
@@ -266,6 +267,7 @@ fn build_logo_lines() -> Vec<Line<'static>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tui::theme::SCHEMES;
 
     macro_rules! part_tests {
         ($($name:ident: $elapsed:expr, $length:expr => $done:expr;)*) => {$(
@@ -301,6 +303,8 @@ mod tests {
             place_of_release(&tune, 18),
             beside(" \u{b7} 1985 Eli\u{2026}")
         );
+        let line = author_line(&tune, &SCHEMES[0], 19);
+        assert_eq!(line.to_string(), "   Ann \u{b7} 1985 Elite");
         tune.author.clear();
         assert_eq!(place_of_release(&tune, 18), beside("1985 Elite"));
         tune.released.clear();

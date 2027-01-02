@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::tui::TuiConfig;
-use crate::tui::app::Visual;
+use crate::tui::app::{Popup, Visual};
 use crate::tui::input::handle_key;
 use crabsid_core::testing::{Collection, First, Gate, Shelf, session, wait_until};
 use crabsid_core::{Playlist, Voice, VoiceGroup, Voices};
@@ -444,6 +444,78 @@ fn results_tell_similar_sources_apart() {
     for source in ["Comm\u{2026}usic", "Comm\u{2026}ic 2"] {
         assert!(screen.contains(&format!("0:07 {source}")), "{screen}");
     }
+}
+
+// Invariant: the lower the window, the less about the tune, with the time to the last.
+#[test]
+fn low_windows_keep_the_time() {
+    let mut app = app(&["HVSC"]);
+    play_last(&mut app);
+    for (height, [kind, origin, song]) in [
+        (9, [false, false, false]),
+        (10, [true, false, false]),
+        (11, [true, true, false]),
+        (12, [true, true, true]),
+    ] {
+        let screen = screen(&app, 80, height);
+        // There is a source of that name, too.
+        let has = |text: &str| screen.lines().any(|line| line.starts_with(text));
+        let shown = [has("   3 voices"), has("   HVSC"), has("   Song")];
+        assert_eq!(shown, [kind, origin, song], "{screen}");
+        assert!(has("   0:0"), "{screen}");
+    }
+}
+
+macro_rules! popup_tests {
+    ($($name:ident: $popup:expr => $($text:expr),+;)*) => {$(
+        #[test]
+        fn $name() {
+            let mut app = app(&["HVSC"]);
+            app.popup = $popup;
+            let screen = screen(&app, 80, 24);
+            $(assert!(screen.contains($text), "{screen}");)+
+        }
+    )*};
+}
+
+// Invariant: a popup shows all that it has to say in a usual window.
+popup_tests! {
+    help_is_complete: Popup::Help =>
+        "\u{250c} Help ", "SPC  Play/pause", "Stop loading\u{2502}",
+        "seven voices mix four into one.";
+    error_tells_why: Popup::Error("no such file".into()) =>
+        "\u{250c} Error ", "no such file";
+    question_has_its_answers: Popup::SaveConfirm =>
+        "\u{250c} Save Playlist? ", "Y/Enter = Save    N = Discard";
+    colors_are_named: Popup::ColorScheme => "\u{250c} Color Scheme ", "Dark Primary";
+}
+
+#[test]
+fn cursor_is_marked_far_down_a_list() {
+    let names = (0..99).map(|i| &*format!("0 number {i:02}").leak());
+    let names: Vec<&'static str> = names.collect();
+    let shelves = vec![Shelf::with_index("Shelf", &names)];
+    let mut app = with(Playlist::default(), shelves);
+    press(&mut app, &[KeyCode::Down; 50]);
+    let screen = screen(&app, 80, 24);
+    assert!(screen.contains("\u{2502}> 0 number 50*"), "{screen}");
+}
+
+// Invariant: where the user is shows its end, in line with the rows.
+#[test]
+fn long_path_is_cut_in_front() {
+    const PATH: &str = "a folder with a long name/and one with another/0 x";
+    let mut app = with(
+        Playlist::default(),
+        vec![Shelf::with_index("Shelf", &[PATH])],
+    );
+    press(&mut app, &[KeyCode::Enter; 2]);
+    let screen = screen(&app, 60, 20);
+    assert!(screen.contains("\u{2502}  \u{2026}"), "{screen}");
+    assert!(
+        screen.contains("\u{203a} and one with another\n"),
+        "{screen}"
+    );
 }
 
 // Invariant: the cursor is on screen, however many sources there are.

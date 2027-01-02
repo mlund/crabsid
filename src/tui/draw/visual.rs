@@ -247,6 +247,13 @@ mod tests {
         }
     }
 
+    // A wave goes both ways, and an envelope does not.
+    #[test]
+    fn scopes_have_the_range_of_their_samples() {
+        let ranges = [Trace::Waveform, Trace::Envelope].map(y_bounds);
+        assert_eq!(ranges, [[-1.0, 1.0], [0.0, 1.0]]);
+    }
+
     // In the narrowest place for a visual.
     #[test]
     fn all_voices_have_a_meter() {
