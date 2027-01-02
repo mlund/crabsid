@@ -6,6 +6,7 @@
 use super::areas::{Areas, Columns, GAP, MARK, cut_left, cut_top};
 use super::{clock, highlight, shortened};
 use crate::tui::app::{App, COLUMNS, Focus};
+use crate::tui::screen::{Screen, Target};
 use crate::tui::theme::ColorScheme;
 use crabsid_core::{Column, Kind, Order, Row, Session, SourceState};
 use ratatui::{
@@ -28,6 +29,7 @@ pub struct Content {
     /// What may be missing.
     note: Option<String>,
     order: Option<Order>,
+    len: usize,
     selected: Option<usize>,
     has_source: bool,
     /// Instead of rows, if there are none.
@@ -50,6 +52,7 @@ impl Content {
             title: None,
             note: None,
             order: session.playlist_order(),
+            len: session.playlist().len(),
             selected: session.selected_entry(),
             has_source: false,
             hint: "Nothing here yet: a adds the tune that plays",
@@ -67,6 +70,7 @@ impl Content {
             title: title.filter(|_| ticked > 0),
             note: view.note,
             order: view.order,
+            len: view.len,
             selected: view.selected,
             // A folder is in only one.
             has_source: ticked > 1 && (view.is_top || view.query.is_some()),
@@ -79,9 +83,9 @@ impl Content {
     }
 }
 
-/// Tells how many rows there is room for.
-pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) -> usize {
+pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content, screen: &mut Screen) {
     let scheme = app.scheme();
+    screen.put(area, Target::Panel(Focus::List));
     let mut area = area;
     if let Some(title) = &content.title {
         let place = Rect {
@@ -94,19 +98,20 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) ->
     }
     let heading = cut_top(&mut area, 1);
     let page = area.height.into();
-    let rows = window(content.selected, page);
-    let first = rows.start;
-    let rows = (content.rows)(&app.session, rows);
+    let view = app.view(Focus::List, content.selected, page, content.len);
+    screen.list = page;
+    screen.put_rows(area, Focus::List, view);
+    let rows = (content.rows)(&app.session, view.rows());
     if rows.is_empty() {
         let hint = format!("  {}", content.hint);
         let quiet = Style::default().fg(scheme.text_secondary);
         frame.render_widget(Line::styled(hint, quiet), area);
-        return page;
+        return;
     }
     let columns = Columns::of(area.width, content.has_source);
     let table = Look {
         columns,
-        selected: content.selected.map(|row| row - first),
+        selected: content.selected.and_then(|row| row.checked_sub(view.first)),
         is_focused: app.focus == Focus::List,
         // They may have folders of the same name.
         names_source: content.has_source && columns.source == 0,
@@ -114,14 +119,7 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) ->
     };
     frame.render_widget(table.heading(content.order), heading);
     frame.render_widget(table.body(&rows), area);
-    page
-}
-
-/// The rows that fit in `height`. Keeps the selection in the middle, with context on both
-/// sides.
-pub fn window(selected: Option<usize>, height: usize) -> Range<usize> {
-    let first = selected.unwrap_or(0).saturating_sub(height / 2);
-    first..first + height
+    table.put_headings(heading, screen);
 }
 
 /// How a table looks, apart from what is in it.
@@ -141,6 +139,19 @@ impl Look<'_> {
         let widths = widths.into_iter().filter(|width| *width > 0);
         let widths = std::iter::once(MARK).chain(widths);
         Table::new(rows, widths.map(Constraint::Length)).column_spacing(GAP)
+    }
+
+    /// Notes where the headings are, a column each.
+    fn put_headings(&self, line: Rect, screen: &mut Screen) {
+        let mut rest = line;
+        cut_left(&mut rest, MARK);
+        for column in COLUMNS {
+            let width = self.columns.width(column);
+            if width > 0 {
+                cut_left(&mut rest, GAP);
+                screen.put(cut_left(&mut rest, width), Target::Sort(column));
+            }
+        }
     }
 
     /// A row with a `cell` for each column that there is.
@@ -333,20 +344,5 @@ mod tests {
         let seconds = [5, 99 * 60 + 59, 100 * 60 + 7, 10 * 3600];
         let lengths = seconds.map(|it| length(Duration::from_secs(it)));
         assert_eq!(lengths, ["0:05", "99:59", "1h40", "10h00"]);
-    }
-
-    macro_rules! window_tests {
-        ($($name:ident: $selected:expr => $window:expr;)*) => {$(
-            #[test]
-            fn $name() {
-                assert_eq!(window($selected, 10), $window);
-            }
-        )*};
-    }
-
-    window_tests! {
-        window_of_nothing: None => 0..10;
-        window_starts_at_the_top: Some(3) => 0..10;
-        window_keeps_the_selection_in_the_middle: Some(100_000) => 99_995..100_005;
     }
 }

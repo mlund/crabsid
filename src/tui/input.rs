@@ -15,6 +15,8 @@ pub enum KeyHandled {
 
 /// Processes key input, returning Some to exit the app.
 pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
+    app.let_go();
+    app.clicked = None;
     match handle_popups(app, key) {
         KeyHandled::Consumed(res) => return res,
         KeyHandled::PassThrough => {}
@@ -35,6 +37,7 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyCode::Char('c') => app.open_color_picker(),
         KeyCode::Char('v') => app.next_visual(),
         KeyCode::Char('b') => app.toggle_columns(),
+        KeyCode::Char('m') => app.toggle_mouse(),
         KeyCode::Char('h' | '?') => app.show_help(),
         KeyCode::Char('r') => app.refresh_collections(),
         KeyCode::Tab => app.switch_focus(),

@@ -3,9 +3,10 @@
 
 //! The sources and the playlist, to choose what the list shows.
 
-use super::list::window;
+use super::areas::{MARK, cut_left};
 use super::shortened;
 use crate::tui::app::{App, Focus};
+use crate::tui::screen::{Screen, Target, View};
 use crate::tui::theme::ColorScheme;
 use crabsid_core::SourceState;
 use ratatui::{
@@ -22,7 +23,13 @@ const NAME: usize = 11;
 const HEADING: usize = 1;
 const GAP: usize = 1;
 
-pub fn draw_side(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
+pub fn draw_side(
+    frame: &mut Frame,
+    area: Rect,
+    app: &App,
+    sources: &[SourceState],
+    screen: &mut Screen,
+) {
     let scheme = app.scheme();
     let is_focused = app.focus == Focus::Side;
     let cursor = app.source();
@@ -39,13 +46,32 @@ pub fn draw_side(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceStat
 
     let line = HEADING + cursor.unwrap_or(sources.len() + GAP);
     let height = usize::from(area.height);
+    let view = app.view(Focus::Side, Some(line), height, lines.len());
     // Without a reason to move, the heading stays.
-    let first = match lines.len() > height {
-        true => window(Some(line), height).start.min(lines.len() - height),
-        false => 0,
-    };
+    let first = view.first.min(lines.len().saturating_sub(height));
+    put_rows(area, View { first, ..view }, sources.len(), screen);
     let lines: Vec<_> = lines.into_iter().skip(first).collect();
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// Notes where the sources, their boxes and the playlist are.
+fn put_rows(area: Rect, view: View, sources: usize, screen: &mut Screen) {
+    const BOX: u16 = 3;
+    screen.put(area, Target::Panel(Focus::Side));
+    screen.put_view(Focus::Side, view);
+    for (line, area) in view.rows().zip(area.rows()) {
+        let Some(row) = line.checked_sub(HEADING) else {
+            continue;
+        };
+        if row < sources {
+            screen.put(area, Target::Row(Focus::Side, row));
+            let mut tick = area;
+            cut_left(&mut tick, MARK);
+            screen.put(cut_left(&mut tick, BOX), Target::Tick(row));
+        } else if row == sources + GAP {
+            screen.put(area, Target::Row(Focus::Side, sources));
+        }
+    }
 }
 
 fn row(label: String, is_selected: bool, is_focused: bool, scheme: &ColorScheme) -> Line<'static> {

@@ -28,6 +28,7 @@ fn app(names: &[&'static str]) -> App {
         color_scheme: 0,
         visual: Visual::Vu,
         columns: false,
+        mouse: true,
     });
     wait_until(|| {
         app.update();
@@ -36,7 +37,7 @@ fn app(names: &[&'static str]) -> App {
     app
 }
 
-fn press(app: &mut App, keys: &[KeyCode]) {
+pub fn press(app: &mut App, keys: &[KeyCode]) {
     for key in keys {
         assert!(handle_key(app, *key).is_none());
         wait_until(|| {
@@ -78,10 +79,15 @@ fn to_sources(app: &mut App) {
     press(app, &[KeyCode::Up; 20]);
 }
 
-fn screen(app: &App, width: u16, height: u16) -> String {
+pub fn screen(app: &App, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal.draw(|frame| _ = draw(frame, app)).unwrap();
+    text(&terminal)
+}
+
+fn text(terminal: &Terminal<TestBackend>) -> String {
     let buffer = terminal.backend().buffer();
+    let Rect { width, height, .. } = buffer.area;
     let row = |y| (0..width).map(move |x| buffer[(x, y)].symbol()).collect();
     let rows: Vec<String> = (0..height).map(row).collect();
     rows.join("\n")
@@ -355,6 +361,7 @@ fn long_origin_is_cut_in_front() {
         color_scheme: 0,
         visual: Visual::Vu,
         columns: false,
+        mouse: true,
     });
     let screen = screen(&app, 80, 24);
     let origin = screen.lines().nth(3).unwrap();
@@ -391,12 +398,13 @@ fn selection_stands_out() {
 }
 
 /// An idle app whose sources have loaded.
-fn with(playlist: Playlist, shelves: Vec<Box<dyn Collection>>) -> App {
+pub fn with(playlist: Playlist, shelves: Vec<Box<dyn Collection>>) -> App {
     let mut app = App::new(TuiConfig {
         session: session(playlist, shelves, First::Idle),
         color_scheme: 0,
         visual: Visual::Vu,
         columns: false,
+        mouse: true,
     });
     wait_until(|| {
         app.update();
@@ -508,12 +516,8 @@ fn pages_are_as_high_as_the_list() {
         vec![Shelf::with_index("Shelf", &names)],
     );
     for height in [24, 40] {
-        let mut terminal = Terminal::new(TestBackend::new(80, height)).unwrap();
-        let mut room = Room::default();
-        terminal.draw(|frame| room = draw(frame, &app)).unwrap();
-        app.fit(room);
-        let shown = screen(&app, 80, height).matches("0 number").count();
-        let page = room.list;
+        let shown = show(&mut app, 80, height).matches("0 number").count();
+        let page = app.screen.list;
         assert!(page > 9 && page == shown, "{page} of {shown}");
         let mut rows = vec![];
         for key in [KeyCode::PageDown, KeyCode::PageUp, KeyCode::PageUp] {
@@ -567,6 +571,7 @@ fn bottom_line_tells_what_is_wrong_with_a_source() {
         color_scheme: 0,
         visual: Visual::Off,
         columns: false,
+        mouse: true,
     });
     wait_until(|| {
         app.update();
@@ -591,6 +596,7 @@ fn wide_names_stay_in_their_columns() {
         color_scheme: 0,
         visual: Visual::Vu,
         columns: false,
+        mouse: true,
     });
     wait_until(|| {
         app.update();
@@ -695,7 +701,7 @@ fn player_names_the_author_from_the_list() {
     assert!(player[1].contains("Zed"), "{screen}");
 }
 
-const NAMED: [&str; 4] = [
+pub const NAMED: [&str; 4] = [
     "0 a by Ann.mod",
     "0 b by Bob in Game.mod",
     "0 c by Bob.sid",
@@ -703,7 +709,7 @@ const NAMED: [&str; 4] = [
 ];
 
 /// With columns, on a screen of this size. Starts in the list.
-fn with_columns(shelves: Vec<Box<dyn Collection>>, width: u16, height: u16) -> App {
+pub fn with_columns(shelves: Vec<Box<dyn Collection>>, width: u16, height: u16) -> App {
     let mut app = with(Playlist::default(), shelves);
     press(&mut app, &[KeyCode::Char('b')]);
     fit(&mut app, width, height);
@@ -711,15 +717,15 @@ fn with_columns(shelves: Vec<Box<dyn Collection>>, width: u16, height: u16) -> A
 }
 
 /// Draws as the app does, before it reads a key.
-fn show(app: &mut App, width: u16, height: u16) {
+/// Draws as the app does, and returns what the user sees.
+pub fn show(app: &mut App, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-    let mut room = Room::default();
-    terminal.draw(|frame| room = draw(frame, app)).unwrap();
-    app.fit(room);
+    terminal.draw(|frame| super::show(frame, app)).unwrap();
+    text(&terminal)
 }
 
 /// Draws, and waits for the names.
-fn fit(app: &mut App, width: u16, height: u16) {
+pub fn fit(app: &mut App, width: u16, height: u16) {
     show(app, width, height);
     wait_until(|| {
         app.update();
@@ -727,12 +733,12 @@ fn fit(app: &mut App, width: u16, height: u16) {
     });
 }
 
-fn named() -> Vec<Box<dyn Collection>> {
+pub fn named() -> Vec<Box<dyn Collection>> {
     vec![Shelf::with_index("Shelf", &NAMED)]
 }
 
 /// Which of the tunes are there, wherever their names are cut.
-fn tunes(app: &App) -> String {
+pub fn tunes(app: &App) -> String {
     let rows = app.session.rows(0..99).into_iter();
     rows.filter_map(|row| row.title.chars().nth(2)).collect()
 }
@@ -873,6 +879,7 @@ fn columns_are_there_from_the_start() {
         color_scheme: 0,
         visual: Visual::Vu,
         columns: true,
+        mouse: true,
     });
     assert!(!app.is_playlist());
     fit(&mut app, 80, 24);
@@ -988,7 +995,7 @@ fn keys_after_shrinking_are_for_the_list() {
 }
 
 /// Searches for what is there after typing `text`.
-fn submit(app: &mut App, text: &str) {
+pub fn submit(app: &mut App, text: &str) {
     let keys: Vec<_> = text.chars().map(KeyCode::Char).collect();
     press(
         app,

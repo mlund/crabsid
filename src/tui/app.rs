@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
 use super::TuiConfig;
+use super::mouse::Click;
+use super::screen::{Screen, View};
 use super::theme::{ColorScheme, SCHEMES};
 use super::widgets::{VoiceScopes, VuMeter};
 
@@ -22,12 +24,21 @@ pub enum Focus {
     List,
 }
 
-/// How many rows there are on screen.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Room {
-    pub list: usize,
-    /// Of the columns of names; none if the window is too small for them.
-    pub names: usize,
+/// Where a panel was scrolled to.
+struct Held {
+    panel: Focus,
+    /// What the list has, as another list starts at its own selection.
+    title: String,
+    at: Place,
+}
+
+/// What stays where it is while the rows around it change.
+#[derive(Clone, Copy)]
+enum Place {
+    /// The first row, as the user looks at something else than the selection.
+    First(usize),
+    /// The selection, so many rows further down. It moves as lists load and music plays.
+    Selected(usize),
 }
 
 /// The start of a name, as typed so far.
@@ -95,7 +106,12 @@ pub struct App {
     pub visual: Visual,
     /// Whether the user wants the columns of names.
     pub columns: bool,
-    room: Room,
+    /// Whether clicks are for us, and not the terminal.
+    pub mouse: bool,
+    pub screen: Screen,
+    /// The others have their selection in the middle.
+    held: Vec<Held>,
+    pub clicked: Option<Click>,
     pub focus: Focus,
     /// The column of names that was last in use.
     facet: Facet,
@@ -122,7 +138,10 @@ impl App {
             session,
             visual: config.visual,
             columns: config.columns,
-            room: Room::default(),
+            mouse: config.mouse,
+            screen: Screen::default(),
+            held: vec![],
+            clicked: None,
             focus: Focus::List,
             facet: Facet::Format,
             typed: None,
@@ -157,10 +176,10 @@ impl App {
         }
     }
 
-    /// Takes in how much fits on screen. What the user cannot see leaves nothing out.
-    pub fn fit(&mut self, room: Room) {
-        self.room = room;
-        let has_room = room.names > 0;
+    /// Takes in how many names fit on screen. What the user cannot see leaves nothing out.
+    pub fn make_room(&mut self, names: usize) {
+        let has_room = names > 0;
+        self.screen.names = names;
         self.session.show_facets(has_room);
         // The next key may come before the next update.
         self.leave_hidden_names();
@@ -175,7 +194,7 @@ impl App {
     pub fn shows_names(&self) -> bool {
         let view = self.session.view();
         let has_any = view.is_top || view.query.is_some();
-        self.columns && self.room.names > 0 && has_any && !self.is_playlist()
+        self.columns && self.screen.names > 0 && has_any && !self.is_playlist()
     }
 
     /// Shows or hides the columns. The playlist has none, so from there it always leads to
@@ -302,6 +321,106 @@ impl App {
         }
     }
 
+    /// The rows of `panel` to draw, where it was scrolled to, or around its selection.
+    pub fn view(&self, panel: Focus, selected: Option<usize>, page: usize, len: usize) -> View {
+        match (self.held(panel), selected) {
+            (Some(Place::First(first)), _) => View::from(first, page, len),
+            (Some(Place::Selected(below)), Some(row)) => {
+                let below = below.min(page.saturating_sub(1));
+                View::from(row.saturating_sub(below), page, len)
+            }
+            _ => View::around(selected, page, len),
+        }
+    }
+
+    fn held(&self, panel: Focus) -> Option<Place> {
+        let held = self.held.iter().find(|it| it.panel == panel)?;
+        // The sources are the same beside any list.
+        let is_same = panel == Focus::Side || held.title == self.session.view().title;
+        is_same.then_some(held.at)
+    }
+
+    fn hold(&mut self, panel: Focus, at: Place) {
+        let title = self.session.view().title;
+        self.held.retain(|it| it.panel != panel);
+        self.held.push(Held { panel, title, at });
+    }
+
+    /// Goes back to the selections, where the keys are.
+    pub fn let_go(&mut self) {
+        self.held.clear();
+    }
+
+    /// Moves the rows of `panel`, but not its selection.
+    pub fn scroll(&mut self, panel: Focus, rows: isize) {
+        if let Some(view) = self.screen.view(panel) {
+            let first = match self.held(panel) {
+                Some(Place::First(first)) => first,
+                _ => view.first,
+            };
+            let view = View::from(first, view.page, view.len).scrolled(rows);
+            self.hold(panel, Place::First(view.first));
+        }
+    }
+
+    /// Selects a row that is on screen, which stays where it is.
+    pub fn select_in(&mut self, panel: Focus, row: usize) {
+        // Any other selection changes what is in the panels after it.
+        if panel != Focus::List {
+            self.let_go();
+        }
+        if let Some(view) = self.screen.view(panel) {
+            let at = match panel {
+                // Sources stay where they are, and have a heading among their rows.
+                Focus::Side => Place::First(view.first),
+                _ => Place::Selected(row.saturating_sub(view.first)),
+            };
+            self.hold(panel, at);
+        }
+        self.go_to(panel);
+        self.select(row);
+    }
+
+    pub fn go_to(&mut self, panel: Focus) {
+        match panel {
+            Focus::Names(facet) => self.focus_names(facet),
+            Focus::Side | Focus::List => self.focus = panel,
+        }
+    }
+
+    /// What is in a row, as lists may change between two clicks.
+    pub fn name_in(&self, panel: Focus, row: usize) -> Option<String> {
+        let rows = row..row + 1;
+        match panel {
+            Focus::Side => None,
+            Focus::Names(facet) => match self.session.names(facet, rows).pop() {
+                Some(Name::Known(name)) => Some(name),
+                _ => None,
+            },
+            Focus::List if self.is_playlist() => None,
+            Focus::List => self.session.rows(rows).pop().map(|it| it.title),
+        }
+    }
+
+    /// Ticks a source or not, with its box still under the pointer.
+    pub fn toggle_in(&mut self, source: usize) {
+        self.toggle(source);
+        if let Some(view) = self.screen.view(Focus::Side) {
+            self.hold(Focus::Side, Place::First(view.first));
+        }
+    }
+
+    pub fn is_on(&self, panel: Focus, row: usize) -> bool {
+        self.focus == panel && self.row() == row
+    }
+
+    /// Back to all in the column of `facet`.
+    pub fn show_all(&mut self, facet: Facet) {
+        self.let_go();
+        self.focus_names(facet);
+        self.clear_column();
+    }
+
     pub fn browser_next(&mut self) {
         self.select(self.row() + 1);
     }
@@ -320,8 +439,8 @@ impl App {
 
     fn page(&self) -> usize {
         let rows = match self.focus {
-            Focus::Names(_) => self.room.names,
-            Focus::Side | Focus::List => self.room.list,
+            Focus::Names(_) => self.screen.names,
+            Focus::Side | Focus::List => self.screen.list,
         };
         rows.max(1)
     }
@@ -337,6 +456,23 @@ impl App {
         };
         let is_reversed = false;
         self.sort(next.map(|&by| Order { by, is_reversed }));
+    }
+
+    /// Sorts by `column`, then the other way around, and then not at all.
+    pub fn sort_by(&mut self, column: Column) {
+        let order = |is_reversed| Order {
+            by: column,
+            is_reversed,
+        };
+        let next = match self.order().filter(|it| it.by == column) {
+            None => Some(order(false)),
+            Some(Order {
+                is_reversed: false, ..
+            }) => Some(order(true)),
+            Some(_) => None,
+        };
+        self.let_go();
+        self.sort(next);
     }
 
     pub fn reverse_order(&mut self) {
@@ -391,11 +527,21 @@ impl App {
 
     /// Browses and searches the selected source, or leaves it out.
     pub fn toggle_source(&mut self) {
-        if self.focus == Focus::Side
-            && let Some(source) = self.session.sources().get(self.side)
-        {
-            self.session.tick(self.side, !source.is_ticked);
+        if self.focus == Focus::Side {
+            self.toggle(self.side);
         }
+    }
+
+    /// Ticks a source, or not any more, wherever the user is.
+    pub fn toggle(&mut self, source: usize) {
+        if let Some(state) = self.session.sources().get(source) {
+            self.let_go();
+            self.session.tick(source, !state.is_ticked);
+        }
+    }
+
+    pub const fn toggle_mouse(&mut self) {
+        self.mouse = !self.mouse;
     }
 
     pub fn add_current_to_playlist(&mut self) {
@@ -562,6 +708,7 @@ mod tests {
             color_scheme: 0,
             visual: Visual::Vu,
             columns: false,
+            mouse: true,
         }
     }
 

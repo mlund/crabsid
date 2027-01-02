@@ -4,10 +4,10 @@
 //! The columns of names above the list, to narrow it by.
 
 use super::areas::{Areas, GAP, MARK, cut_left, cut_top};
-use super::list::window;
 use super::search::count;
 use super::shortened;
 use crate::tui::app::{App, Focus};
+use crate::tui::screen::{Screen, Target};
 use crabsid_core::{Facet, Name};
 use ratatui::{
     Frame,
@@ -18,12 +18,12 @@ use ratatui::{
 };
 use std::iter;
 
-pub fn draw_names(frame: &mut Frame, areas: &Areas, app: &App) {
+pub fn draw_names(frame: &mut Frame, areas: &Areas, app: &App, screen: &mut Screen) {
     if areas.names.is_empty() {
         return;
     }
     for (facet, area) in Facet::ALL.into_iter().zip(areas.names()) {
-        draw_column(frame, area, app, facet);
+        draw_column(frame, area, app, facet, screen);
     }
 }
 
@@ -50,8 +50,10 @@ pub fn draw_filters(frame: &mut Frame, areas: &Areas, app: &App) {
 }
 
 /// The names of one `facet`, or only its heading until they are here.
-fn draw_column(frame: &mut Frame, area: Rect, app: &App, facet: Facet) {
+fn draw_column(frame: &mut Frame, area: Rect, app: &App, facet: Facet, screen: &mut Screen) {
     let scheme = app.scheme();
+    let panel = Focus::Names(facet);
+    screen.put(area, Target::Panel(panel));
     let mut area = area;
     let heading = cut_top(&mut area, 1);
     let view = app.session.facet(facet);
@@ -68,10 +70,17 @@ fn draw_column(frame: &mut Frame, area: Rect, app: &App, facet: Facet) {
     frame.render_widget(Line::styled(text, style), heading);
 
     let Some(view) = view else { return };
-    let rows = window(Some(view.selected), area.height.into());
-    let first = rows.start;
-    let is_focused = app.focus == Focus::Names(facet);
-    let names = app.session.names(facet, rows).into_iter().enumerate();
+    screen.put(heading, Target::All(facet));
+    let selected = Some(view.selected);
+    let shown = app.view(panel, selected, area.height.into(), view.len);
+    screen.put_rows(area, panel, shown);
+    let first = shown.first;
+    let is_focused = app.focus == panel;
+    let names = app
+        .session
+        .names(facet, shown.rows())
+        .into_iter()
+        .enumerate();
     let width = usize::from(area.width.saturating_sub(MARK + GAP + GAP));
     let lines = names.map(|(i, name)| {
         let is_picked = first + i == view.selected;

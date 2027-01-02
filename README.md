@@ -51,7 +51,10 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `o`, `O` | Sort by album, author, title, format, length, or source, or turn the order around |
 | `Space`, `+` / `-` | Pause or resume, or change subsong |
 | `a` | Add the current subsong to the playlist |
+| `m` | Use the mouse in CrabSID, or leave it to the terminal |
 | `h`, `q` | Show all controls, or quit after a question |
+
+**Mouse.** Click a tune, a name, or a source to select it, and double-click to open it, as with `Enter`. Click the box of a source to tick it, and a heading of the list to sort: once, the other way around, and not at all. The heading of a column brings back *All*. The wheel scrolls what is under the pointer and leaves the selection alone; the next key brings you back to it. To select text in the terminal meanwhile, hold `Option` in iTerm or `Shift` in many others, or press `m`.
 
 Tick the sources you want to browse and search, such as HVSC and Modland. All their tunes show in one list, each tune once. *Album* is the game or demo that a tune belongs to, if known, so sorting by it keeps them together. A tune that Modland and UnExoticA both have comes from Modland, where it is a smaller download, and from UnExoticA if that fails. Only *Local files* keeps its folders. The music plays on whatever you tick, and CrabSID remembers your choice when you quit. CrabSID starts with the sources, or with the playlist if you hid the columns. Move to *Playlist* below the sources to see it in the list. A source with `…` is still loading, and one with `!` has a problem: move to it, and the bottom line tells what it is. *Local files* can be browsed, but not searched.
 

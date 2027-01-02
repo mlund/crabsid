@@ -221,7 +221,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("a", "Add to list", "o/O", "Sort/reverse"),
         row!("r", "Refresh", "x", "Tick source"),
         row!("b", "Columns", "Pg↑↓", "Move a page"),
-        row!("", "", "←→", "Next column"),
+        row!("m", "Mouse", "←→", "Next column"),
         row!("", "", "a-z", "Find a name"),
         row!("", "", "Home", "All names"),
         row!("", "", "*", "Clear filters"),
