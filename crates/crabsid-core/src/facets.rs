@@ -299,6 +299,16 @@ mod tests {
         }
     }
 
+    // Invariant: the order of the tunes does not decide how a name is spelled.
+    #[test]
+    fn one_spelling_in_any_order() {
+        let (small, large) = (["mod", "Ann", "body blows"], ["mod", "Ann", "Body Blows"]);
+        for tunes in [[small, large], [large, small]] {
+            let (names, ..) = narrowed(&tunes, [ANY; 3]);
+            assert_eq!(names[Facet::Album as usize], [ANY, "Body Blows"]);
+        }
+    }
+
     /// The names of each facet, those picked, and the tunes left.
     fn narrowed(tunes: &[Tune], wanted: Tune) -> (Vec<Vec<String>>, Vec<String>, Vec<usize>) {
         let table = table(tunes);
