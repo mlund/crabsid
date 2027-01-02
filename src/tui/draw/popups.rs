@@ -30,16 +30,18 @@ pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
     let scheme = app.scheme();
     let key = Style::default().fg(scheme.accent).bold();
     let quiet = Style::default().fg(scheme.text_secondary);
+    let source = app.source().filter(|_| app.focus == Focus::Side);
+    let news = source.and_then(|it| news(sources.get(it)?));
     if let Some(name) = app.session.loading() {
+        let what = news.unwrap_or_else(|| format!("Loading {name}..."));
         let spans = vec![
             Span::styled(" Esc", key),
-            Span::styled(format!(" Cancel  Loading {name}..."), quiet),
+            Span::styled(format!(" Cancel  {what}"), quiet),
         ];
         frame.render_widget(Line::from(spans), area);
         return;
     }
-    let source = app.source().filter(|_| app.focus == Focus::Side);
-    if let Some(news) = source.and_then(|it| news(sources.get(it)?)) {
+    if let Some(news) = news {
         frame.render_widget(Line::styled(format!(" {news}"), quiet), area);
         return;
     }

@@ -7,7 +7,7 @@ use super::*;
 use crate::tui::TuiConfig;
 use crate::tui::app::Visual;
 use crate::tui::input::handle_key;
-use crabsid_core::testing::{First, Shelf, session, wait_until};
+use crabsid_core::testing::{Collection, First, Gate, Shelf, session, wait_until};
 use crabsid_core::{Playlist, Voice, VoiceGroup, Voices};
 use crossterm::event::KeyCode;
 use ratatui::{Terminal, backend::TestBackend};
@@ -392,6 +392,58 @@ fn selection_stands_out() {
     // The playlist, its first entry, and the second.
     let colors = [color(2, 12), color(21, 10), color(21, 11)];
     assert_eq!(colors, [selected, selected, other]);
+}
+
+/// An idle app whose sources have loaded.
+fn with(playlist: Playlist, shelves: Vec<Box<dyn Collection>>) -> App {
+    let mut app = App::new(TuiConfig {
+        session: session(playlist, shelves, First::Idle),
+        color_scheme: 0,
+        visual: Visual::Vu,
+    });
+    wait_until(|| {
+        app.update();
+        !app.session.sources().iter().any(|it| it.is_loading)
+    });
+    app
+}
+
+// Invariant: loading a tune hides no problem of a source.
+#[test]
+fn problem_of_a_source_shows_while_a_tune_loads() {
+    let gate = Gate::default();
+    let shelves = vec![
+        Shelf::gated("Fine", &["0 stuck"], &gate),
+        Shelf::with_index("broken", &["0 a"]),
+    ];
+    let mut playlist = Playlist::default();
+    playlist.add("Fine://0 stuck", None);
+    let mut app = with(playlist, shelves);
+    let last = |app: &App| screen(app, 80, 24).lines().last().unwrap().to_string();
+    handle_key(&mut app, KeyCode::Enter);
+    assert!(last(&app).contains("Esc Cancel  Loading 0 stuck"));
+    for key in [KeyCode::Tab, KeyCode::Up] {
+        handle_key(&mut app, key);
+    }
+    assert!(
+        last(&app).contains("Esc Cancel  broken: "),
+        "{}",
+        last(&app)
+    );
+    gate.open();
+}
+
+// Invariant: results tell sources apart that the side column tells apart.
+#[test]
+fn results_tell_similar_sources_apart() {
+    let names = ["Commodore 64 Music", "Commodore 64 Music 2"];
+    let shelves = names.map(|name| Shelf::with_index(name, &["0 same"]));
+    let mut app = with(Playlist::default(), shelves.into());
+    search(&mut app, "0");
+    let screen = screen(&app, 80, 24);
+    for source in ["Comm\u{2026}usic", "Comm\u{2026}ic 2"] {
+        assert!(screen.contains(&format!("0:07 {source}")), "{screen}");
+    }
 }
 
 // Invariant: the cursor is on screen, however many sources there are.

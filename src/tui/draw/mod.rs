@@ -24,7 +24,7 @@ use ratatui::{
     layout::{Position, Rect},
     style::{Modifier, Style},
     symbols::merge::MergeStrategy,
-    text::Line,
+    text::{Line, Span},
     widgets::Block,
 };
 use search::draw_search;
@@ -92,8 +92,35 @@ fn draw_tail(frame: &mut Frame, area: Rect, line: Line) {
         return;
     };
     if !area.is_empty() {
-        cell.set_symbol("\u{2026}");
+        cell.set_char(ELLIPSIS);
     }
+}
+
+const ELLIPSIS: char = '\u{2026}';
+
+/// `name` in no more than so many `cells`. Names of folders may differ only in the number
+/// at the end, so that stays.
+fn shortened(name: &str, cells: usize) -> String {
+    const END: usize = 4;
+    if Span::raw(name).width() <= cells {
+        return name.into();
+    }
+    let start = fitting(name.chars(), cells.saturating_sub(END + 1));
+    let end = fitting(name.chars().rev(), END);
+    let end = end.into_iter().rev();
+    start.into_iter().chain([ELLIPSIS]).chain(end).collect()
+}
+
+/// The first of `text` that take no more than so many `cells`.
+fn fitting(text: impl Iterator<Item = char>, cells: usize) -> Vec<char> {
+    let mut left = cells;
+    let fits = |ch: &char| {
+        let width = Span::raw(ch.to_string()).width();
+        let rest = left.checked_sub(width);
+        left = rest.unwrap_or(0);
+        rest.is_some()
+    };
+    text.take_while(fits).collect()
 }
 
 fn highlight(scheme: &ColorScheme) -> Style {

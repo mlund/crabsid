@@ -56,7 +56,7 @@ Press `r` to refresh the HVSC and Modland indexes, and to look for changes in yo
 
 Name your own folders with `--music FOLDER`, once for each. Each becomes a collection, where only files called `.sid` show; others still play from *Local files*. CrabSID remembers the folders, and what is in them, until you name others. The first start reads every SID file, and later ones only what has changed. Linked files and folders inside are left out, so name the place they lead to instead. If something cannot be read, search results say so below the list.
 
-The window decides what fits. Meters and scopes need 76 columns, and narrow lists leave out the source first, then the format and the author. Below 50 columns, the side column and the list take turns. Scopes need more lines for more voices, so the meters may show instead. An Amiga has four channels, and tunes with seven voices mix some of them into one.
+The window decides what fits. Meters and scopes need 76 columns, and narrow lists leave out the source first, then the format and the author. Below 50 columns, the side column and the list take turns. Scopes are for up to nine voices and need more lines the more there are, so the meters may show instead. An Amiga has four channels, and tunes with seven voices mix some of them into one.
 
 Some RSID tunes require hardware features CrabSID does not emulate.
 

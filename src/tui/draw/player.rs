@@ -4,7 +4,7 @@
 //! What plays, and the logo until something does.
 
 use super::areas::{Areas, cut_left};
-use super::{clock, draw_tail};
+use super::{ELLIPSIS, clock, draw_tail, fitting};
 use crate::tui::app::App;
 use crate::tui::theme::{ColorScheme, c64};
 use crabsid_core::TuneInfo;
@@ -22,8 +22,8 @@ const SONG: u16 = 2;
 const TIME: u16 = 3;
 /// Before all but the title, which has a mark there.
 const MARGIN: &str = "   ";
-/// How wide the logo is.
-const LOGO: u16 = 32;
+/// How wide and high the logo is.
+const LOGO: (u16, u16) = (32, 4);
 const SEPARATOR: &str = " \u{b7} ";
 
 pub fn draw_player(frame: &mut Frame, areas: &Areas, app: &App) {
@@ -33,14 +33,14 @@ pub fn draw_player(frame: &mut Frame, areas: &Areas, app: &App) {
             ..areas.name
         };
         // Half a logo is worse than none.
-        if area.width >= LOGO {
+        if area.width >= LOGO.0 && area.height >= LOGO.1 {
             frame.render_widget(Paragraph::new(logo_lines()), area);
         }
         return;
     }
     let name = vec![title_line(app), author_line(app, areas.name.width)];
     frame.render_widget(Paragraph::new(name), areas.name);
-    draw_facts(frame, areas.facts, app);
+    draw_facts(frame, areas.facts, app, areas.name.width);
 }
 
 fn title_line(app: &App) -> Line<'_> {
@@ -56,34 +56,48 @@ fn title_line(app: &App) -> Line<'_> {
     ])
 }
 
-/// With the release, if all of it fits.
 fn author_line(app: &App, width: u16) -> Line<'_> {
     let scheme = app.scheme();
     let tune = app.session.info();
-    let author = Style::default().fg(scheme.accent);
-    let mut line = Line::from(vec![
-        Span::raw(MARGIN),
-        Span::styled(tune.author.as_str(), author),
-    ]);
-    if tune.released.is_empty() {
-        return line;
-    }
-    let separator = if tune.author.is_empty() {
-        ""
-    } else {
-        SEPARATOR
+    let release = match place_of_release(tune, width) {
+        Release::Beside(release) => release,
+        Release::Below => String::new(),
     };
-    let release = Span::styled(
-        format!("{separator}{}", tune.released),
-        Style::default().fg(scheme.text_secondary),
-    );
-    if line.width() + release.width() <= usize::from(width) {
-        line.push_span(release);
-    }
-    line
+    Line::from(vec![
+        Span::raw(MARGIN),
+        Span::styled(tune.author.as_str(), Style::default().fg(scheme.accent)),
+        Span::styled(release, Style::default().fg(scheme.text_secondary)),
+    ])
 }
 
-fn draw_facts(frame: &mut Frame, area: Rect, app: &App) {
+/// Where to tell of the release.
+#[derive(Debug, PartialEq, Eq)]
+enum Release {
+    /// This, after the author.
+    Beside(String),
+    /// In the line for subsongs, which a tune with only one does not need.
+    Below,
+}
+
+fn place_of_release(tune: &TuneInfo, width: u16) -> Release {
+    let author = Span::raw(&tune.author).width();
+    let separator = match tune.author.is_empty() || tune.released.is_empty() {
+        true => "",
+        false => SEPARATOR,
+    };
+    let release = format!("{separator}{}", tune.released);
+    let room = usize::from(width).saturating_sub(MARGIN.len() + author);
+    if Span::raw(&release).width() <= room {
+        return Release::Beside(release);
+    }
+    if tune.subsongs <= 1 {
+        return Release::Below;
+    }
+    let start = fitting(release.chars(), room.saturating_sub(1));
+    Release::Beside(start.into_iter().chain([ELLIPSIS]).collect())
+}
+
+fn draw_facts(frame: &mut Frame, area: Rect, app: &App, name_width: u16) {
     let Some(last) = area.height.checked_sub(1) else {
         return;
     };
@@ -107,8 +121,13 @@ fn draw_facts(frame: &mut Frame, area: Rect, app: &App) {
         cut_left(&mut place, MARGIN.len() as u16);
         draw_tail(frame, place, Line::styled(origin, quiet));
     }
-    if time > SONG && tune.subsongs > 1 {
-        frame.render_widget(song_line(tune, scheme), line(SONG));
+    if time > SONG {
+        let song = match place_of_release(tune, name_width) {
+            _ if tune.subsongs > 1 => song_line(tune, scheme),
+            Release::Below => Line::styled(format!("{MARGIN}{}", tune.released), quiet),
+            Release::Beside(_) => Line::default(),
+        };
+        frame.render_widget(song, line(SONG));
     }
     frame.render_widget(time_line(app, area.width), line(time));
 }
@@ -263,6 +282,29 @@ mod tests {
         bar_ends_full: 60.0, 60.0 => 10;
         bar_has_an_end: 90.0, 60.0 => 10;
         nothing_has_no_parts: 0.0, 0.0 => 0;
+    }
+
+    // Invariant: the release shows, in full wherever there is a place for it.
+    #[test]
+    fn release_goes_where_it_fits() {
+        let mut tune = TuneInfo {
+            author: "Ann".into(),
+            released: "1985 Elite".into(),
+            subsongs: 1,
+            ..TuneInfo::default()
+        };
+        let beside = |text: &str| Release::Beside(text.into());
+        assert_eq!(place_of_release(&tune, 19), beside(" \u{b7} 1985 Elite"));
+        assert_eq!(place_of_release(&tune, 18), Release::Below);
+        tune.subsongs = 2;
+        assert_eq!(
+            place_of_release(&tune, 18),
+            beside(" \u{b7} 1985 Eli\u{2026}")
+        );
+        tune.author.clear();
+        assert_eq!(place_of_release(&tune, 18), beside("1985 Elite"));
+        tune.released.clear();
+        assert_eq!(place_of_release(&tune, 0), beside(""));
     }
 
     #[test]

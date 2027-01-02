@@ -4,7 +4,7 @@
 //! The one list, of whatever the side column is on.
 
 use super::areas::{Areas, Columns, GAP, MARK, cut_left, cut_top};
-use super::{clock, highlight};
+use super::{clock, highlight, shortened};
 use crate::tui::app::{App, Focus};
 use crate::tui::theme::ColorScheme;
 use crabsid_core::{Column, Kind, Order, Row, Session, SourceState};
@@ -16,6 +16,7 @@ use ratatui::{
     widgets::{Cell, Row as TableRow, Table},
 };
 use std::ops::Range;
+use std::time::Duration;
 
 /// A tune without this may still have it.
 const UNKNOWN: &str = "\u{2013}";
@@ -198,8 +199,13 @@ impl Look<'_> {
             Column::Title => self.title(row, quiet).into(),
             Column::Author => row.author.as_deref().unwrap_or(unknown).into(),
             Column::Format => Text::styled(text(&row.format), quiet),
-            Column::Length => Text::styled(row.length.map_or_else(|| unknown.into(), clock), quiet),
-            Column::Source => Text::styled(text(&row.source), quiet),
+            Column::Length => {
+                Text::styled(row.length.map_or_else(|| unknown.into(), length), quiet)
+            }
+            Column::Source => {
+                let width = self.columns.source.into();
+                Text::styled(shortened(text(&row.source), width), quiet)
+            }
         }
     }
 
@@ -242,6 +248,17 @@ const fn arrow(order: Order) -> &'static str {
     }
 }
 
+/// In the five cells there are: with hours, where minutes would take more.
+fn length(time: Duration) -> String {
+    const MINUTE: u64 = 60;
+    const MOST: u64 = 99;
+    let minutes = time.as_secs() / MINUTE;
+    if minutes <= MOST {
+        return clock(time);
+    }
+    format!("{}h{:02}", minutes / MINUTE, minutes % MINUTE)
+}
+
 /// What a row is called.
 fn label(row: &Row) -> String {
     match (row.kind, row.subsong) {
@@ -266,7 +283,13 @@ pub fn draw_remarks(frame: &mut Frame, areas: &Areas, content: &Content, scheme:
     cut_left(&mut area, before);
     let quiet = Style::default().fg(scheme.text_secondary);
     let remarks = Span::styled(format!(" {} ", remarks.join(", ")), quiet);
-    frame.render_widget(Line::from(remarks).right_aligned(), area);
+    let line = Line::from(remarks);
+    // It begins with what matters most.
+    let line = match line.width() <= usize::from(area.width) {
+        true => line.right_aligned(),
+        false => line,
+    };
+    frame.render_widget(line, area);
 }
 
 /// What to call an order.
@@ -303,6 +326,13 @@ mod tests {
         tune_has_its_title: tune("Delta") => "Delta";
         folder_has_a_slash: Row::new("Hubbard", Kind::Folder) => "Hubbard/";
         subsong_follows_the_title: Row { subsong: Some(2), ..tune("Delta") } => "Delta @2";
+    }
+
+    #[test]
+    fn lengths_fit_their_column() {
+        let seconds = [5, 99 * 60 + 59, 100 * 60 + 7, 10 * 3600];
+        let lengths = seconds.map(|it| length(Duration::from_secs(it)));
+        assert_eq!(lengths, ["0:05", "99:59", "1h40", "10h00"]);
     }
 
     macro_rules! window_tests {

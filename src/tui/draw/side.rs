@@ -4,6 +4,7 @@
 //! The sources and the playlist, to choose what the list shows.
 
 use super::list::window;
+use super::shortened;
 use crate::tui::app::{App, Focus};
 use crate::tui::theme::ColorScheme;
 use crabsid_core::SourceState;
@@ -64,32 +65,7 @@ fn source_label(source: &SourceState) -> String {
         (false, Some(_)) => "!",
         (false, None) => "",
     };
-    format!("[{tick}] {}{mark}", shortened(&source.name))
-}
-
-/// Names of folders may differ only in the number at the end, so that stays.
-fn shortened(name: &str) -> String {
-    const ELLIPSIS: char = '\u{2026}';
-    const END: usize = 4;
-    if Span::raw(name).width() <= NAME {
-        return name.into();
-    }
-    let start = fitting(name.chars(), NAME - END - 1);
-    let end = fitting(name.chars().rev(), END);
-    let end = end.into_iter().rev();
-    start.into_iter().chain([ELLIPSIS]).chain(end).collect()
-}
-
-/// The first of `text` that take no more than so many `cells`.
-fn fitting(text: impl Iterator<Item = char>, cells: usize) -> Vec<char> {
-    let mut left = cells;
-    let fits = |ch: &char| {
-        let width = Span::raw(ch.to_string()).width();
-        let rest = left.checked_sub(width);
-        left = rest.unwrap_or(0);
-        rest.is_some()
-    };
-    text.take_while(fits).collect()
+    format!("[{tick}] {}{mark}", shortened(&source.name, NAME))
 }
 
 /// Explains the mark of a source.
