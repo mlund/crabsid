@@ -5,8 +5,11 @@
 //! as with the surname last, for `retro-catalog` to bundle, so that each has one name:
 //!
 //! ```sh
-//! cargo run --release --example modland_authors -- lists > crates/retro-catalog/src/modland_authors.txt
+//! cargo run --release -p crabsid-core --example modland_authors -- lists > new.txt &&
+//!     mv new.txt crates/retro-catalog/src/modland_authors.txt
 //! ```
+//!
+//! The old list is part of the build, so it stays until the new one is complete.
 //!
 //! `lists` is a folder with Modland's `allmods.zip`, and `Songlengths.md5` and `STIL.txt` of
 //! HVSC.

@@ -330,6 +330,12 @@ album_tests! {
     composers_are_no_games_in_any_order:
         ["AHX/Danny Burke/danny burke - b.ahx", "AHX/Danny Burke/danny burke - c.ahx"] =>
         [(None, "danny burke - b"), (None, "danny burke - c")],
+    composers_are_no_games_with_other_hyphens:
+        ["AHX/Jean Marc Grignon/Jean Marc Grignon - b.ahx", "AHX/Jean Marc Grignon/Jean Marc Grignon - c.ahx"] =>
+        [(None, "Jean Marc Grignon - b"), (None, "Jean Marc Grignon - c")],
+    composers_are_no_games_with_other_spaces:
+        ["AHX/Some-One/someone - b.ahx", "AHX/Some-One/someone - c.ahx"] =>
+        [(None, "someone - b"), (None, "someone - c")],
     symbols_are_no_games: ["AHX/Me/!! - b.ahx", "AHX/Me/## - c.ahx"] => [(None, "!! - b"), (None, "## - c")],
     folders_come_before_names: ["AHX/Me/Game/a - b.ahx", "AHX/Me/Game/a - c.ahx"] =>
         [(Some("Game"), "a - b"), (Some("Game"), "a - c")],

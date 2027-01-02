@@ -111,8 +111,8 @@ type Start = (String, String);
 fn start_of(tune: &Names) -> Option<Start> {
     let (start, _) = tune.title.split_once(PART)?;
     let author = tune.author.as_deref().unwrap_or_default();
-    let is_name = !letters(start).is_empty() && words(start) != words(author);
-    is_name.then(|| (letters(author), letters(start)))
+    let is_game = !letters(start).is_empty() && !is_same_name(start, author);
+    is_game.then(|| (letters(author), letters(start)))
 }
 
 /// What tunes with the same start are from.
@@ -182,9 +182,15 @@ fn part(tune: &Names, is_game: bool) -> Option<&str> {
     Some(&tune.title[end.or_else(first)? + PART.len()..])
 }
 
-/// The words of a name in no particular order, as some write the surname first.
+fn is_same_name(a: &str, b: &str) -> bool {
+    letters(a) == letters(b) || words(a) == words(b)
+}
+
+/// The words of a name in no particular order, as some write the surname first. Split as
+/// in the example that makes [`AUTHORS`].
 fn words(name: &str) -> Vec<String> {
-    let mut words: Vec<_> = name.split_whitespace().map(letters).collect();
+    let words = name.split(|it: char| !it.is_alphanumeric());
+    let mut words: Vec<_> = words.filter(|it| !it.is_empty()).map(letters).collect();
     words.sort();
     words
 }
@@ -342,8 +348,7 @@ mod tests {
     fn listed_composers_have_one_name() {
         assert!(BY_COMPOSER.len() > 300);
         for (here, elsewhere) in BY_COMPOSER.iter() {
-            let plain = |name: &str| words(&name.replace('-', " "));
-            assert_eq!(plain(here), plain(elsewhere));
+            assert_eq!(words(here), words(elsewhere));
             assert!(!BY_COMPOSER.contains_key(elsewhere), "{elsewhere}");
         }
     }

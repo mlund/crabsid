@@ -5,8 +5,11 @@
 //! unknown until an archive is opened:
 //!
 //! ```sh
-//! cargo run --release --example unexotica_songs -- ~/Music/UnExoticA > crates/retro-catalog/src/unexotica_songs.txt
+//! cargo run --release -p crabsid-core --example unexotica_songs -- ~/Music/UnExoticA > new.txt &&
+//!     mv new.txt crates/retro-catalog/src/unexotica_songs.txt
 //! ```
+//!
+//! The old list is part of the build, so it stays until the new one is complete.
 //!
 //! Only reads. What is missing or damaged is told, and can still be opened in the app.
 
