@@ -162,6 +162,8 @@ pub struct View {
     pub is_top: bool,
     /// How many rows there are, which may be very many.
     pub len: usize,
+    /// How many there would be with nothing picked.
+    pub total: usize,
     /// The selected row, if there are any.
     pub selected: Option<usize>,
     /// The order asked for, if not that of the place itself.
@@ -412,6 +414,12 @@ impl Browser {
             let name = self.names(facet, row..row + 1).pop();
             self.pick_name(facet, name.unwrap_or_default());
         }
+    }
+
+    /// Picks all of every facet, also where a pick is not in force for now.
+    pub fn pick_all(&mut self) {
+        self.picks = Picks::default();
+        self.narrow();
     }
 
     /// Picks the first name that starts with `text`, in any case, if there is any.
@@ -819,6 +827,7 @@ impl Browser {
             },
             is_top: matches!(here.list.place(), Place::Top),
             len: here.list.len(),
+            total: here.all.list.len(),
             selected: here.selected_row(),
             order: self.order,
             note: here.note.clone(),

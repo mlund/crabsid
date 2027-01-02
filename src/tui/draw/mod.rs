@@ -18,7 +18,7 @@ use areas::Areas;
 #[cfg(test)]
 pub use list::order_name;
 use list::{Content, draw_list, draw_remarks};
-use names::draw_names;
+use names::{draw_filters, draw_names};
 use player::draw_player;
 use popups::{draw_footer, draw_popup};
 use ratatui::{
@@ -58,6 +58,7 @@ pub fn draw(frame: &mut Frame, app: &App) -> Room {
     draw_side(frame, areas.side, app, &sources);
     let content = Content::of(app, &sources);
     draw_names(frame, &areas, app);
+    draw_filters(frame, &areas, app);
     let list = draw_list(frame, areas.list, app, &content);
     draw_remarks(frame, &areas, &content, scheme);
     draw_footer(frame, areas.footer, app, &sources);

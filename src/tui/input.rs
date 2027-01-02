@@ -50,6 +50,8 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
 
         KeyCode::Up | KeyCode::Char('k') => app.browser_prev(),
         KeyCode::Down | KeyCode::Char('j') => app.browser_next(),
+        KeyCode::Char('*') => app.clear_filters(),
+        KeyCode::Home => app.clear_column(),
         KeyCode::PageUp => app.page_up(),
         KeyCode::PageDown => app.page_down(),
         KeyCode::Left if app.focus == Focus::List => app.browser_back(),

@@ -3,7 +3,7 @@
 
 //! Application state and logic.
 
-use crabsid_core::{Column, Facet, Order, Session};
+use crabsid_core::{Column, Facet, Name, Order, Session};
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -419,8 +419,41 @@ impl App {
         self.session.refresh();
     }
 
+    /// Starts with the search on screen, to change it.
     pub fn start_search(&mut self) {
-        self.popup = Popup::Search(String::new());
+        self.popup = Popup::Search(self.query().unwrap_or_default());
+    }
+
+    /// What was searched for, if the results are on screen. Out of sight, they would seem
+    /// to be about the playlist.
+    pub fn query(&self) -> Option<String> {
+        self.session.view().query.filter(|_| !self.is_playlist())
+    }
+
+    /// What is picked and in force, where the user can see it.
+    pub fn filters(&self) -> Vec<(Facet, Name)> {
+        if !self.shows_names() {
+            return vec![];
+        }
+        let picked = |facet| {
+            let row = self.session.facet(facet)?.selected;
+            let name = self.session.names(facet, row..row + 1).pop()?;
+            (name != Name::All).then_some((facet, name))
+        };
+        Facet::ALL.into_iter().filter_map(picked).collect()
+    }
+
+    pub fn clear_filters(&mut self) {
+        if self.shows_names() {
+            self.session.pick_all();
+        }
+    }
+
+    /// Back to all in the column in use.
+    pub fn clear_column(&mut self) {
+        if let Focus::Names(facet) = self.focus {
+            self.session.pick(facet, 0);
+        }
     }
 
     /// Searches for what was typed, and goes to what comes of it.
@@ -429,6 +462,9 @@ impl App {
             return;
         };
         if query.is_empty() {
+            if self.query().is_some() {
+                self.session.close_search();
+            }
             return;
         }
         self.session.search(&query);
@@ -1474,7 +1510,7 @@ mod tests {
         assert_eq!(app.session.view().title, "Search: qq (0 found)");
         press(
             &mut app,
-            &[KeyCode::Char('/'), KeyCode::Char('q'), KeyCode::Char('x')],
+            &[KeyCode::Char('/'), KeyCode::Char('x'), KeyCode::Backspace],
         );
         press(
             &mut app,

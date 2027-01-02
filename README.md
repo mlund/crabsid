@@ -42,8 +42,9 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `↑` / `↓`, `Enter` | Move, and open the selection |
 | `b` | Show or hide the columns for format, author, and album |
 | `←` / `→`, letters | In the columns: go to the next column, or jump to a name |
+| `Home`, `*` | In a column: back to *All*. `*` clears all columns, also from the list |
 | `Page Up` / `Page Down` | Move a page; `fn` + `↑` / `↓` on a Mac |
-| `/` | Search all ticked sources by path, title, or artist |
+| `/` | Search all ticked sources by path, title, or artist. Press it again to change the search |
 | `Esc` | Stop waiting for a download or close search |
 | `x`, `Enter` | In the side column: tick or untick a source, or show only that one |
 | `v` | Show oscilloscopes, VU meters, or neither |
@@ -54,7 +55,7 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 
 Tick the sources you want to browse and search, such as HVSC and Modland. All their tunes show in one list, each tune once. *Album* is the game or demo that a tune belongs to, if known, so sorting by it keeps them together. Only *Local files* keeps its folders. The music plays on whatever you tick, and CrabSID remembers your choice when you quit. CrabSID starts with the sources, or with the playlist if you hid the columns. Move to *Playlist* below the sources to see it in the list. A source with `…` is still loading, and one with `!` has a problem: move to it, and the bottom line tells what it is. *Local files* can be browsed, but not searched.
 
-The columns above the list narrow it down, as in iTunes. Pick a format, and *Author* has only those who used it; pick an author, and *Album* has only theirs. *All* is everything, and *(none)* the tunes of which it is not known. Type the start of a name to jump to it; after a second, you can type another. Letters are no other keys there, so leave with `Tab` first to quit, for example. A search that finds nothing by your pick shows *All* instead, and the pick is back when you close the search. Folders of *Local files* only show when all columns are at *All*. CrabSID remembers whether you hid the columns.
+The columns above the list narrow it down, as in iTunes. Pick a format, and *Author* has only those who used it; pick an author, and *Album* has only theirs. *All* is everything, and *(none)* the tunes of which it is not known. Type the start of a name to jump to it; after a second, you can type another. Letters are no other keys there, so leave with `Tab` first to quit, for example. The line below the list tells what you picked, and how many tunes of all are left. A search that finds nothing by your pick shows *All* instead, and the pick is back when you close the search. Folders of *Local files* only show when all columns are at *All*. CrabSID remembers whether you hid the columns.
 
 Sorting applies to the list on screen, and the music goes on in the order you see. An arrow marks the column. After the last choice, `o` brings back the original order. A saved playlist always keeps its own order.
 

@@ -158,7 +158,7 @@ screen_tests! {
                  ┃
                  ┃
 ─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
+ ? Help  Tab Switch  / Search  o Sort  a Add  b Columns  q Quit  v Visual
 ";
     results_of_two_sources: 80, 20, |it| {
         play_last(it);
@@ -185,7 +185,7 @@ screen_tests! {
                  ┃
                  ┃
 ─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
+ Esc Clear search  ? Help  Tab Switch  / Search  o Sort  a Add  b Columns
 ";
     scopes_of_three_sids: 80, 20, |it| {
         play_last(it);
@@ -211,7 +211,7 @@ screen_tests! {
                  ┃
                  ┃
 ─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
+ ? Help  Tab Switch  / Search  o Sort  a Add  b Columns  q Quit  v Visual
 ";
     channels_of_an_amiga: 80, 16, |it| {
         play_last(it);
@@ -233,7 +233,7 @@ screen_tests! {
                  ┃
                  ┃
 ─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
+ ? Help  Tab Switch  / Search  o Sort  a Add  b Columns  q Quit  v Visual
 ";
     one_source_without_a_visual: 76, 16, |it| {
         play_last(it);
@@ -257,7 +257,7 @@ screen_tests! {
                  ┃
                  ┃
 ─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
+ ? Help  Tab Switch  / Search  o Sort  a Add  b Columns  q Quit  v Visual
 ";
     nothing_ticked: 80, 14, |it| {
         to_sources(it);
@@ -276,7 +276,7 @@ screen_tests! {
                  ┃
  Playlist (3)    ┃
 ━━━━━━━━━━━━━━━━━┹──────────────────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  Enter Show only this  / Search  q Quit
+ ? Help  Tab Switch  x Tick  Enter Show only this  / Search  q Quit
 ";
     typing_in_a_narrow_window: 50, 14, |it| {
         search(it, "0");
@@ -296,7 +296,7 @@ screen_tests! {
                  ┃  0 two by Ann*             0:07
  Playlist (3)    ┃  0 two by Ann*             0:07
 ─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- h Help  Tab Switch  b Columns  / Search  o Sort
+ Esc Clear search  ? Help  Tab Switch  / Search
 ";
     sources_in_a_very_narrow_window: 49, 14, to_sources => r"
                                │ / Search all sou
@@ -312,7 +312,7 @@ screen_tests! {
 
  Playlist (3)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- h Help  Tab Switch  x Tick  Enter Show only this
+ ? Help  Tab Switch  x Tick
 ";
 }
 
@@ -476,7 +476,7 @@ macro_rules! popup_tests {
 // Invariant: a popup shows all that it has to say in a usual window.
 popup_tests! {
     help_is_complete: Popup::Help =>
-        "\u{250c} Help ", "SPC  Play/pause", "Stop loading\u{2502}",
+        "\u{250c} Help ", "SPC  Play/pause", "Clear filters\u{2502}",
         "seven voices mix four into one.";
     error_tells_why: Popup::Error("no such file".into()) =>
         "\u{250c} Error ", "no such file";
@@ -574,7 +574,7 @@ fn bottom_line_tells_what_is_wrong_with_a_source() {
         source.note.is_some() && !source.is_loading
     });
     let last = |app: &App| screen(app, 80, 24).lines().last().unwrap().to_string();
-    assert!(last(&app).contains("h Help"));
+    assert!(last(&app).contains("? Help"));
     press(&mut app, &[KeyCode::Tab]);
     assert!(last(&app).starts_with(" broken: "), "{}", last(&app));
     let screen = screen(&app, 80, 24);
@@ -947,11 +947,13 @@ fn shift_tab_goes_back() {
 #[test]
 fn tab_skips_hidden_columns() {
     let mut app = with_columns(named(), 80, 19);
+    // That there is no room.
+    press(&mut app, &[KeyCode::Esc]);
     for (key, focus) in [
-        (KeyCode::Tab, Focus::List),
         (KeyCode::Tab, Focus::Side),
-        (KeyCode::BackTab, Focus::List),
+        (KeyCode::Tab, Focus::List),
         (KeyCode::BackTab, Focus::Side),
+        (KeyCode::BackTab, Focus::List),
     ] {
         press(&mut app, &[key]);
         assert_eq!(app.focus, focus);
@@ -983,4 +985,104 @@ fn keys_after_shrinking_are_for_the_list() {
     assert!(handle_key(&mut app, KeyCode::Char('q')).is_none());
     assert!(matches!(app.popup, Popup::Quit));
     assert_eq!(app.focus, Focus::List);
+}
+
+/// Searches for what is there after typing `text`.
+fn submit(app: &mut App, text: &str) {
+    let keys: Vec<_> = text.chars().map(KeyCode::Char).collect();
+    press(
+        app,
+        &[&[KeyCode::Char('/')][..], &keys, &[KeyCode::Enter]].concat(),
+    );
+    fit(app, 80, 24);
+}
+
+fn last_line(app: &App) -> String {
+    screen(app, 80, 24).lines().last().unwrap().into()
+}
+
+// Invariant: nobody has to guess why tunes are missing, or how to get them back.
+#[test]
+fn filters_tell_what_they_leave_out() {
+    let mut app = with_columns(named(), 80, 24);
+    assert!(app.filters().is_empty());
+    assert!(!last_line(&app).contains("Clear"));
+    press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Right]);
+    press(&mut app, &[KeyCode::Char('b')]);
+    assert!(screen(&app, 80, 24).contains("\u{2500} 2 of 4 \u{b7} Author: Bob \u{2500}"));
+    submit(&mut app, "0");
+    let screen = screen(&app, 80, 24);
+    assert!(screen.contains("2 of 4 found"), "{screen}");
+    assert!(last_line(&app).contains("Esc Clear search  * Clear filters"));
+    press(&mut app, &[KeyCode::Char('*')]);
+    assert_eq!(tunes(&app), "abcd");
+    assert_eq!(app.query().as_deref(), Some("0"));
+}
+
+macro_rules! clearing_tests {
+    ($($name:ident: $keys:expr => $filters:expr;)*) => {$(
+        #[test]
+        fn $name() {
+            let mut app = with_columns(named(), 80, 24);
+            // Of sid, by Bob.
+            press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Char('s')]);
+            press(&mut app, &[KeyCode::Right, KeyCode::Char('b')]);
+            press(&mut app, &$keys);
+            let facets: Vec<_> = app.filters().into_iter().map(|(facet, _)| facet).collect();
+            let expected: &[Facet] = &$filters;
+            assert_eq!(facets, expected);
+        }
+    )*};
+}
+
+clearing_tests! {
+    picks_are_filters: [] => [Facet::Format, Facet::Author];
+    home_clears_only_its_column: [KeyCode::Home] => [Facet::Format];
+    home_is_only_for_columns: [KeyCode::Enter, KeyCode::Home] => [Facet::Format, Facet::Author];
+    star_clears_all_from_a_column: [KeyCode::Char('*')] => [];
+    star_clears_all_from_the_list: [KeyCode::Enter, KeyCode::Char('*')] => [];
+}
+
+// Invariant: the playlist has no filters, so nothing there may clear those of the sources.
+#[test]
+fn star_in_the_playlist_clears_nothing() {
+    let mut app = with_columns(named(), 80, 24);
+    press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Char('s')]);
+    press(&mut app, &[KeyCode::BackTab, KeyCode::Down]);
+    assert!(app.is_playlist() && app.filters().is_empty());
+    press(&mut app, &[KeyCode::Char('*'), KeyCode::Up]);
+    assert_eq!(app.filters().len(), 1);
+}
+
+// Invariant: a search can be corrected, and nothing searched for is no search.
+#[test]
+fn searches_start_with_the_last_one() {
+    let mut app = with_columns(named(), 80, 24);
+    submit(&mut app, "0 a");
+    assert_eq!(tunes(&app), "a");
+    press(&mut app, &[KeyCode::Char('/'), KeyCode::Backspace]);
+    press(&mut app, &[KeyCode::Char('b'), KeyCode::Enter]);
+    assert_eq!(app.query().as_deref(), Some("0 b"));
+    press(&mut app, &[KeyCode::Char('/')]);
+    press(&mut app, &[KeyCode::Backspace; 3]);
+    press(&mut app, &[KeyCode::Enter]);
+    assert_eq!((app.query(), tunes(&app).as_str()), (None, "abcd"));
+    submit(&mut app, "0 a");
+    press(&mut app, &[KeyCode::Esc, KeyCode::Char('/')]);
+    assert!(matches!(&app.popup, Popup::Search(query) if query.is_empty()));
+}
+
+// Invariant: whatever the footer names fits, and the most useful is there at 80 columns.
+#[test]
+fn footers_name_the_next_steps() {
+    let mut app = with_columns(named(), 80, 24);
+    for (key, expected) in [
+        (None, " ? Help  Shift+Tab Filters  / Search"),
+        (Some(KeyCode::BackTab), " ? Help  a-z Find a name  Home All"),
+        (Some(KeyCode::BackTab), " ? Help  Tab Switch  x Tick"),
+    ] {
+        press(&mut app, &key.into_iter().collect::<Vec<_>>());
+        let line = last_line(&app);
+        assert!(line.starts_with(expected), "{line}");
+    }
 }

@@ -5,6 +5,7 @@
 
 use super::areas::{Areas, GAP, MARK, cut_top};
 use super::list::window;
+use super::search::count;
 use super::shortened;
 use crate::tui::app::{App, Focus};
 use crabsid_core::{Facet, Name};
@@ -15,6 +16,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::Paragraph,
 };
+use std::iter;
 
 pub fn draw_names(frame: &mut Frame, areas: &Areas, app: &App) {
     if areas.names.is_empty() {
@@ -23,6 +25,36 @@ pub fn draw_names(frame: &mut Frame, areas: &Areas, app: &App) {
     for (facet, area) in Facet::ALL.into_iter().zip(areas.names()) {
         draw_column(frame, area, app, facet);
     }
+}
+
+/// Tells in the line below the list what leaves out the rest.
+pub fn draw_filters(frame: &mut Frame, areas: &Areas, app: &App) {
+    let filters = app.filters();
+    if filters.is_empty() {
+        return;
+    }
+    let names = filters.into_iter();
+    let names = names.map(|(facet, name)| format!("{}: {}", title(facet), label(name)));
+    let parts = iter::once(count(&app.session.view())).chain(names);
+    let text = parts.collect::<Vec<_>>().join(" \u{b7} ");
+    let line = areas.above_footer.intersection(Rect {
+        x: areas.list.x + GAP,
+        ..areas.above_footer
+    });
+    let text = shortened(
+        &text,
+        usize::from(line.width.saturating_sub(GAP + GAP + GAP)),
+    );
+    let style = Style::default().fg(app.scheme().accent);
+    let text = Line::styled(format!(" {text} "), style);
+    let width = u16::try_from(text.width()).unwrap_or(line.width);
+    frame.render_widget(
+        text,
+        Rect {
+            width: width.min(line.width),
+            ..line
+        },
+    );
 }
 
 /// The names of one `facet`, or only its heading until they are here.

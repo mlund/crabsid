@@ -17,31 +17,6 @@ use ratatui::{
 
 /// The keys, or what is more urgent.
 pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
-    const KEYS: [(&str, &str); 8] = [
-        ("h", "Help"),
-        ("Tab", "Switch"),
-        ("b", "Columns"),
-        ("/", "Search"),
-        ("o", "Sort"),
-        ("v", "Visual"),
-        ("a", "Add"),
-        ("q", "Quit"),
-    ];
-    const SIDE_KEYS: [(&str, &str); 6] = [
-        ("h", "Help"),
-        ("Tab", "Switch"),
-        ("x", "Tick"),
-        ("Enter", "Show only this"),
-        ("/", "Search"),
-        ("q", "Quit"),
-    ];
-    const NAME_KEYS: [(&str, &str); 5] = [
-        ("a-z", "Find a name"),
-        ("\u{2190}\u{2192}", "Column"),
-        ("Enter", "List"),
-        ("Tab", "Switch"),
-        ("/", "Search"),
-    ];
     let scheme = app.scheme();
     let key = Style::default().fg(scheme.accent).bold();
     let quiet = Style::default().fg(scheme.text_secondary);
@@ -60,16 +35,66 @@ pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
         frame.render_widget(Line::styled(format!(" {news}"), quiet), area);
         return;
     }
-    let keys: &[_] = match app.focus {
-        Focus::Side => &SIDE_KEYS,
-        Focus::Names(_) => &NAME_KEYS,
-        Focus::List => &KEYS,
-    };
-    let spans = keys.iter().flat_map(|(name, what)| {
+    let mut left = usize::from(area.width);
+    let keys = keys(app).into_iter().map(|(name, what)| {
         let name = Span::styled(format!(" {name}"), key);
         [name, Span::styled(format!(" {what} "), quiet)]
     });
+    let fits = |spans: &[Span; 2]| {
+        let width = spans.iter().map(Span::width).sum();
+        let rest = left.checked_sub(width);
+        left = rest.unwrap_or(0);
+        rest.is_some()
+    };
+    let spans = keys.take_while(fits).flatten();
     frame.render_widget(Line::from_iter(spans), area);
+}
+
+type Key = (&'static str, &'static str);
+
+/// What to press here, the most useful first, as there may not be room for all.
+fn keys(app: &App) -> Vec<Key> {
+    const HELP: Key = ("?", "Help");
+    const TAB: Key = ("Tab", "Switch");
+    const SEARCH: Key = ("/", "Search");
+    const QUIT: Key = ("q", "Quit");
+    let (next, last) = match app.shows_names() {
+        true => (("Shift+Tab", "Filters"), Some(TAB)),
+        false => (TAB, None),
+    };
+    let here = match app.focus {
+        Focus::Side => vec![
+            HELP,
+            TAB,
+            ("x", "Tick"),
+            ("Enter", "Show only this"),
+            SEARCH,
+            QUIT,
+        ],
+        Focus::Names(_) => vec![
+            HELP,
+            ("a-z", "Find a name"),
+            ("Home", "All"),
+            ("\u{2190}\u{2192}", "Column"),
+            ("Enter", "List"),
+            SEARCH,
+            TAB,
+        ],
+        Focus::List => {
+            let others = [
+                ("o", "Sort"),
+                ("a", "Add"),
+                ("b", "Columns"),
+                QUIT,
+                ("v", "Visual"),
+            ];
+            let others = others.into_iter().chain(last);
+            [HELP, next, SEARCH].into_iter().chain(others).collect()
+        }
+    };
+    let search = app.query().map(|_| ("Esc", "Clear search"));
+    let filters = (!app.filters().is_empty()).then_some(("*", "Clear filters"));
+    search.into_iter().chain(filters).chain(here).collect()
 }
 
 fn draw_color_scheme_popup(frame: &mut Frame, app: &App) {
@@ -198,7 +223,9 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("b", "Columns", "Pg↑↓", "Move a page"),
         row!("", "", "←→", "Next column"),
         row!("", "", "a-z", "Find a name"),
-        row!("", "", "Esc", "Stop loading"),
+        row!("", "", "Home", "All names"),
+        row!("", "", "*", "Clear filters"),
+        row!("", "", "Esc", "Clear search"),
         Line::from("─────────────────┴─────────────────"),
         Line::from(vec![
             Span::styled(" h/?", key),
