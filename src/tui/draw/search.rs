@@ -5,7 +5,7 @@
 
 use super::draw_tail;
 use crate::tui::app::{App, Popup};
-use crabsid_core::SourceState;
+use crabsid_core::{SourceState, View};
 use ratatui::{
     Frame,
     layout::Rect,
@@ -27,9 +27,7 @@ pub fn draw_search(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
         draw_tail(frame, area, Line::from(typed));
         return;
     }
-    let view = app.session.view();
-    // Results out of sight would seem to be about the playlist.
-    let Some(query) = view.query.filter(|_| !app.is_playlist()) else {
+    let Some(query) = app.query() else {
         let hint = format!(" / {}", scope(sources));
         frame.render_widget(Line::styled(hint, quiet), area);
         return;
@@ -39,8 +37,16 @@ pub fn draw_search(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
         Span::styled(query, Style::default().fg(scheme.text_primary)),
     ]);
     frame.render_widget(query, area);
-    let found = Span::styled(format!("  {} found ", view.len), quiet);
+    let found = Span::styled(format!("  {} found ", count(&app.session.view())), quiet);
     frame.render_widget(Line::from(found).right_aligned(), area);
+}
+
+/// How many tunes there are, and of how many if some are left out.
+pub fn count(view: &View) -> String {
+    match view.len == view.total {
+        true => view.len.to_string(),
+        false => format!("{} of {}", view.len, view.total),
+    }
 }
 
 /// What a search would cover.

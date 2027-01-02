@@ -596,6 +596,11 @@ impl Session {
         self.browser.pick(facet, row);
     }
 
+    /// Leaves everything, also what was picked before a search that has none of it.
+    pub fn pick_all(&mut self) {
+        self.browser.pick_all();
+    }
+
     /// Picks the first name that starts with `text`, in any case. Says whether there is
     /// any.
     pub fn jump(&mut self, facet: Facet, text: &str) -> bool {

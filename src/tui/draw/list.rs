@@ -60,7 +60,9 @@ impl Content {
     fn browser(session: &Session, sources: &[SourceState]) -> Self {
         let view = session.view();
         let ticked = sources.iter().filter(|it| it.is_ticked).count();
-        let title = view.query.is_none().then_some(view.title);
+        // Only in a folder does the user have to know the way back.
+        let is_folder = view.query.is_none() && !view.is_top;
+        let title = is_folder.then_some(view.title);
         Self {
             title: title.filter(|_| ticked > 0),
             note: view.note,

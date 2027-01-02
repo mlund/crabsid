@@ -14,6 +14,10 @@ const fn default_color_scheme() -> usize {
     12
 }
 
+const fn default_columns() -> bool {
+    true
+}
+
 /// User configuration stored in config file.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Config {
@@ -23,6 +27,9 @@ pub struct Config {
     /// What to see of the voices
     #[serde(default, deserialize_with = "visual")]
     pub visual: Visual,
+    /// Whether to show the columns of names above the list
+    #[serde(default = "default_columns", rename = "name_columns")]
+    pub columns: bool,
     /// Folders to search for tunes, as last given on the command line
     #[serde(default)]
     pub music: Vec<PathBuf>,
@@ -42,6 +49,7 @@ impl Default for Config {
         Self {
             color_scheme: default_color_scheme(),
             visual: Visual::default(),
+            columns: default_columns(),
             music: vec![],
             unticked: vec![],
         }
@@ -100,7 +108,7 @@ mod tests {
     fn earlier_files_still_load() {
         let config: Config = toml::from_str("color_scheme = 3").unwrap();
         assert_eq!((config.color_scheme, config.music), (3, vec![]));
-        assert!(config.unticked.is_empty());
+        assert!(config.unticked.is_empty() && config.columns);
         assert_eq!(config.visual, Visual::Scopes);
     }
 
@@ -155,13 +163,17 @@ mod tests {
         let config = Config {
             color_scheme: 3,
             visual: Visual::Vu,
+            columns: false,
             music: vec!["/a/My \"best\" Music".into(), r"C:\Music".into()],
             unticked: vec!["Modland".into()],
         };
         let text = toml::to_string_pretty(&config).unwrap();
         let again: Config = toml::from_str(&text).unwrap();
         assert_eq!(again.color_scheme, config.color_scheme);
-        assert_eq!(again.visual, config.visual);
+        assert_eq!(
+            (again.visual, again.columns),
+            (config.visual, config.columns)
+        );
         assert_eq!(again.music, config.music);
         assert_eq!(again.unticked, config.unticked);
     }
