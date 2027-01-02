@@ -63,16 +63,22 @@ impl<'a> Both<'a> {
     }
 }
 
-/// Modland with its list, and the archive with a song that tells where it is from.
-fn world() -> Fake {
+/// A list as Modland packs it, of files that are as long as these here.
+fn listing(paths: &[&str]) -> Vec<u8> {
     let mut list = ZipWriter::new(Cursor::new(vec![]));
     list.start_file("allmods.txt", SimpleFileOptions::default())
         .unwrap();
-    write!(list, "7\t{TITLE}\n7\t{ALONE}\n").unwrap();
-    let list = list.finish().unwrap().into_inner();
+    for path in paths {
+        writeln!(list, "7\t{path}").unwrap();
+    }
+    list.finish().unwrap().into_inner()
+}
+
+/// Modland with its list, and the archive with a song that tells where it is from.
+fn world() -> Fake {
     let archive = lha::archive(&[(PACKED_TITLE, b"archive")]);
     Fake::default()
-        .with("https://modland.com/allmods.zip", list)
+        .with("https://modland.com/allmods.zip", listing(&[TITLE, ALONE]))
         .with(TITLE_ADDRESS, "modland")
         .with(&format!("{UNEXOTICA}/{ARCHIVE}"), archive)
 }
@@ -120,6 +126,21 @@ fn archives_help_out() {
     host.go_offline();
     let alone = both.catalog.at(&both.modland, ALONE).unwrap();
     assert!(now(both.catalog.load(&alone)).is_err());
+}
+
+// Invariant: a copy helps out from wherever it is, also beside the one that is gone.
+#[test]
+fn copies_in_the_same_source_help_out() {
+    const GONE: &str = "TFMX/Rudolf Stember/mdat.bckid-f5";
+    const COPY: &str = "TFMX/Rudolf Stember/mdat.t&f factor5";
+    const COPY_ADDRESS: &str =
+        "https://modland.com/pub/modules/TFMX/Rudolf%20Stember/mdat.t%26f%20factor5";
+    let host = Fake::default()
+        .with("https://modland.com/allmods.zip", listing(&[GONE, COPY]))
+        .with(COPY_ADDRESS, "modland");
+    let both = Both::prepared(&host);
+    let gone = both.catalog.at(&both.modland, GONE).unwrap();
+    assert_eq!(now(both.catalog.load(&gone)).unwrap().bytes, b"modland");
 }
 
 // Invariant: without Modland's list, the archives have all their songs to themselves.
