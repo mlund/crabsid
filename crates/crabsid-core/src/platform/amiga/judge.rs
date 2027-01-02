@@ -102,7 +102,18 @@ mod tests {
         let mut browser = browser(&caches);
         go_to(&mut browser, 0);
         assert!(choose(&mut browser, ZANY_GOLF).is_none());
-        assert_eq!(title(&choose(&mut browser, "mod.golf").unwrap()), "Zany");
+        let inside = browser.rows(0..1, None).remove(0);
+        let known = (
+            &*inside.title,
+            inside.author.as_deref(),
+            inside.format.as_deref(),
+        );
+        assert_eq!(known, ("golf", Some("Fulton Douglas"), Some("Protracker")));
+        assert_eq!(
+            browser.view().title,
+            "UnExoticA \u{203a} Will Harveys Zany Golf"
+        );
+        assert_eq!(title(&choose(&mut browser, "golf").unwrap()), "Zany");
         assert!(choose(&mut browser, "Perhaps music").is_none());
         assert_eq!(choose(&mut browser, "a.fp").unwrap().bytes, TEXT);
     }

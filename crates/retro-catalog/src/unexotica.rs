@@ -6,6 +6,7 @@
 
 use crate::index::level;
 use crate::lha::{self, Unpacked, unlha};
+use crate::modland::tagged;
 use crate::namesakes::stem;
 use crate::source::Snapshot;
 use crate::table::{self, Row, Table, is_plain, name, words};
@@ -202,27 +203,32 @@ fn below(id: &SourceId, folder: &str, tunes: &[String]) -> Vec<Entry> {
 }
 
 fn tune(id: &SourceId, path: &str) -> Entry {
+    Entry::Tune {
+        path: path.to_string(),
+        name: name(path).to_string(),
+        tune: describe(id, path),
+    }
+}
+
+/// What the `path` of a tune tells about it, whether its archive has been opened or not.
+pub fn describe(id: &SourceId, path: &str) -> Tune {
     let location = Location {
         source: id.clone(),
         path: path.to_string(),
         origin: id.origin(path),
     };
-    let tune = Tune {
+    let name = name(path);
+    let (title, format) = tagged(name).unwrap_or((name, None));
+    Tune {
         id: TuneId::at(id, path),
-        // Which end of it is the format, only a player can tell.
-        title: name(path).to_string(),
+        title: words(title),
         author: split(path).and_then(|(archive, _)| composer(archive)),
         about: None,
-        format: None,
+        format,
         platform: Platform::Amiga,
         lengths: vec![],
         checksum: None,
         locations: vec![location],
-    };
-    Entry::Tune {
-        path: path.to_string(),
-        name: name(path).to_string(),
-        tune,
     }
 }
 

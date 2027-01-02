@@ -417,6 +417,19 @@ impl Collection for Shelf {
         })
     }
 
+    /// An archive is at the top, where its name is enough.
+    fn way_to(&self, folder: &str) -> Vec<String> {
+        let ends = folder.match_indices('/').map(|(at, _)| at);
+        let source = &self.member().source;
+        let archive = ends.chain([folder.len()]).find_map(|end| {
+            let archive = self.catalog().folder(source, &folder[..end])?;
+            Some((archive.name, &folder[end..]))
+        });
+        let (name, rest) = archive.map_or((None, folder), |(name, rest)| (Some(name), rest));
+        let rest = rest.split('/').filter(|it| !it.is_empty());
+        name.into_iter().chain(rest.map(Into::into)).collect()
+    }
+
     fn song_length(&self, tune: &TuneInfo) -> Option<Duration> {
         let checksum = tune.md5.as_ref()?.parse().ok()?;
         let lengths = self.catalog().lengths(&checksum)?;

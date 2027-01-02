@@ -12,7 +12,7 @@ use crate::sid;
 use crate::table::{Table, words};
 use crate::turns::Turns;
 use crate::unexotica::{self, Unexotica};
-use crate::{Entry, Host, Loaded, Verdict};
+use crate::{Entry, Host, Loaded, Tune, Verdict};
 use std::io;
 use std::sync::Arc;
 
@@ -214,6 +214,12 @@ impl Source {
             Kind::Archive(archive) => archive.is_tune(path),
             Kind::Unexotica(_) => unexotica::is_tune(path),
         }
+    }
+
+    /// What the `path` of a tune tells by itself, if that is all there is to go by.
+    pub(crate) fn describe(&self, path: &str) -> Option<Tune> {
+        let is_in_archive = matches!(self.kind, Kind::Unexotica(_)) && self.is_tune(path);
+        is_in_archive.then(|| unexotica::describe(self.id(), path))
     }
 
     /// Whether its files are the user's own, which are read where they are.

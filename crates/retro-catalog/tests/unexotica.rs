@@ -163,9 +163,12 @@ fn names_are_for_people() {
     let Entry::Tune { name, tune, .. } = &inside[1] else {
         panic!("{inside:?}");
     };
-    assert_eq!((&**name, &*tune.title), ("fp.a_b", "fp.a_b"));
+    assert_eq!((&**name, &*tune.title), ("fp.a_b", "a b"));
     assert_eq!(tune.author.as_deref(), Some("Fulton Douglas"));
-    assert_eq!((tune.format, tune.platform), (None, Platform::Amiga));
+    assert_eq!(
+        (tune.format, tune.platform),
+        (Some("Future Player"), Platform::Amiga)
+    );
 }
 
 #[test]

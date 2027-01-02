@@ -64,6 +64,12 @@ pub trait Collection: Send + Sync {
         None
     }
 
+    /// The steps from the top to `folder`, as people know them.
+    fn way_to(&self, folder: &str) -> Vec<String> {
+        let steps = folder.split('/').filter(|it| !it.is_empty());
+        steps.map(Into::into).collect()
+    }
+
     /// How long the current subsong lasts, wherever the tune came from.
     fn song_length(&self, _tune: &TuneInfo) -> Option<Duration> {
         None

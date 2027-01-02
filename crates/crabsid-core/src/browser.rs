@@ -699,7 +699,7 @@ impl Browser {
         };
         let (folder, _) = path.rsplit_once('/').unwrap_or_default();
         Some(crumbs(
-            self.sources.collections()[*collection].name(),
+            self.sources.collections()[*collection].as_ref(),
             folder,
         ))
     }
@@ -726,7 +726,7 @@ impl Browser {
                 _ => "Collections".into(),
             },
             Place::Folder { collection, path } => {
-                crumbs(self.sources.collections()[*collection].name(), path)
+                crumbs(self.sources.collections()[*collection].as_ref(), path)
             }
             Place::Results { query, .. } => format!("Search: {query} ({} found)", list.len()),
         }
@@ -804,10 +804,10 @@ fn everything(finder: &dyn Finder, members: &[usize], listed: &List) -> List {
     List::new(Place::Top, items)
 }
 
-/// The way to the folder at `path` of the collection called `name`.
-fn crumbs(name: &str, path: &str) -> String {
-    let folders = path.split('/').filter(|it| !it.is_empty());
-    let steps: Vec<_> = std::iter::once(name).chain(folders).collect();
+/// The way to the folder at `path` of a collection.
+fn crumbs(collection: &dyn Collection, path: &str) -> String {
+    let steps = [collection.name().into()].into_iter();
+    let steps: Vec<_> = steps.chain(collection.way_to(path)).collect();
     steps.join(" \u{203a} ")
 }
 

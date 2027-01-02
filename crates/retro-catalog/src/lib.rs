@@ -381,7 +381,10 @@ impl<H: Host> Catalog<H> {
 
     /// What is known about a tune, if anything.
     pub fn tune(&self, id: &TuneId) -> Option<Tune> {
-        self.index().find(id)
+        self.index().find(id).or_else(|| match &id.0 {
+            names::Target::Place(source, path) => self.source(source)?.describe(path),
+            names::Target::Content(_) => None,
+        })
     }
 
     /// What is known about an archive at `path` of a source, without opening it.

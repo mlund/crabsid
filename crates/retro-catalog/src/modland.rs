@@ -128,6 +128,32 @@ fn format_of(path: &str) -> Option<(&'static str, &'static Format)> {
     Some((folder, format))
 }
 
+/// Formats of files from elsewhere: those that Modland does not have, and the most common
+/// of several that share a tag.
+const ELSEWHERE: [(&str, &str); 5] = [
+    ("jcb", "Jason Brooke"),
+    ("ksm", "Kefrens Sound Machine"),
+    ("med", "OctaMED"),
+    ("mod", "Protracker"),
+    ("p4x", "The Player 4"),
+];
+
+/// The title and format that a file called `tag.title` has, wherever it is from. Only
+/// with a tag that is known; the format stays open if that could be several.
+pub fn tagged(name: &str) -> Option<(&str, Option<&'static str>)> {
+    let (tag, title) = name
+        .split_once('.')
+        .filter(|(_, title)| !title.is_empty())?;
+    let is_it = |it: &str| it.eq_ignore_ascii_case(tag);
+    if let Some((_, format)) = ELSEWHERE.iter().find(|(it, _)| is_it(it)) {
+        return Some((title, Some(format)));
+    }
+    let formats = BY_FOLDER.iter();
+    let mut formats = formats.filter(|(_, format)| format.tags.iter().any(|it| is_it(it)));
+    let (format, _) = formats.next()?;
+    Some((title, formats.next().is_none().then_some(format)))
+}
+
 /// The file in a `line` such as `123<TAB>AHX/Composer/title.ahx`, if it may be of use.
 fn listed(line: &[u8]) -> Option<File> {
     let line = str::from_utf8(line).ok()?.trim_end_matches('\r');
@@ -138,4 +164,27 @@ fn listed(line: &[u8]) -> Option<File> {
         size: size.parse().ok().filter(|&size| size <= LARGEST_FILE)?,
         stamp: String::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tags_tell_title_and_format() {
+        for (name, expected) in [
+            (
+                "mod.help tha fool",
+                Some(("help tha fool", Some("Protracker"))),
+            ),
+            ("CUST.title", Some(("title", Some("Delitracker Custom")))),
+            ("med.MENU.BIN", Some(("MENU.BIN", Some("OctaMED")))),
+            ("p4x.ingame_1", Some(("ingame_1", Some("The Player 4")))),
+            ("1943.title", None),
+            ("mod.", None),
+            ("title", None),
+        ] {
+            assert_eq!(tagged(name), expected, "{name}");
+        }
+    }
 }
