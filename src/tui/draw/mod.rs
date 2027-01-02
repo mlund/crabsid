@@ -12,7 +12,8 @@ mod search;
 mod side;
 mod visual;
 
-use super::app::{App, Focus, Room};
+use super::app::{App, Focus};
+use super::screen::Screen;
 use super::theme::ColorScheme;
 use areas::Areas;
 #[cfg(test)]
@@ -34,17 +35,32 @@ use side::draw_side;
 use std::time::Duration;
 use visual::draw_visual;
 
-/// Tells how many rows there is room for.
-pub fn draw(frame: &mut Frame, app: &App) -> Room {
+/// Shows `app`, as far as it fits, and lets it know what is where.
+pub fn show(frame: &mut Frame, app: &mut App) {
+    // What does not fit leaves nothing out, so the list has to know before it is drawn.
+    app.make_room(room_for_names(&areas_of(frame.area(), app)));
+    app.screen = draw(frame, app);
+}
+
+fn areas_of(window: Rect, app: &App) -> Areas {
+    let voices = app.vu_meter.voice_count();
+    let is_side = app.focus == Focus::Side;
+    Areas::of(window, app.visual, voices, is_side, app.columns)
+}
+
+/// Even where they are not shown, or the playlist would undo what is picked.
+fn room_for_names(areas: &Areas) -> usize {
+    usize::from(areas.names.height).saturating_sub(1)
+}
+
+/// Tells what is where.
+fn draw(frame: &mut Frame, app: &App) -> Screen {
     let scheme = app.scheme();
     let background = Style::default().bg(scheme.background);
     frame.render_widget(Block::default().style(background), frame.area());
 
-    let voices = app.vu_meter.voice_count();
-    let is_side = app.focus == Focus::Side;
-    let areas = Areas::of(frame.area(), app.visual, voices, is_side, app.columns);
-    // Even where they are not shown, or the playlist would undo what is picked.
-    let names = usize::from(areas.names.height).saturating_sub(1);
+    let areas = areas_of(frame.area(), app);
+    let names = room_for_names(&areas);
     let areas = match app.shows_names() {
         true => areas,
         false => areas.without_names(),
@@ -55,15 +71,17 @@ pub fn draw(frame: &mut Frame, app: &App) -> Room {
     draw_player(frame, &areas, app);
     draw_search(frame, areas.search, app, &sources);
     draw_visual(frame, &areas, app);
-    draw_side(frame, areas.side, app, &sources);
+    let mut screen = Screen::default();
+    screen.names = names;
+    draw_side(frame, areas.side, app, &sources, &mut screen);
     let content = Content::of(app, &sources);
-    draw_names(frame, &areas, app);
+    draw_names(frame, &areas, app, &mut screen);
     draw_filters(frame, &areas, app);
-    let list = draw_list(frame, areas.list, app, &content);
+    draw_list(frame, areas.list, app, &content, &mut screen);
     draw_remarks(frame, &areas, &content, scheme);
     draw_footer(frame, areas.footer, app, &sources);
     draw_popup(frame, app);
-    Room { list, names }
+    screen
 }
 
 /// Lines between the panels, joined where they meet.
@@ -192,5 +210,7 @@ fn clock(time: Duration) -> String {
     format!("{}:{:02}", seconds / MINUTE, seconds % MINUTE)
 }
 
+#[cfg(test)]
+mod mouse_tests;
 #[cfg(test)]
 mod tests;
