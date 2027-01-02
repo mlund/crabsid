@@ -49,7 +49,7 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
 
-Tick the sources you want to browse and search, such as HVSC and Modland. All their tunes show in one list, each tune once. *Album* is the game or demo that a tune belongs to, if known, so sorting by it keeps them together. Only *Local files* keeps its folders. The music plays on whatever you tick, and CrabSID remembers your choice when you quit. Move to *Playlist* below the sources to see it in the list. A source with `…` is still loading, and one with `!` has a problem: move to it, and the bottom line tells what it is. *Local files* can be browsed, but not searched.
+Tick the sources you want to browse and search, such as HVSC and Modland. All their tunes show in one list, each tune once. *Album* is the game or demo that a tune belongs to, if known, so sorting by it keeps them together. A tune that Modland and UnExoticA both have comes from Modland, where it is a smaller download, and from UnExoticA if that fails. Only *Local files* keeps its folders. The music plays on whatever you tick, and CrabSID remembers your choice when you quit. Move to *Playlist* below the sources to see it in the list. A source with `…` is still loading, and one with `!` has a problem: move to it, and the bottom line tells what it is. *Local files* can be browsed, but not searched.
 
 Sorting applies to the list on screen, and the music goes on in the order you see. An arrow marks the column. After the last choice, `o` brings back the original order. A saved playlist always keeps its own order.
 

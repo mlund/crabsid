@@ -50,8 +50,10 @@ impl<H: Host> Catalog<H> {
     async fn load_place(&self, source: &SourceId, path: &str) -> io::Result<Loaded> {
         let known = self.source(source).filter(|it| it.is_tune(path));
         let source = known.ok_or(io::ErrorKind::NotFound)?;
-        if let Some(result) = source.load(&self.host, path).await {
-            return result;
+        match source.load(&self.host, path).await {
+            Some(Err(why)) => return self.load_elsewhere(source, path).await.ok_or(why),
+            Some(loaded) => return loaded,
+            None => {}
         }
         let address = source.id().address(path);
         let expected = self.index().checksum(&TuneId::at(source.id(), path));
@@ -60,6 +62,21 @@ impl<H: Host> Catalog<H> {
             false => self.online_file(&address, expected).await?,
         };
         Ok(loaded(address, bytes))
+    }
+
+    /// The same tune from any other source.
+    async fn load_elsewhere(&self, source: &Source, path: &str) -> Option<Loaded> {
+        let tune = self.index().find(&TuneId::at(source.id(), path))?;
+        let is_here = |it: &Location| it.source == *source.id() && it.path == path;
+        for place in tune.locations.iter().filter(|it| !is_here(it)) {
+            let Some(other) = self.source(&place.source) else {
+                continue;
+            };
+            if let Some(Ok(loaded)) = other.load(&self.host, &place.path).await {
+                return Some(loaded);
+            }
+        }
+        None
     }
 
     /// What has this checksum, from the first archive that can be had.
