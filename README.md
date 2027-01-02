@@ -32,28 +32,31 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 - **Local files and M3U playlists.** Browse music in your home folder and save playlists with file paths and URLs.
 - **Background downloads and offline playback.** Keep listening while something loads. HVSC folders, downloaded HVSC and Modland tunes, and opened UnExoticA archives are cached.
 - **Subsong navigation and auto-advance.** Jump directly to a subsong or move through them in order. HVSC song lengths determine when to advance if available.
-- **Meters, scopes, and themes.** See per-voice VU meters, SID envelopes, and Amiga waveforms, and pick a color scheme such as C64, Dracula, or Gruvbox.
+- **Meters, scopes, and themes.** Press `v` to go from per-voice VU meters to SID envelopes and Amiga waveforms, or to neither, and pick a color scheme such as C64, Dracula, or Gruvbox.
 
 ## Playback and browsing
 
 | Key | Action |
 | --- | --- |
-| `Tab`, `↑` / `↓`, `Enter` | Switch panels, move, and open the selection |
+| `Tab`, `↑` / `↓`, `Enter` | Switch between the side column and the list, move, and open the selection |
 | `/` | Search all ticked sources by path, title, or artist |
 | `Esc` | Stop waiting for a download or close search |
-| `x`, `Enter` | In the sources panel: tick or untick a source, or show only that one |
+| `x`, `Enter` | In the side column: tick or untick a source, or show only that one |
+| `v` | Show VU meters, oscilloscopes, or neither |
 | `o`, `O` | Sort by title, author, format, length, or source, or turn the order around |
 | `Space`, `+` / `-` | Pause or resume, or change subsong |
 | `a` | Add the current subsong to the playlist |
 | `h`, `q` | Show all controls or quit |
 
-Tick the sources you want to browse and search, such as HVSC and Modland. What is at the top of each shows side by side. The music plays on whatever you tick, and CrabSID remembers your choice when you quit. *Local files* can be browsed, but not searched.
+Tick the sources you want to browse and search, such as HVSC and Modland. What is at the top of each shows side by side. The music plays on whatever you tick, and CrabSID remembers your choice when you quit. Move to *Playlist* below the sources to see it in the list. A source with `…` is still loading, and one with `!` has a problem: move to it, and the bottom line tells what it is. *Local files* can be browsed, but not searched.
 
-Sorting applies to the panel you are in, and the music goes on in the order you see. After the last choice, `o` brings back the original order. A saved playlist always keeps its own order.
+Sorting applies to the list on screen, and the music goes on in the order you see. An arrow marks the column. After the last choice, `o` brings back the original order. A saved playlist always keeps its own order.
 
 Press `r` to refresh the HVSC and Modland indexes, and to look for changes in your own SID folders. Downloaded tunes stay, but those from Modland are downloaded again the next time you play them, as they may have been corrected; without a network, the old ones play. Use `--hvsc-url file:///path/to/HVSC/C64Music` with a local HVSC copy, whose `DOCUMENTS` folder is needed for searching, titles, and song lengths.
 
 Name your own folders with `--music FOLDER`, once for each. Each becomes a collection, where only files called `.sid` show; others still play from *Local files*. CrabSID remembers the folders, and what is in them, until you name others. The first start reads every SID file, and later ones only what has changed. Linked files and folders inside are left out, so name the place they lead to instead. If something cannot be read, search results say so below the list.
+
+The window decides what fits. Meters and scopes need 76 columns, and narrow lists leave out the source first, then the format and the author. Below 50 columns, the side column and the list take turns. Scopes need more lines for more voices, so the meters may show instead. An Amiga has four channels, and tunes with seven voices mix some of them into one.
 
 Some RSID tunes require hardware features CrabSID does not emulate.
 
