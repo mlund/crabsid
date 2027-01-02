@@ -256,6 +256,15 @@ impl App {
         }
     }
 
+    /// As [`switch_focus`](Self::switch_focus), the other way around.
+    pub fn switch_focus_back(&mut self) {
+        match self.focus {
+            Focus::List if self.shows_names() => self.focus_names(self.facet),
+            Focus::List | Focus::Names(_) => self.focus = Focus::Side,
+            Focus::Side => self.focus = Focus::List,
+        }
+    }
+
     /// Which of the sources the side cursor is on, unless that is the playlist.
     pub fn source(&self) -> Option<usize> {
         (self.side < self.session.sources().len()).then_some(self.side)

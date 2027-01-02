@@ -913,3 +913,22 @@ focus_tests! {
         "                 ├────────────────────┴────────────────────┺━━━━━━━━━━━━━━━━━━━━",
         "─────────────────┴──────────────────────────────────────────────────────────────";
 }
+
+// Invariant: Shift+Tab undoes Tab, with and without columns.
+#[test]
+fn shift_tab_goes_back() {
+    let mut app = with_columns(named(), 80, 24);
+    press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Right]);
+    for height in [24, 19] {
+        fit(&mut app, 80, height);
+        let mut stops = vec![];
+        for _ in 0..4 {
+            stops.push(app.focus);
+            press(&mut app, &[KeyCode::Tab]);
+        }
+        for stop in stops.into_iter().rev() {
+            press(&mut app, &[KeyCode::BackTab]);
+            assert_eq!(app.focus, stop);
+        }
+    }
+}
