@@ -17,12 +17,18 @@ use ratatui::{
 };
 
 pub fn draw_names(frame: &mut Frame, area: Rect, app: &App) {
-    let mut rest = area;
-    let count = u16::try_from(Facet::ALL.len()).unwrap_or(1);
-    let width = area.width / count;
     for facet in Facet::ALL {
-        draw_column(frame, cut_left(&mut rest, width), app, facet);
+        draw_column(frame, column(area, facet), app, facet);
     }
+}
+
+/// The part of the `area` for the names of `facet`.
+pub fn column(area: Rect, facet: Facet) -> Rect {
+    let size = |it: usize| u16::try_from(it).unwrap_or(1);
+    let width = area.width / size(Facet::ALL.len());
+    let mut rest = area;
+    cut_left(&mut rest, width * size(facet as usize));
+    cut_left(&mut rest, width)
 }
 
 /// The names of one `facet`, or only its heading until they are here.

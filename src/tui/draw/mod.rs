@@ -18,7 +18,7 @@ use areas::Areas;
 #[cfg(test)]
 pub use list::order_name;
 use list::{Content, draw_list, draw_remarks};
-use names::draw_names;
+use names::{column, draw_names};
 use player::draw_player;
 use popups::{draw_footer, draw_popup};
 use ratatui::{
@@ -51,6 +51,7 @@ pub fn draw(frame: &mut Frame, app: &App) -> Room {
     };
     let sources = app.session.sources();
     draw_lines(frame, &areas, Style::default().fg(scheme.border_dim));
+    draw_focus(frame, &areas, app);
     draw_player(frame, &areas, app);
     draw_search(frame, areas.search, app, &sources);
     draw_visual(frame, &areas, app);
@@ -89,6 +90,49 @@ fn draw_lines(frame: &mut Frame, areas: &Areas, style: Style) {
     let rules = [areas.below_search, areas.below_names].into_iter();
     for rule in rules.filter(|it| !it.is_empty()) {
         join(rule.x.checked_sub(1), Some(rule.y), "\u{2576}");
+    }
+}
+
+/// Thickens the lines around the panel in use. There are none at the sides of the window,
+/// nor between the columns of names.
+fn draw_focus(frame: &mut Frame, areas: &Areas, app: &App) {
+    let panel = match app.focus {
+        Focus::Side => areas.side,
+        Focus::Names(facet) => column(areas.names, facet),
+        Focus::List => areas.list,
+    };
+    if panel.is_empty() {
+        return;
+    }
+    let (left, right) = (panel.x.checked_sub(1), Some(panel.right()));
+    let (top, bottom) = (panel.y.checked_sub(1), Some(panel.bottom()));
+    let style = Style::default().fg(app.scheme().border_focus);
+    let lines = [&areas.rules()[..], &areas.posts()[..]].concat();
+    let buffer = frame.buffer_mut();
+    let mut join = |x: Option<u16>, y: Option<u16>, symbol: &str| {
+        let position = x.zip(y).map(|(x, y)| Position { x, y });
+        let position = position.filter(|it| lines.iter().any(|line| line.contains(*it)));
+        let cell = position.and_then(|it| buffer.cell_mut(it));
+        let is_line = cell.is_some();
+        if let Some(cell) = cell {
+            cell.merge_symbol(symbol, MergeStrategy::Exact)
+                .set_style(style);
+        }
+        is_line
+    };
+    for x in panel.left()..panel.right() {
+        join(Some(x), top, "\u{2501}");
+        join(Some(x), bottom, "\u{2501}");
+    }
+    for (x, corners) in [
+        (left, ["\u{250f}", "\u{2517}"]),
+        (right, ["\u{2513}", "\u{251b}"]),
+    ] {
+        let posts = panel.top()..panel.bottom();
+        if posts.fold(false, |_, y| join(x, Some(y), "\u{2503}")) {
+            join(x, top, corners[0]);
+            join(x, bottom, corners[1]);
+        }
     }
 }
 

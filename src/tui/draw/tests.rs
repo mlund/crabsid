@@ -143,21 +143,21 @@ screen_tests! {
                                                 │
                                                 │
                                                 │        1      2      3
-─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Album        Author       Title                         Time
- [x] HVSC        │>              Zed          0 one by Zed*                 0:07
- [x] Modland     │               Ann          0 two by Ann*                 0:07
-                 │               –            4 three*                      0:07
- Playlist (3)    │
-                 │
-                 │
-                 │
-                 │
-                 │
-                 │
-                 │
-                 │
-─────────────────┴──────────────────────────────────────────────────────────────
+─────────────────┲━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SOURCES         ┃  Album        Author       Title                         Time
+ [x] HVSC        ┃>              Zed          0 one by Zed*                 0:07
+ [x] Modland     ┃               Ann          0 two by Ann*                 0:07
+                 ┃               –            4 three*                      0:07
+ Playlist (3)    ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     results_of_two_sources: 80, 20, |it| {
@@ -172,19 +172,19 @@ screen_tests! {
    HVSC                                         │            ▂▂ ▅▅ ▇▇   ██ ██ ██
    Song  [-] ◀  1 / 2  ▶ [+]                    │ ▂▂ ▅▅ ▇▇   ██ ██ ██   ██ ██ ██
    0:00 ────────────────────────────────── 0:07 │  SID 1      SID 2      SID 3
-─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Album        Author ▲     Title                         Time
- [x] HVSC        │               Ann          0 two by Ann*                 0:07
- [x] Modland     │               Ann          0 two by Ann*                 0:07
-                 │>              Zed          0 one by Zed*                 0:07
- Playlist (3)    │               Zed          0 one by Zed*                 0:07
-                 │
-                 │
-                 │
-                 │
-                 │
-                 │
-─────────────────┴──────────────────────────────────────────────────────────────
+─────────────────┲━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SOURCES         ┃  Album        Author ▲     Title                         Time
+ [x] HVSC        ┃               Ann          0 two by Ann*                 0:07
+ [x] Modland     ┃               Ann          0 two by Ann*                 0:07
+                 ┃>              Zed          0 one by Zed*                 0:07
+ Playlist (3)    ┃               Zed          0 one by Zed*                 0:07
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     scopes_of_three_sids: 80, 20, |it| {
@@ -200,17 +200,17 @@ screen_tests! {
    0:00 ────────────────────────────────── 0:07 │      ⢸⣀⣀⣀      ⢸⣀⣀⣀      ⢸⣀⣀⣀
                                                 │ 7 ⠉⠉⠉⡇    8 ⠉⠉⠉⡇    9 ⠉⠉⠉⡇
                                                 │      ⢸⣀⣀⣀      ⢸⣀⣀⣀      ⢸⣀⣀⣀
-─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Album        Author       Title                         Time
- [x] HVSC        │               Zed          0 one by Zed*                 0:07
- [x] Modland     │               Ann          0 two by Ann*                 0:07
-                 │▶              –            4 three*                      0:07
- Playlist (3)    │
-                 │
-                 │
-                 │
-                 │
-─────────────────┴──────────────────────────────────────────────────────────────
+─────────────────┲━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SOURCES         ┃  Album        Author       Title                         Time
+ [x] HVSC        ┃               Zed          0 one by Zed*                 0:07
+ [x] Modland     ┃               Ann          0 two by Ann*                 0:07
+                 ┃▶              –            4 three*                      0:07
+ Playlist (3)    ┃
+                 ┃
+                 ┃
+                 ┃
+                 ┃
+─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     channels_of_an_amiga: 80, 16, |it| {
@@ -224,15 +224,15 @@ screen_tests! {
    HVSC                                         │         ⣇⣀⣀⣀⣀⣀         ⣇⣀⣀⣀⣀⣀
    Song  [-] ◀  1 / 2  ▶ [+]                    │ 3 ⠉⠉⠉⠉⠉⢹       4 ⠉⠉⠉⠉⠉⢹
    0:00 ────────────────────────────────── 0:07 │         ⣇⣀⣀⣀⣀⣀         ⣇⣀⣀⣀⣀⣀
-─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │  Album        Author       Title                         Time
- [x] HVSC        │               Zed          0 one by Zed*                 0:07
- [x] Modland     │               Ann          0 two by Ann*                 0:07
-                 │▶              –            4 three*                      0:07
- Playlist (3)    │
-                 │
-                 │
-─────────────────┴──────────────────────────────────────────────────────────────
+─────────────────┲━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┷━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SOURCES         ┃  Album        Author       Title                         Time
+ [x] HVSC        ┃               Zed          0 one by Zed*                 0:07
+ [x] Modland     ┃               Ann          0 two by Ann*                 0:07
+                 ┃▶              –            4 three*                      0:07
+ Playlist (3)    ┃
+                 ┃
+                 ┃
+─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     one_source_without_a_visual: 76, 16, |it| {
@@ -248,15 +248,15 @@ screen_tests! {
    HVSC
    Song  [-] ◀  1 / 2  ▶ [+]
    0:00 ─────────────────────────────────────────────────────── 0:07 paused
-─────────────────┬──────────────────────────────────────────────────────────
- SOURCES         │  Album        Author       Title ▼                   Time
- [x] HVSC        │▶              –            4 three*                  0:07
- [ ] Modland     │               Ann          0 two by Ann*             0:07
-                 │               Zed          0 one by Zed*             0:07
- Playlist (3)    │
-                 │
-                 │
-─────────────────┴──────────────────────────────────────────────────────────
+─────────────────┲━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SOURCES         ┃  Album        Author       Title ▼                   Time
+ [x] HVSC        ┃▶              –            4 three*                  0:07
+ [ ] Modland     ┃               Ann          0 two by Ann*             0:07
+                 ┃               Zed          0 one by Zed*             0:07
+ Playlist (3)    ┃
+                 ┃
+                 ┃
+─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     nothing_ticked: 80, 14, |it| {
@@ -269,13 +269,13 @@ screen_tests! {
                       By Wombat                 │
                                                 │
                                                 │        1      2      3
-─────────────────┬──────────────────────────────┴───────────────────────────────
- SOURCES         │
- [ ] HVSC        │  Tick a source to browse
->[ ] Modland     │
-                 │
- Playlist (3)    │
-─────────────────┴──────────────────────────────────────────────────────────────
+━━━━━━━━━━━━━━━━━┱──────────────────────────────┴───────────────────────────────
+ SOURCES         ┃
+ [ ] HVSC        ┃  Tick a source to browse
+>[ ] Modland     ┃
+                 ┃
+ Playlist (3)    ┃
+━━━━━━━━━━━━━━━━━┹──────────────────────────────────────────────────────────────
  h Help  Tab Switch  x Tick  Enter Show only this  / Search  q Quit
 ";
     typing_in_a_narrow_window: 50, 14, |it| {
@@ -289,13 +289,13 @@ screen_tests! {
 
 
 
-─────────────────┬────────────────────────────────
- SOURCES         │  Title ▲                   Time
- [x] HVSC        │> 0 one by Zed*             0:07
- [x] Modland     │  0 one by Zed*             0:07
-                 │  0 two by Ann*             0:07
- Playlist (3)    │  0 two by Ann*             0:07
-─────────────────┴────────────────────────────────
+─────────────────┲━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ SOURCES         ┃  Title ▲                   Time
+ [x] HVSC        ┃> 0 one by Zed*             0:07
+ [x] Modland     ┃  0 one by Zed*             0:07
+                 ┃  0 two by Ann*             0:07
+ Playlist (3)    ┃  0 two by Ann*             0:07
+─────────────────┺━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  h Help  Tab Switch  b Columns  / Search  o Sort
 ";
     sources_in_a_very_narrow_window: 49, 14, to_sources => r"
@@ -305,13 +305,13 @@ screen_tests! {
 
 
 
-─────────────────────────────────────────────────
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  SOURCES
 >[x] HVSC
  [x] Modland
 
  Playlist (3)
-─────────────────────────────────────────────────
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
  h Help  Tab Switch  x Tick  Enter Show only this
 ";
 }
@@ -494,7 +494,7 @@ fn cursor_is_marked_far_down_a_list() {
     let mut app = with(Playlist::default(), shelves);
     press(&mut app, &[KeyCode::Down; 50]);
     let screen = screen(&app, 80, 24);
-    let marked = screen.lines().find(|line| line.contains("\u{2502}> "));
+    let marked = screen.lines().find(|line| line.contains("\u{2503}> "));
     assert!(marked.unwrap().contains("0 number 50*"), "{screen}");
 }
 
@@ -537,7 +537,7 @@ fn long_path_is_cut_in_front() {
     );
     press(&mut app, &[KeyCode::Enter; 2]);
     let screen = screen(&app, 60, 20);
-    assert!(screen.contains("\u{2502}  \u{2026}"), "{screen}");
+    assert!(screen.contains("\u{2503}  \u{2026}"), "{screen}");
     assert!(
         screen.contains("\u{203a} and one with another\n"),
         "{screen}"
@@ -606,7 +606,7 @@ fn wide_names_stay_in_their_columns() {
     // The time ends in the last column of both, and the post is where it was.
     for row in 10..12 {
         assert_eq!(buffer[(79, row)].symbol(), "7");
-        assert_eq!(buffer[(17, row)].symbol(), "\u{2502}");
+        assert_eq!(buffer[(17, row)].symbol(), "\u{2503}");
     }
     assert_eq!(buffer[(48, 0)].symbol(), "\u{2502}");
 }
@@ -740,12 +740,12 @@ fn columns_are_above_the_list() {
     let screen = trimmed(&app, 80, 24);
     let lines: Vec<_> = screen.lines().skip(7).take(8).collect();
     let expected = [
-        " SOURCES         \u{2502}  Format (2)          Author (2)          Album (1)",
-        " [x] Shelf       \u{2502}  All                 All                 All",
-        "                 \u{2502}> mod                 Ann                 (none)",
-        " Playlist (0)    \u{2502}  sid                 Bob                 Game",
-        "                 \u{2502}",
-        "                 \u{251c}\u{2500}",
+        " SOURCES         \u{2503}  Format (2)          Author (2)          Album (1)",
+        " [x] Shelf       \u{2503}  All                 All                 All",
+        "                 \u{2503}> mod                 Ann                 (none)",
+        " Playlist (0)    \u{2503}  sid                 Bob                 Game",
+        "                 \u{2503}",
+        "                 \u{2521}\u{2501}",
         "                 \u{2502}  Album        Author       Title",
         "                 \u{2502}               Ann          0 a by Ann.mod*",
     ];
@@ -872,4 +872,31 @@ fn columns_are_there_from_the_start() {
     fit(&mut app, 80, 24);
     assert!(screen(&app, 80, 24).contains("Author (3)"));
     assert!(app.session.source().is_some());
+}
+
+macro_rules! focus_tests {
+    ($($name:ident: $tabs:expr => $top:expr, $middle:expr, $bottom:expr;)*) => {$(
+        // Invariant: only the lines around the panel in use are thick.
+        #[test]
+        fn $name() {
+            let mut app = with_columns(named(), 80, 24);
+            press(&mut app, &[KeyCode::Tab; $tabs]);
+            let screen = screen(&app, 80, 24);
+            // Below the player, below the names, and above the footer.
+            let found = [6, 12, 22].map(|line| {
+                let line: String = screen.lines().nth(line).unwrap().chars().skip(15).collect();
+                line.chars().take(24).collect::<String>()
+            });
+            assert_eq!(found, [$top, $middle, $bottom], "{screen}");
+        }
+    )*};
+}
+
+focus_tests! {
+    thick_around_the_list: 0 =>
+        "──┬─────────────────────", "  ┢━━━━━━━━━━━━━━━━━━━━━", "──┺━━━━━━━━━━━━━━━━━━━━━";
+    thick_around_the_side: 1 =>
+        "━━┱─────────────────────", "  ┠─────────────────────", "━━┹─────────────────────";
+    thick_around_a_column: 2 =>
+        "──┲━━━━━━━━━━━━━━━━━━━━─", "  ┡━━━━━━━━━━━━━━━━━━━━─", "──┴─────────────────────";
 }
