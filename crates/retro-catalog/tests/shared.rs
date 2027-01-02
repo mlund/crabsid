@@ -7,8 +7,10 @@ mod host;
 mod lha;
 
 use host::{Fake, now};
-use retro_catalog::{Catalog, Query, Source, SourceId, Tune, Verdict};
-use std::io::{Cursor, Write};
+use retro_catalog::{
+    Catalog, Checksum, File, Layout, Names, Platform, Query, Source, SourceId, Tune, Verdict,
+};
+use std::io::{self, Cursor, Write};
 use zip::ZipWriter;
 use zip::write::SimpleFileOptions;
 
@@ -115,32 +117,92 @@ fn modland_is_asked_first_in_any_order() {
     }
 }
 
-// Invariant: a tune plays if anyone has it.
+// Invariant: a tune never plays as something else, whatever an archive has by now.
 #[test]
-fn archives_help_out() {
+fn other_files_do_not_help_out() {
     let host = world();
     let both = Both::prepared(&host);
     host.remove(TITLE_ADDRESS);
     let title = both.title(&[&both.modland]);
-    assert_eq!(now(both.catalog.load(&title.id)).unwrap().bytes, b"archive");
-    host.go_offline();
-    let alone = both.catalog.at(&both.modland, ALONE).unwrap();
-    assert!(now(both.catalog.load(&alone)).is_err());
+    assert!(now(both.catalog.load(&title.id)).is_err());
 }
 
-// Invariant: a copy helps out from wherever it is, also beside the one that is gone.
-#[test]
-fn copies_in_the_same_source_help_out() {
-    const GONE: &str = "TFMX/Rudolf Stember/mdat.bckid-f5";
-    const COPY: &str = "TFMX/Rudolf Stember/mdat.t&f factor5";
-    const COPY_ADDRESS: &str =
-        "https://modland.com/pub/modules/TFMX/Rudolf%20Stember/mdat.t%26f%20factor5";
-    let host = Fake::default()
-        .with("https://modland.com/allmods.zip", listing(&[GONE, COPY]))
-        .with(COPY_ADDRESS, "modland");
-    let both = Both::prepared(&host);
-    let gone = both.catalog.at(&both.modland, GONE).unwrap();
-    assert_eq!(now(both.catalog.load(&gone)).unwrap().bytes, b"modland");
+/// An archive where every file is thought to be `MIRRORED`, and of the same album.
+struct Mirror;
+
+const MIRRORED: &[u8] = b"music";
+
+impl Layout for Mirror {
+    fn list(&self) -> &str {
+        "list"
+    }
+
+    fn folder(&self) -> &str {
+        ""
+    }
+
+    fn read(&self, list: &[u8]) -> io::Result<Vec<File>> {
+        let list = str::from_utf8(list).map_err(io::Error::other)?;
+        let file = |path: &str| File {
+            path: path.into(),
+            size: MIRRORED.len() as u64,
+            stamp: String::new(),
+        };
+        Ok(list.lines().map(file).collect())
+    }
+
+    fn tune(&self, path: &str) -> Option<Names> {
+        Some(Names {
+            title: path.into(),
+            album: Some("Album".into()),
+            author: None,
+            format: "Any",
+            platform: Platform::Amiga,
+        })
+    }
+
+    fn checksum(&self, _: &str) -> Option<Checksum> {
+        Some(Checksum::of(MIRRORED))
+    }
+
+    fn companions<'a>(&self, _: &str, _: &[&'a str]) -> Vec<&'a str> {
+        vec![]
+    }
+}
+
+macro_rules! fallback_tests {
+    ($($name:ident: $files:expr => $expected:expr;)*) => {$(
+        // Invariant: a tune plays if anyone has it, and only then.
+        #[test]
+        fn $name() {
+            const ROOTS: [&str; 2] = ["https://one.org", "https://two.org"];
+            let host = Fake::default();
+            let mut catalog = Catalog::new(&host);
+            let sources = ROOTS.map(|root| {
+                host.serve(&format!("{root}/list"), "a\nb");
+                let source = catalog.add(Source::archive(root, Mirror));
+                now(catalog.prepare(&source, false)).unwrap();
+                source
+            });
+            let files: &[(&str, &[u8])] = &$files;
+            for (address, bytes) in files {
+                host.serve(address, bytes);
+            }
+            let tune = catalog.at(&sources[0], "a").unwrap();
+            let loaded = now(catalog.load(&tune)).ok().map(|it| it.origin);
+            assert_eq!(loaded.as_deref(), $expected);
+        }
+    )*};
+}
+
+fallback_tests! {
+    copies_beside_it_help_out: [("https://one.org/b", MIRRORED)] => Some("https://one.org/b");
+    copies_elsewhere_help_out: [("https://two.org/a", MIRRORED)] => Some("https://two.org/a");
+    changed_copies_are_passed_over: [
+        ("https://one.org/b", b"other"),
+        ("https://two.org/a", MIRRORED),
+    ] => Some("https://two.org/a");
+    only_changed_copies_are_none: [("https://one.org/b", b"other")] => None;
 }
 
 // Invariant: without Modland's list, the archives have all their songs to themselves.

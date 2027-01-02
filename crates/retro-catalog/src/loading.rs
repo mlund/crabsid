@@ -64,15 +64,19 @@ impl<H: Host> Catalog<H> {
         Ok(loaded(address, bytes))
     }
 
-    /// The same tune from any other source.
+    /// The same file from anywhere else, as far as that still has it.
     async fn load_elsewhere(&self, source: &Source, path: &str) -> Option<Loaded> {
         let tune = self.index().find(&TuneId::at(source.id(), path))?;
+        let checksum = tune.checksum?;
         let is_here = |it: &Location| it.source == *source.id() && it.path == path;
         for place in tune.locations.iter().filter(|it| !is_here(it)) {
             let Some(other) = self.source(&place.source) else {
                 continue;
             };
-            if let Some(Ok(loaded)) = other.load(&self.host, &place.path).await {
+            let loaded = other.load(&self.host, &place.path).await;
+            if let Some(Ok(loaded)) = loaded
+                && loaded.checksum == checksum
+            {
                 return Some(loaded);
             }
         }
