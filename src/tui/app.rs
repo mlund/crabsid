@@ -3,8 +3,9 @@
 
 //! Application state and logic.
 
-use crabsid_core::{Column, Order, Session};
+use crabsid_core::{Column, Facet, Order, Session};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 use super::TuiConfig;
 use super::theme::{ColorScheme, SCHEMES};
@@ -15,9 +16,28 @@ use super::widgets::{VoiceScopes, VuMeter};
 pub enum Focus {
     /// The sources and the playlist.
     Side,
+    /// One of the columns of names above the list.
+    Names(Facet),
     /// What is in the one selected there.
     List,
 }
+
+/// How many rows there are on screen.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Room {
+    pub list: usize,
+    /// Of the columns of names; none if the window is too small for them.
+    pub names: usize,
+}
+
+/// The start of a name, as typed so far.
+struct Typed {
+    text: String,
+    at: Instant,
+}
+
+/// After this, typing starts another name.
+const PAUSE: Duration = Duration::from_secs(1);
 
 /// What to see of the voices.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,9 +93,15 @@ pub struct App {
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
     pub visual: Visual,
-    /// How many rows of the list are on screen.
-    pub page: usize,
+    /// Whether the user wants the columns of names.
+    pub columns: bool,
+    room: Room,
     pub focus: Focus,
+    /// The column of names that was last in use.
+    facet: Facet,
+    typed: Option<Typed>,
+    /// Whether to tell if there is no room for the columns.
+    is_asked_for_columns: bool,
     /// The selected source, or the playlist, which comes after them. The list shows what
     /// it is on.
     side: usize,
@@ -90,17 +116,26 @@ impl App {
             true => 0,
             false => session.sources().len(),
         };
-        Self {
+        let mut app = Self {
             vu_meter: VuMeter::with_voice_count(IDLE_VOICES),
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
             session,
             visual: config.visual,
-            page: 0,
+            columns: config.columns,
+            room: Room::default(),
             focus: Focus::List,
+            facet: Facet::Format,
+            typed: None,
+            is_asked_for_columns: false,
             side,
             popup: Popup::None,
             color_scheme: config.color_scheme.min(SCHEMES.len().saturating_sub(1)),
+        };
+        // The playlist would hide them.
+        if app.columns {
+            app.leave_playlist();
         }
+        app
     }
 
     pub fn scheme(&self) -> &ColorScheme {
@@ -111,7 +146,78 @@ impl App {
         let update = self.session.update();
         self.vu_meter.update(&update.voices);
         self.voice_scopes.update(&update.voices);
+        if matches!(self.focus, Focus::Names(_)) && !self.shows_names() {
+            self.focus = Focus::List;
+        }
         self.show_notice();
+    }
+
+    /// Takes in how much fits on screen. What the user cannot see leaves nothing out.
+    pub fn fit(&mut self, room: Room) {
+        self.room = room;
+        let has_room = room.names > 0;
+        self.session.show_facets(has_room);
+        let is_asked = std::mem::take(&mut self.is_asked_for_columns);
+        if is_asked && self.columns && !has_room {
+            self.popup = Popup::Error("The window is too small for the columns.".into());
+        }
+    }
+
+    /// Whether there are columns of names where the user is. The playlist and folders have
+    /// none.
+    pub fn shows_names(&self) -> bool {
+        let view = self.session.view();
+        let has_any = view.is_top || view.query.is_some();
+        self.columns && self.room.names > 0 && has_any && !self.is_playlist()
+    }
+
+    /// Shows or hides the columns. The playlist has none, so from there it always leads to
+    /// them.
+    pub fn toggle_columns(&mut self) {
+        self.columns = self.is_playlist() || !self.columns;
+        self.is_asked_for_columns = true;
+        self.leave_playlist();
+    }
+
+    /// Shows the sources in the list, if it has the playlist.
+    fn leave_playlist(&mut self) {
+        if self.is_playlist() {
+            let sources = self.session.sources();
+            let ticked = sources.iter().position(|source| source.is_ticked);
+            self.side = ticked.unwrap_or(0);
+        }
+    }
+
+    /// The column of names beside this one, if there is any.
+    pub fn move_sideways(&mut self, steps: isize) {
+        let Focus::Names(facet) = self.focus else {
+            return;
+        };
+        let next = (facet as usize).checked_add_signed(steps);
+        if let Some(facet) = next.and_then(|it| Facet::ALL.get(it)) {
+            self.focus_names(*facet);
+        }
+    }
+
+    fn focus_names(&mut self, facet: Facet) {
+        self.facet = facet;
+        self.focus = Focus::Names(facet);
+        self.typed = None;
+    }
+
+    /// Goes to the first name that starts with what was typed without a pause.
+    pub fn type_name(&mut self, letter: char) {
+        let Focus::Names(facet) = self.focus else {
+            return;
+        };
+        let typed = self.typed.take().filter(|it| it.at.elapsed() < PAUSE);
+        let mut text = typed.map_or_else(String::new, |it| it.text);
+        text.push(letter);
+        self.session.jump(facet, &text);
+        self.typed = Some(Typed {
+            text,
+            at: Instant::now(),
+        });
     }
 
     /// Shows the next problem, which never takes the place of an open popup.
@@ -141,11 +247,13 @@ impl App {
         self.visual = self.visual.next();
     }
 
-    pub const fn switch_focus(&mut self) {
-        self.focus = match self.focus {
-            Focus::Side => Focus::List,
-            Focus::List => Focus::Side,
-        };
+    /// From the side to the names, if there are any, and the list.
+    pub fn switch_focus(&mut self) {
+        match self.focus {
+            Focus::Side if self.shows_names() => self.focus_names(self.facet),
+            Focus::Side | Focus::Names(_) => self.focus = Focus::List,
+            Focus::List => self.focus = Focus::Side,
+        }
     }
 
     /// Which of the sources the side cursor is on, unless that is the playlist.
@@ -162,6 +270,7 @@ impl App {
     fn row(&self) -> usize {
         let row = match self.focus {
             Focus::Side => Some(self.side),
+            Focus::Names(facet) => self.session.facet(facet).map(|it| it.selected),
             Focus::List if self.is_playlist() => self.session.selected_entry(),
             Focus::List => self.session.view().selected,
         };
@@ -171,6 +280,7 @@ impl App {
     fn select(&mut self, row: usize) {
         match self.focus {
             Focus::Side => self.side = row.min(self.session.sources().len()),
+            Focus::Names(facet) => self.session.pick(facet, row),
             Focus::List if self.is_playlist() => self.session.select_entry(row),
             Focus::List => self.session.select(row),
         }
@@ -185,11 +295,19 @@ impl App {
     }
 
     pub fn page_down(&mut self) {
-        self.select(self.row() + self.page.max(1));
+        self.select(self.row() + self.page());
     }
 
     pub fn page_up(&mut self) {
-        self.select(self.row().saturating_sub(self.page.max(1)));
+        self.select(self.row().saturating_sub(self.page()));
+    }
+
+    fn page(&self) -> usize {
+        let rows = match self.focus {
+            Focus::Names(_) => self.room.names,
+            Focus::Side | Focus::List => self.room.list,
+        };
+        rows.max(1)
     }
 
     /// After the last column comes the order that things have by themselves.
@@ -245,6 +363,7 @@ impl App {
         match (self.focus, self.source()) {
             (Focus::List, None) => self.session.play_entry(self.row()),
             (Focus::List, Some(_)) => self.session.open_selected(),
+            (Focus::Names(_), _) => self.focus = Focus::List,
             (Focus::Side, source) => {
                 if let Some(source) = source {
                     self.session.tick_only(source);
@@ -297,11 +416,7 @@ impl App {
             return;
         }
         self.session.search(&query);
-        if self.is_playlist() {
-            let sources = self.session.sources();
-            let ticked = sources.iter().position(|source| source.is_ticked);
-            self.side = ticked.unwrap_or(0);
-        }
+        self.leave_playlist();
         self.focus = Focus::List;
     }
 
@@ -394,6 +509,7 @@ mod tests {
             session: session(playlist, shelves, start),
             color_scheme: 0,
             visual: Visual::Vu,
+            columns: false,
         }
     }
 

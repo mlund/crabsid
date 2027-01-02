@@ -5,18 +5,20 @@
 
 mod areas;
 mod list;
+mod names;
 mod player;
 mod popups;
 mod search;
 mod side;
 mod visual;
 
-use super::app::{App, Focus};
+use super::app::{App, Focus, Room};
 use super::theme::ColorScheme;
 use areas::Areas;
 #[cfg(test)]
 pub use list::order_name;
 use list::{Content, draw_list, draw_remarks};
+use names::draw_names;
 use player::draw_player;
 use popups::{draw_footer, draw_popup};
 use ratatui::{
@@ -32,15 +34,21 @@ use side::draw_side;
 use std::time::Duration;
 use visual::draw_visual;
 
-/// Tells how many rows of the list there is room for.
-pub fn draw(frame: &mut Frame, app: &App) -> usize {
+/// Tells how many rows there is room for.
+pub fn draw(frame: &mut Frame, app: &App) -> Room {
     let scheme = app.scheme();
     let background = Style::default().bg(scheme.background);
     frame.render_widget(Block::default().style(background), frame.area());
 
     let voices = app.vu_meter.voice_count();
     let is_side = app.focus == Focus::Side;
-    let areas = Areas::of(frame.area(), app.visual, voices, is_side);
+    let areas = Areas::of(frame.area(), app.visual, voices, is_side, app.columns);
+    // Even where they are not shown, or the playlist would undo what is picked.
+    let names = usize::from(areas.names.height).saturating_sub(1);
+    let areas = match app.shows_names() {
+        true => areas,
+        false => areas.without_names(),
+    };
     let sources = app.session.sources();
     draw_lines(frame, &areas, Style::default().fg(scheme.border_dim));
     draw_player(frame, &areas, app);
@@ -48,11 +56,12 @@ pub fn draw(frame: &mut Frame, app: &App) -> usize {
     draw_visual(frame, &areas, app);
     draw_side(frame, areas.side, app, &sources);
     let content = Content::of(app, &sources);
-    let page = draw_list(frame, areas.list, app, &content);
+    draw_names(frame, areas.names, app);
+    let list = draw_list(frame, areas.list, app, &content);
     draw_remarks(frame, &areas, &content, scheme);
     draw_footer(frame, areas.footer, app, &sources);
     draw_popup(frame, app);
-    page
+    Room { list, names }
 }
 
 /// Lines between the panels, joined where they meet.
@@ -77,9 +86,9 @@ fn draw_lines(frame: &mut Frame, areas: &Areas, style: Style) {
         join(Some(post.x), post.y.checked_sub(1), "\u{2577}");
         join(Some(post.x), Some(post.bottom()), "\u{2575}");
     }
-    let search = areas.below_search;
-    if !search.is_empty() {
-        join(search.x.checked_sub(1), Some(search.y), "\u{2576}");
+    let rules = [areas.below_search, areas.below_names].into_iter();
+    for rule in rules.filter(|it| !it.is_empty()) {
+        join(rule.x.checked_sub(1), Some(rule.y), "\u{2576}");
     }
 }
 

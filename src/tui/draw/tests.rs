@@ -8,7 +8,7 @@ use crate::tui::TuiConfig;
 use crate::tui::app::{Popup, Visual};
 use crate::tui::input::handle_key;
 use crabsid_core::testing::{Collection, First, Gate, Shelf, session, wait_until};
-use crabsid_core::{Playlist, Voice, VoiceGroup, Voices};
+use crabsid_core::{Facet, Playlist, Voice, VoiceGroup, Voices};
 use crossterm::event::KeyCode;
 use ratatui::{Terminal, backend::TestBackend};
 use std::time::Instant;
@@ -27,6 +27,7 @@ fn app(names: &[&'static str]) -> App {
         session: session(playlist, shelves.collect(), First::Idle),
         color_scheme: 0,
         visual: Visual::Vu,
+        columns: false,
     });
     wait_until(|| {
         app.update();
@@ -157,7 +158,7 @@ screen_tests! {
                  │
                  │
 ─────────────────┴──────────────────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+ h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     results_of_two_sources: 80, 20, |it| {
         play_last(it);
@@ -184,7 +185,7 @@ screen_tests! {
                  │
                  │
 ─────────────────┴──────────────────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+ h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     scopes_of_three_sids: 80, 20, |it| {
         play_last(it);
@@ -210,7 +211,7 @@ screen_tests! {
                  │
                  │
 ─────────────────┴──────────────────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+ h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     channels_of_an_amiga: 80, 16, |it| {
         play_last(it);
@@ -232,7 +233,7 @@ screen_tests! {
                  │
                  │
 ─────────────────┴──────────────────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+ h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     one_source_without_a_visual: 76, 16, |it| {
         play_last(it);
@@ -248,15 +249,15 @@ screen_tests! {
    Song  [-] ◀  1 / 2  ▶ [+]
    0:00 ─────────────────────────────────────────────────────── 0:07 paused
 ─────────────────┬──────────────────────────────────────────────────────────
- SOURCES         │  HVSC
- [x] HVSC        │  Album        Author       Title ▼                   Time
- [ ] Modland     │▶              –            4 three*                  0:07
-                 │               Ann          0 two by Ann*             0:07
- Playlist (3)    │               Zed          0 one by Zed*             0:07
+ SOURCES         │  Album        Author       Title ▼                   Time
+ [x] HVSC        │▶              –            4 three*                  0:07
+ [ ] Modland     │               Ann          0 two by Ann*             0:07
+                 │               Zed          0 one by Zed*             0:07
+ Playlist (3)    │
                  │
                  │
 ─────────────────┴──────────────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+ h Help  Tab Switch  b Columns  / Search  o Sort  v Visual  a Add  q Quit
 ";
     nothing_ticked: 80, 14, |it| {
         to_sources(it);
@@ -275,7 +276,7 @@ screen_tests! {
                  │
  Playlist (3)    │
 ─────────────────┴──────────────────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v Visual  a Add  q Quit
+ h Help  Tab Switch  x Tick  Enter Show only this  / Search  q Quit
 ";
     typing_in_a_narrow_window: 50, 14, |it| {
         search(it, "0");
@@ -295,7 +296,7 @@ screen_tests! {
                  │  0 two by Ann*             0:07
  Playlist (3)    │  0 two by Ann*             0:07
 ─────────────────┴────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v V
+ h Help  Tab Switch  b Columns  / Search  o Sort
 ";
     sources_in_a_very_narrow_window: 49, 14, to_sources => r"
                                │ / Search all sou
@@ -311,7 +312,7 @@ screen_tests! {
 
  Playlist (3)
 ─────────────────────────────────────────────────
- h Help  Tab Switch  x Tick  / Search  o Sort  v
+ h Help  Tab Switch  x Tick  Enter Show only this
 ";
 }
 
@@ -353,6 +354,7 @@ fn long_origin_is_cut_in_front() {
         session: session(playlist, vec![], First::Playing(0)),
         color_scheme: 0,
         visual: Visual::Vu,
+        columns: false,
     });
     let screen = screen(&app, 80, 24);
     let origin = screen.lines().nth(3).unwrap();
@@ -394,6 +396,7 @@ fn with(playlist: Playlist, shelves: Vec<Box<dyn Collection>>) -> App {
         session: session(playlist, shelves, First::Idle),
         color_scheme: 0,
         visual: Visual::Vu,
+        columns: false,
     });
     wait_until(|| {
         app.update();
@@ -506,9 +509,11 @@ fn pages_are_as_high_as_the_list() {
     );
     for height in [24, 40] {
         let mut terminal = Terminal::new(TestBackend::new(80, height)).unwrap();
-        terminal.draw(|frame| app.page = draw(frame, &app)).unwrap();
+        let mut room = Room::default();
+        terminal.draw(|frame| room = draw(frame, &app)).unwrap();
+        app.fit(room);
         let shown = screen(&app, 80, height).matches("0 number").count();
-        let page = app.page;
+        let page = room.list;
         assert!(page > 9 && page == shown, "{page} of {shown}");
         let mut rows = vec![];
         for key in [KeyCode::PageDown, KeyCode::PageUp, KeyCode::PageUp] {
@@ -561,6 +566,7 @@ fn bottom_line_tells_what_is_wrong_with_a_source() {
         session: session(Playlist::default(), shelves, First::Idle),
         color_scheme: 0,
         visual: Visual::Off,
+        columns: false,
     });
     wait_until(|| {
         app.update();
@@ -584,6 +590,7 @@ fn wide_names_stay_in_their_columns() {
         session: session(Playlist::default(), shelves, First::Idle),
         color_scheme: 0,
         visual: Visual::Vu,
+        columns: false,
     });
     wait_until(|| {
         app.update();
@@ -597,7 +604,7 @@ fn wide_names_stay_in_their_columns() {
     terminal.draw(|frame| _ = draw(frame, &app)).unwrap();
     let buffer = terminal.backend().buffer();
     // The time ends in the last column of both, and the post is where it was.
-    for row in 11..13 {
+    for row in 10..12 {
         assert_eq!(buffer[(79, row)].symbol(), "7");
         assert_eq!(buffer[(17, row)].symbol(), "\u{2502}");
     }
@@ -686,4 +693,183 @@ fn player_names_the_author_from_the_list() {
     let screen = after(&[KeyCode::Enter], 80, 24);
     let player: Vec<_> = screen.lines().take(2).collect();
     assert!(player[1].contains("Zed"), "{screen}");
+}
+
+const NAMED: [&str; 4] = [
+    "0 a by Ann.mod",
+    "0 b by Bob in Game.mod",
+    "0 c by Bob.sid",
+    "0 d by Cleo.sid",
+];
+
+/// With columns, on a screen of this size. Starts in the list.
+fn with_columns(shelves: Vec<Box<dyn Collection>>, width: u16, height: u16) -> App {
+    let mut app = with(Playlist::default(), shelves);
+    press(&mut app, &[KeyCode::Char('b')]);
+    fit(&mut app, width, height);
+    app
+}
+
+/// Draws as the app does, and waits for the names.
+fn fit(app: &mut App, width: u16, height: u16) {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    let mut room = Room::default();
+    terminal.draw(|frame| room = draw(frame, app)).unwrap();
+    app.fit(room);
+    wait_until(|| {
+        app.update();
+        !app.shows_names() || app.session.facet(Facet::Format).is_some()
+    });
+}
+
+fn named() -> Vec<Box<dyn Collection>> {
+    vec![Shelf::with_index("Shelf", &NAMED)]
+}
+
+/// Which of the tunes are there, wherever their names are cut.
+fn tunes(app: &App) -> String {
+    let rows = app.session.rows(0..99).into_iter();
+    rows.filter_map(|row| row.title.chars().nth(2)).collect()
+}
+
+#[test]
+fn columns_are_above_the_list() {
+    let mut app = with_columns(named(), 80, 24);
+    press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Down]);
+    assert_eq!(app.focus, Focus::Names(Facet::Format));
+    let screen = trimmed(&app, 80, 24);
+    let lines: Vec<_> = screen.lines().skip(7).take(8).collect();
+    let expected = [
+        " SOURCES         \u{2502}  Format (2)          Author (2)          Album (1)",
+        " [x] Shelf       \u{2502}  All                 All                 All",
+        "                 \u{2502}> mod                 Ann                 (none)",
+        " Playlist (0)    \u{2502}  sid                 Bob                 Game",
+        "                 \u{2502}",
+        "                 \u{251c}\u{2500}",
+        "                 \u{2502}  Album        Author       Title",
+        "                 \u{2502}               Ann          0 a by Ann.mod*",
+    ];
+    for (line, start) in lines.iter().zip(expected) {
+        assert!(line.starts_with(start), "{start}\n{screen}");
+    }
+}
+
+macro_rules! column_key_tests {
+    ($($name:ident: $keys:expr => $focus:expr, $tunes:expr;)*) => {$(
+        // All start in the formats.
+        #[test]
+        fn $name() {
+            use KeyCode::*;
+            let mut app = with_columns(named(), 80, 24);
+            press(&mut app, &[Tab, Tab]);
+            press(&mut app, &$keys);
+            assert_eq!((app.focus, &*tunes(&app)), ($focus, $tunes));
+            // Letters were nothing else.
+            assert!(matches!(app.popup, Popup::None) && app.columns);
+            assert!(app.visual == Visual::Vu);
+        }
+    )*};
+}
+
+column_key_tests! {
+    moving_narrows_at_once: [Down, Down] => Focus::Names(Facet::Format), "cd";
+    columns_narrow_each_other: [Down, Right, Down, Down] => Focus::Names(Facet::Author), "b";
+    sideways_ends_at_the_sides: [Left, Right, Right, Right] => Focus::Names(Facet::Album), "abcd";
+    typing_finds_a_name: [Right, Char('C'), Char('l')] => Focus::Names(Facet::Author), "d";
+    letters_are_no_keys: [Right, Char('q'), Char('v'), Char('b')] =>
+        Focus::Names(Facet::Author), "abcd";
+    pages_reach_the_ends: [Right, PageDown] => Focus::Names(Facet::Author), "d";
+    pages_come_back: [Right, PageDown, PageUp] => Focus::Names(Facet::Author), "abcd";
+    enter_goes_to_the_list: [Down, Enter] => Focus::List, "ab";
+    tab_goes_to_the_list: [Down, Tab] => Focus::List, "ab";
+    tab_returns_to_the_last_column: [Right, Tab, Tab, Tab, Char('b')] =>
+        Focus::Names(Facet::Author), "bc";
+}
+
+// Invariant: nothing is left out while the user cannot see why, and the picks last.
+#[test]
+fn small_window_leaves_nothing_out() {
+    let mut app = with_columns(named(), 80, 24);
+    press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Down]);
+    assert_eq!(tunes(&app), "ab");
+    fit(&mut app, 80, 19);
+    assert_eq!((tunes(&app).as_str(), app.focus), ("abcd", Focus::List));
+    assert!(!screen(&app, 80, 19).contains("Format (2)"));
+    assert!(matches!(app.popup, Popup::None));
+    fit(&mut app, 80, 24);
+    assert_eq!(tunes(&app), "ab");
+}
+
+#[test]
+fn asking_for_columns_without_room_is_answered() {
+    let app = with_columns(named(), 80, 19);
+    assert!(screen(&app, 80, 19).contains("too small for the columns"));
+}
+
+// Invariant: looking at the playlist undoes no picks, or other tunes would be next.
+#[test]
+fn playlist_has_no_columns_but_keeps_the_picks() {
+    let mut app = with_columns(named(), 80, 24);
+    press(
+        &mut app,
+        &[
+            KeyCode::Tab,
+            KeyCode::Tab,
+            KeyCode::Down,
+            KeyCode::Tab,
+            KeyCode::Tab,
+            KeyCode::Down,
+        ],
+    );
+    assert!(app.is_playlist());
+    fit(&mut app, 80, 24);
+    assert!(!screen(&app, 80, 24).contains("Format (2)"));
+    assert_eq!(tunes(&app), "ab");
+    press(&mut app, &[KeyCode::Tab]);
+    assert_eq!(app.focus, Focus::List);
+}
+
+// Invariant: only folders need a line that tells where the user is.
+#[test]
+fn only_folders_have_a_title() {
+    let shelf = Shelf::with_index("Shelf", &["folder/0 x", "0 a"]);
+    let mut app = with_columns(vec![shelf], 80, 24);
+    let has_title = |app: &App| screen(app, 80, 24).contains("Shelf \u{203a} folder");
+    assert!(!has_title(&app) && screen(&app, 80, 24).contains("Author (0)"));
+    press(&mut app, &[KeyCode::Enter]);
+    assert!(has_title(&app) && !screen(&app, 80, 24).contains("Author ("));
+}
+
+// The app starts in the playlist if that has anything.
+#[test]
+fn columns_come_from_the_playlist_with_one_key() {
+    let mut app = app(&["HVSC"]);
+    assert!(app.is_playlist());
+    for _ in 0..2 {
+        press(&mut app, &[KeyCode::Char('b')]);
+        fit(&mut app, 80, 24);
+        assert!(screen(&app, 80, 24).contains("Author (2)"));
+        // Back in the playlist, the columns are still on, but not to be seen.
+        press(&mut app, &[KeyCode::Tab, KeyCode::Tab, KeyCode::Tab]);
+        app.focus = Focus::Side;
+        press(&mut app, &[KeyCode::Down; 3]);
+        assert!(app.is_playlist());
+    }
+}
+
+// Invariant: whoever wants the columns sees them from the start, whatever plays.
+#[test]
+fn columns_are_there_from_the_start() {
+    let mut playlist = Playlist::default();
+    playlist.add("Shelf://0 a by Ann.mod", None);
+    let mut app = App::new(TuiConfig {
+        session: session(playlist, named(), First::Playlist(None)),
+        color_scheme: 0,
+        visual: Visual::Vu,
+        columns: true,
+    });
+    assert!(!app.is_playlist());
+    fit(&mut app, 80, 24);
+    assert!(screen(&app, 80, 24).contains("Author (3)"));
+    assert!(app.session.source().is_some());
 }

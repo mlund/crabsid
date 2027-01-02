@@ -9,8 +9,8 @@ mod input;
 pub mod theme;
 mod widgets;
 
-use app::App;
 pub use app::Visual;
+use app::{App, Room};
 use crossterm::{
     ExecutableCommand,
     event::{self, Event, KeyEventKind},
@@ -31,12 +31,15 @@ pub struct TuiConfig {
     pub session: Session,
     pub color_scheme: usize,
     pub visual: Visual,
+    /// Whether to show the columns of names.
+    pub columns: bool,
 }
 
 /// What to remember for the next time.
 pub struct Choices {
     pub color_scheme: usize,
     pub visual: Visual,
+    pub columns: bool,
     pub sources: Vec<SourceState>,
 }
 
@@ -63,9 +66,9 @@ fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<Choices> {
         let frame_start = Instant::now();
 
         app.update();
-        let mut page = 0;
-        terminal.draw(|frame| page = draw(frame, &app))?;
-        app.page = page;
+        let mut room = Room::default();
+        terminal.draw(|frame| room = draw(frame, &app))?;
+        app.fit(room);
 
         let elapsed = frame_start.elapsed();
         let timeout = frame_duration.saturating_sub(elapsed);
@@ -79,6 +82,7 @@ fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<Choices> {
             return Ok(Choices {
                 color_scheme: app.color_scheme,
                 visual: app.visual,
+                columns: app.columns,
                 sources: app.session.sources(),
             });
         }

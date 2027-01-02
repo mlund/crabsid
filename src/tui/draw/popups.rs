@@ -20,12 +20,27 @@ pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
     const KEYS: [(&str, &str); 8] = [
         ("h", "Help"),
         ("Tab", "Switch"),
-        ("x", "Tick"),
+        ("b", "Columns"),
         ("/", "Search"),
         ("o", "Sort"),
         ("v", "Visual"),
         ("a", "Add"),
         ("q", "Quit"),
+    ];
+    const SIDE_KEYS: [(&str, &str); 6] = [
+        ("h", "Help"),
+        ("Tab", "Switch"),
+        ("x", "Tick"),
+        ("Enter", "Show only this"),
+        ("/", "Search"),
+        ("q", "Quit"),
+    ];
+    const NAME_KEYS: [(&str, &str); 5] = [
+        ("a-z", "Find a name"),
+        ("\u{2190}\u{2192}", "Column"),
+        ("Enter", "List"),
+        ("Tab", "Switch"),
+        ("/", "Search"),
     ];
     let scheme = app.scheme();
     let key = Style::default().fg(scheme.accent).bold();
@@ -45,7 +60,12 @@ pub fn draw_footer(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
         frame.render_widget(Line::styled(format!(" {news}"), quiet), area);
         return;
     }
-    let spans = KEYS.iter().flat_map(|(name, what)| {
+    let keys: &[_] = match app.focus {
+        Focus::Side => &SIDE_KEYS,
+        Focus::Names(_) => &NAME_KEYS,
+        Focus::List => &KEYS,
+    };
+    let spans = keys.iter().flat_map(|(name, what)| {
         let name = Span::styled(format!(" {name}"), key);
         [name, Span::styled(format!(" {what} "), quiet)]
     });
@@ -175,7 +195,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("c", "Colors", "BS", "Remove item"),
         row!("a", "Add to list", "o/O", "Sort/reverse"),
         row!("r", "Refresh", "x", "Tick source"),
-        row!("", "", "Pg↑↓", "Move a page"),
+        row!("b", "Columns", "Pg↑↓", "Move a page"),
         row!("", "", "Esc", "Stop loading"),
         Line::from("─────────────────┴─────────────────"),
         Line::from(vec![

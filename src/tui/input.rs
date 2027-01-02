@@ -6,7 +6,7 @@
 use crossterm::event::KeyCode;
 use std::io;
 
-use super::app::{App, Popup};
+use super::app::{App, Focus, Popup};
 
 pub enum KeyHandled {
     Consumed(Option<io::Result<()>>),
@@ -20,6 +20,13 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyHandled::PassThrough => {}
     }
 
+    if let (Focus::Names(_), KeyCode::Char(letter)) = (app.focus, key)
+        && letter.is_alphanumeric()
+    {
+        app.type_name(letter);
+        return None;
+    }
+
     match key {
         KeyCode::Char('q') => app.request_quit(),
         KeyCode::Esc => app.cancel(),
@@ -27,6 +34,7 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyCode::Char('s') => app.session.cycle_hardware(),
         KeyCode::Char('c') => app.open_color_picker(),
         KeyCode::Char('v') => app.next_visual(),
+        KeyCode::Char('b') => app.toggle_columns(),
         KeyCode::Char('h' | '?') => app.show_help(),
         KeyCode::Char('r') => app.refresh_collections(),
         KeyCode::Tab => app.switch_focus(),
@@ -43,7 +51,9 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
         KeyCode::Down | KeyCode::Char('j') => app.browser_next(),
         KeyCode::PageUp => app.page_up(),
         KeyCode::PageDown => app.page_down(),
-        KeyCode::Left => app.browser_back(),
+        KeyCode::Left if app.focus == Focus::List => app.browser_back(),
+        KeyCode::Left => app.move_sideways(-1),
+        KeyCode::Right => app.move_sideways(1),
         KeyCode::Enter => app.load_selected(),
         KeyCode::Char('a') => app.add_current_to_playlist(),
         KeyCode::Backspace => handle_backspace(app),
