@@ -290,6 +290,10 @@ fn found_archives_open() {
     let unexotica = Unexotica::new(&host);
     let found = unexotica.search(&Query::new("zany golf")).folders.remove(0);
     assert_eq!(found.name, GOLF_NAME);
+    assert_eq!(found.author.as_deref(), Some("Fulton Douglas"));
+    let folder_at = |path: &str| unexotica.catalog.folder(&unexotica.source, path);
+    assert_eq!(folder_at(GOLF).as_ref(), Some(&found));
+    assert_eq!(folder_at("Game/Nobody.lha"), None);
     let entries = now(unexotica.catalog.open(&found.source, &found.path)).unwrap();
     assert_eq!(path(&entries[0]), golf("fp.a"));
 }

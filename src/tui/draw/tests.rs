@@ -363,16 +363,9 @@ fn long_origin_is_cut_in_front() {
 #[test]
 fn sources_are_told_only_where_they_differ() {
     let shelves = ["One", "Two"].map(|name| Shelf::with_index(name, &["a/0 x", "a/0 y"]));
-    let mut app = App::new(TuiConfig {
-        session: session(Playlist::default(), shelves.into(), First::Idle),
-        color_scheme: 0,
-        visual: Visual::Vu,
-    });
+    let mut app = with(Playlist::default(), shelves.into());
     let has = |app: &App, width, text: &str| screen(app, width, 24).contains(text);
-    wait_until(|| {
-        app.update();
-        has(&app, 80, "Source") && has(&app, 50, "a/ - Two")
-    });
+    assert!(has(&app, 80, "Source") && has(&app, 50, "a/ - Two"));
     press(&mut app, &[KeyCode::Enter]);
     assert!(has(&app, 80, "One \u{203a} a"));
     assert!(!has(&app, 80, "Source") && !has(&app, 50, " - One"));
