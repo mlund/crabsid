@@ -164,7 +164,7 @@ macro_rules! name_tests {
 }
 
 name_tests! {
-    title_after_the_tag: TURRICAN => "Turrican 2", Some("Chris Huelsbeck"), "TFMX";
+    title_after_the_tag: TURRICAN => "Turrican 2", Some("Huelsbeck Chris"), "TFMX";
     title_before_the_tag: "Protracker/Me/a.b.mod" => "a.b", Some("Me"), "Protracker";
     joint_work_goes_by_the_first: "AHX/Me/coop-You/a.ahx" => "a", Some("Me"), "AHX";
     unknown_composers_are_left_out: "AHX/_unknown/a.ahx" => "a", None, "AHX";
@@ -327,6 +327,15 @@ album_tests! {
     one_tune_makes_no_game: ["AHX/Me/a - b.ahx", "AHX/Me/c - b.ahx"] => [(None, "a - b"), (None, "c - b")],
     games_are_of_one_composer: ["AHX/Me/a - b.ahx", "AHX/You/a - c.ahx"] => [(None, "a - b"), (None, "a - c")],
     composers_are_no_games: ["AHX/Me/me - b.ahx", "AHX/Me/me - c.ahx"] => [(None, "me - b"), (None, "me - c")],
+    composers_are_no_games_in_any_order:
+        ["AHX/Danny Burke/danny burke - b.ahx", "AHX/Danny Burke/danny burke - c.ahx"] =>
+        [(None, "danny burke - b"), (None, "danny burke - c")],
+    composers_are_no_games_with_other_hyphens:
+        ["AHX/Jean Marc Grignon/Jean Marc Grignon - b.ahx", "AHX/Jean Marc Grignon/Jean Marc Grignon - c.ahx"] =>
+        [(None, "Jean Marc Grignon - b"), (None, "Jean Marc Grignon - c")],
+    composers_are_no_games_with_other_spaces:
+        ["AHX/Some-One/someone - b.ahx", "AHX/Some-One/someone - c.ahx"] =>
+        [(None, "someone - b"), (None, "someone - c")],
     symbols_are_no_games: ["AHX/Me/!! - b.ahx", "AHX/Me/## - c.ahx"] => [(None, "!! - b"), (None, "## - c")],
     folders_come_before_names: ["AHX/Me/Game/a - b.ahx", "AHX/Me/Game/a - c.ahx"] =>
         [(Some("Game"), "a - b"), (Some("Game"), "a - c")],
@@ -371,4 +380,17 @@ fn albums_are_searched() {
         Modland::with_files(&host, &[path, AHX]).paths("r-type"),
         [path]
     );
+}
+
+// Invariant: a composer has one name in all sources, and is found by either.
+#[test]
+fn composers_have_one_name() {
+    const BURKE: &str = "Protracker/Danny Burke/a.mod";
+    let host = Fake::default();
+    let modland = Modland::with_files(&host, &[BURKE, "Protracker/Nobody Else/b.mod"]);
+    let authors = modland.tunes("").into_iter().map(|it| it.author.unwrap());
+    assert_eq!(authors.collect::<Vec<_>>(), ["Burke Danny", "Nobody Else"]);
+    for query in ["danny burke", "burke danny"] {
+        assert_eq!(modland.paths(query), [BURKE]);
+    }
 }

@@ -5,8 +5,11 @@
 //! demos they are from, for `retro-catalog` to bundle, as Modland rarely tells:
 //!
 //! ```sh
-//! cargo run --release --example modland_albums -- ~/Music/modland > crates/retro-catalog/src/modland_albums.txt
+//! cargo run --release -p crabsid-core --example modland_albums -- ~/Music/modland > new.txt &&
+//!     mv new.txt crates/retro-catalog/src/modland_albums.txt
 //! ```
+//!
+//! The old list is part of the build, so it stays until the new one is complete.
 //!
 //! Only reads.
 

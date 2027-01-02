@@ -287,8 +287,10 @@ fn size(archive: &str) -> Option<usize> {
 
 /// The folder that an `archive` is in.
 fn composer(archive: &str) -> Option<String> {
+    /// Where the archives without one are.
+    const UNKNOWN: &str = "Unknown";
     let (folder, _) = archive.rsplit_once('/')?;
-    Some(words(name(folder)))
+    Some(words(name(folder))).filter(|composer| composer != UNKNOWN)
 }
 
 /// The archive that `path` leads to or into, and the rest of the path.
