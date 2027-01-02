@@ -24,17 +24,17 @@ pub enum Focus {
 #[serde(rename_all = "lowercase")]
 pub enum Visual {
     #[default]
-    Vu,
     Scopes,
+    Vu,
     Off,
 }
 
 impl Visual {
     const fn next(self) -> Self {
         match self {
-            Self::Vu => Self::Scopes,
-            Self::Scopes => Self::Off,
-            Self::Off => Self::Vu,
+            Self::Scopes => Self::Vu,
+            Self::Vu => Self::Off,
+            Self::Off => Self::Scopes,
         }
     }
 }
@@ -70,6 +70,8 @@ pub struct App {
     pub vu_meter: VuMeter,
     pub voice_scopes: VoiceScopes,
     pub visual: Visual,
+    /// How many rows of the list are on screen.
+    pub page: usize,
     pub focus: Focus,
     /// The selected source, or the playlist, which comes after them. The list shows what
     /// it is on.
@@ -90,6 +92,7 @@ impl App {
             voice_scopes: VoiceScopes::with_voice_count(IDLE_VOICES),
             session,
             visual: config.visual,
+            page: 0,
             focus: Focus::List,
             side,
             popup: Popup::None,
@@ -176,6 +179,14 @@ impl App {
 
     pub fn browser_prev(&mut self) {
         self.select(self.row().saturating_sub(1));
+    }
+
+    pub fn page_down(&mut self) {
+        self.select(self.row() + self.page.max(1));
+    }
+
+    pub fn page_up(&mut self) {
+        self.select(self.row().saturating_sub(self.page.max(1)));
     }
 
     /// After the last column comes the order that things have by themselves.
@@ -1427,7 +1438,7 @@ mod tests {
     #[test]
     fn key_goes_through_the_visuals() {
         let mut app = app_browsing(&[]);
-        let visuals = [Visual::Scopes, Visual::Off, Visual::Vu];
+        let visuals = [Visual::Off, Visual::Scopes, Visual::Vu];
         for visual in visuals {
             press(&mut app, &[KeyCode::Char('v')]);
             assert_eq!(app.visual, visual);

@@ -32,17 +32,18 @@ Download and extract a [release for Windows, macOS, or Linux](https://github.com
 - **Local files and M3U playlists.** Browse music in your home folder and save playlists with file paths and URLs.
 - **Background downloads and offline playback.** Keep listening while something loads. HVSC folders, downloaded HVSC and Modland tunes, and opened UnExoticA archives are cached.
 - **Subsong navigation and auto-advance.** Jump directly to a subsong or move through them in order. HVSC song lengths determine when to advance if available.
-- **Meters, scopes, and themes.** Press `v` to go from per-voice VU meters to SID envelopes and Amiga waveforms, or to neither, and pick a color scheme such as C64, Dracula, or Gruvbox.
+- **Scopes, meters, and themes.** Oscilloscopes show SID envelopes and Amiga waveforms. Press `v` for VU meters, or neither, and pick a color scheme such as C64, Dracula, or Gruvbox.
 
 ## Playback and browsing
 
 | Key | Action |
 | --- | --- |
 | `Tab`, `↑` / `↓`, `Enter` | Switch between the side column and the list, move, and open the selection |
+| `Page Up` / `Page Down` | Move a page; `fn` + `↑` / `↓` on a Mac |
 | `/` | Search all ticked sources by path, title, or artist |
 | `Esc` | Stop waiting for a download or close search |
 | `x`, `Enter` | In the side column: tick or untick a source, or show only that one |
-| `v` | Show VU meters, oscilloscopes, or neither |
+| `v` | Show oscilloscopes, VU meters, or neither |
 | `o`, `O` | Sort by title, author, format, length, or source, or turn the order around |
 | `Space`, `+` / `-` | Pause or resume, or change subsong |
 | `a` | Add the current subsong to the playlist |

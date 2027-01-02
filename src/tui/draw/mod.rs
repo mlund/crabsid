@@ -32,7 +32,8 @@ use side::draw_side;
 use std::time::Duration;
 use visual::draw_visual;
 
-pub fn draw(frame: &mut Frame, app: &App) {
+/// Tells how many rows of the list there is room for.
+pub fn draw(frame: &mut Frame, app: &App) -> usize {
     let scheme = app.scheme();
     let background = Style::default().bg(scheme.background);
     frame.render_widget(Block::default().style(background), frame.area());
@@ -47,10 +48,11 @@ pub fn draw(frame: &mut Frame, app: &App) {
     draw_visual(frame, &areas, app);
     draw_side(frame, areas.side, app, &sources);
     let content = Content::of(app, &sources);
-    draw_list(frame, areas.list, app, &content);
+    let page = draw_list(frame, areas.list, app, &content);
     draw_remarks(frame, &areas, &content, scheme);
     draw_footer(frame, areas.footer, app, &sources);
     draw_popup(frame, app);
+    page
 }
 
 /// Lines between the panels, joined where they meet.

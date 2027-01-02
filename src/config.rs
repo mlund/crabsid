@@ -101,7 +101,7 @@ mod tests {
         let config: Config = toml::from_str("color_scheme = 3").unwrap();
         assert_eq!((config.color_scheme, config.music), (3, vec![]));
         assert!(config.unticked.is_empty());
-        assert_eq!(config.visual, Visual::Vu);
+        assert_eq!(config.visual, Visual::Scopes);
     }
 
     // Invariant: what a newer version may have saved costs nothing else.
@@ -110,7 +110,7 @@ mod tests {
         for unknown in ["\"lasers\"", "7", "[]"] {
             let text = format!("color_scheme = 3\nvisual = {unknown}\nmusic = [\"/a\"]");
             let config: Config = toml::from_str(&text).unwrap();
-            assert_eq!((config.color_scheme, config.visual), (3, Visual::Vu));
+            assert_eq!((config.color_scheme, config.visual), (3, Visual::Scopes));
             assert_eq!(config.music, [PathBuf::from("/a")]);
         }
     }
@@ -154,7 +154,7 @@ mod tests {
     fn folders_and_ticks_are_remembered() {
         let config = Config {
             color_scheme: 3,
-            visual: Visual::Scopes,
+            visual: Visual::Vu,
             music: vec!["/a/My \"best\" Music".into(), r"C:\Music".into()],
             unticked: vec!["Modland".into()],
         };

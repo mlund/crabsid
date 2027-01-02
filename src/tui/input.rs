@@ -46,6 +46,8 @@ pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
 
         KeyCode::Up | KeyCode::Char('k') => app.browser_prev(),
         KeyCode::Down | KeyCode::Char('j') => app.browser_next(),
+        KeyCode::PageUp => app.page_up(),
+        KeyCode::PageDown => app.page_down(),
         KeyCode::Left => app.browser_back(),
         KeyCode::Enter => app.load_selected(),
         KeyCode::Char('a') => app.add_current_to_playlist(),

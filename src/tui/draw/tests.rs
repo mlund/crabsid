@@ -79,7 +79,7 @@ fn to_sources(app: &mut App) {
 
 fn screen(app: &App, width: u16, height: u16) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-    terminal.draw(|frame| draw(frame, app)).unwrap();
+    terminal.draw(|frame| _ = draw(frame, app)).unwrap();
     let buffer = terminal.backend().buffer();
     let row = |y| (0..width).map(move |x| buffer[(x, y)].symbol()).collect();
     let rows: Vec<String> = (0..height).map(row).collect();
@@ -189,7 +189,7 @@ screen_tests! {
     scopes_of_three_sids: 80, 20, |it| {
         play_last(it);
         give_voices(it, 9, SID);
-        press(it, &[KeyCode::Char('v')]);
+        it.visual = Visual::Scopes;
     } => r"
  ▶ 52                                           │ / Search all sources
                                                 ├───────────────────────────────
@@ -215,7 +215,7 @@ screen_tests! {
     channels_of_an_amiga: 80, 16, |it| {
         play_last(it);
         give_voices(it, 4, PAULA);
-        press(it, &[KeyCode::Char('v')]);
+        it.visual = Visual::Scopes;
     } => r"
  ▶ 52                                           │ / Search all sources
                                                 ├ Paula channels ───────────────
@@ -237,7 +237,7 @@ screen_tests! {
     one_source_without_a_visual: 76, 16, |it| {
         play_last(it);
         to_sources(it);
-        press(it, &[KeyCode::Char('v'), KeyCode::Char('v'), KeyCode::Enter]);
+        press(it, &[KeyCode::Char('v'), KeyCode::Enter]);
         press(it, &[KeyCode::Char('o'), KeyCode::Char('O'), KeyCode::Char(' ')]);
     } => r"
  ‖ 52                                         │ / Search HVSC
@@ -378,7 +378,7 @@ fn sources_are_told_only_where_they_differ() {
 fn selection_stands_out() {
     let app = app(&["HVSC"]);
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    terminal.draw(|frame| _ = draw(frame, &app)).unwrap();
     let buffer = terminal.backend().buffer();
     let color = |x, y| buffer[(x, y)].bg;
     let (selected, other) = (app.scheme().highlight_bg, app.scheme().background);
@@ -494,6 +494,33 @@ fn cursor_is_marked_far_down_a_list() {
     assert!(screen.contains("\u{2502}> 0 number 50*"), "{screen}");
 }
 
+// Invariant: a page is what is on screen, and ends where the list does.
+#[test]
+fn pages_are_as_high_as_the_list() {
+    let names = (0..50).map(|i| &*format!("0 number {i:02}").leak());
+    let names: Vec<&'static str> = names.collect();
+    let mut app = with(
+        Playlist::default(),
+        vec![Shelf::with_index("Shelf", &names)],
+    );
+    for height in [24, 40] {
+        let mut terminal = Terminal::new(TestBackend::new(80, height)).unwrap();
+        terminal.draw(|frame| app.page = draw(frame, &app)).unwrap();
+        let shown = screen(&app, 80, height).matches("0 number").count();
+        let page = app.page;
+        assert!(page > 9 && page == shown, "{page} of {shown}");
+        let mut rows = vec![];
+        for key in [KeyCode::PageDown, KeyCode::PageUp, KeyCode::PageUp] {
+            press(&mut app, &[key]);
+            rows.push(app.session.view().selected.unwrap());
+        }
+        assert_eq!(rows, [page, 0, 0]);
+        press(&mut app, &[KeyCode::PageDown; 9]);
+        assert_eq!(app.session.view().selected, Some(49));
+        press(&mut app, &[KeyCode::PageUp; 9]);
+    }
+}
+
 // Invariant: where the user is shows its end, in line with the rows.
 #[test]
 fn long_path_is_cut_in_front() {
@@ -566,7 +593,7 @@ fn wide_names_stay_in_their_columns() {
     });
     press(&mut app, &[KeyCode::Enter]);
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
-    terminal.draw(|frame| draw(frame, &app)).unwrap();
+    terminal.draw(|frame| _ = draw(frame, &app)).unwrap();
     let buffer = terminal.backend().buffer();
     // The time ends in the last column of both, and the post is where it was.
     for row in 11..13 {

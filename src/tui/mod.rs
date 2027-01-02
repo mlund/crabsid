@@ -63,7 +63,9 @@ fn run_app(mut terminal: DefaultTerminal, mut app: App) -> io::Result<Choices> {
         let frame_start = Instant::now();
 
         app.update();
-        terminal.draw(|frame| draw(frame, &app))?;
+        let mut page = 0;
+        terminal.draw(|frame| page = draw(frame, &app))?;
+        app.page = page;
 
         let elapsed = frame_start.elapsed();
         let timeout = frame_duration.saturating_sub(elapsed);

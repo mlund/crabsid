@@ -161,6 +161,7 @@ fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {
         row!("c", "Colors", "BS", "Remove item"),
         row!("a", "Add to list", "o/O", "Sort/reverse"),
         row!("r", "Refresh", "x", "Tick source"),
+        row!("", "", "Pg↑↓", "Move a page"),
         row!("", "", "Esc", "Stop loading"),
         Line::from("─────────────────┴─────────────────"),
         Line::from(vec![

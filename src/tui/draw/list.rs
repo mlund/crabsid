@@ -86,7 +86,8 @@ impl Content {
     }
 }
 
-pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) {
+/// Tells how many rows there is room for.
+pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) -> usize {
     let scheme = app.scheme();
     let mut area = area;
     if let Some(title) = &content.title {
@@ -99,14 +100,15 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) {
         super::draw_tail(frame, place, Line::styled(title.as_str(), style));
     }
     let heading = cut_top(&mut area, 1);
-    let rows = window(content.selected, area.height.into());
+    let page = area.height.into();
+    let rows = window(content.selected, page);
     let first = rows.start;
     let rows = (content.rows)(&app.session, rows);
     if rows.is_empty() {
         let hint = format!("  {}", content.hint);
         let quiet = Style::default().fg(scheme.text_secondary);
         frame.render_widget(Line::styled(hint, quiet), area);
-        return;
+        return page;
     }
     let columns = Columns::of(area.width, content.has_source);
     let table = Look {
@@ -119,6 +121,7 @@ pub fn draw_list(frame: &mut Frame, area: Rect, app: &App, content: &Content) {
     };
     frame.render_widget(table.heading(content.order), heading);
     frame.render_widget(table.body(&rows), area);
+    page
 }
 
 /// The rows that fit in `height`. Keeps the selection in the middle, with context on both
