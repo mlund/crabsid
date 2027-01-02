@@ -723,3 +723,10 @@ fn unlisted_songs_have_names() {
         ("new", Some(LORD_NAME))
     );
 }
+
+#[test]
+fn unknown_composers_have_no_name() {
+    let found = Unexotica::new(Cautious).search(&Query::new("game/unknown/bivouac"));
+    assert!(!found.tunes.is_empty());
+    assert!(found.tunes.iter().all(|tune| tune.author.is_none()));
+}

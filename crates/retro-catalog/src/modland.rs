@@ -22,6 +22,9 @@ const FORMATS: &str = include_str!("formats.txt");
 /// Games and demos that tunes are from, as UnExoticA has the same files. Made by an
 /// example of crabsid-core.
 const ALBUMS: &str = include_str!("modland_albums.txt");
+/// Composers whom HVSC and UnExoticA write in another way, mostly with the surname first.
+/// Made by an example of crabsid-core.
+const AUTHORS: &str = include_str!("modland_authors.txt");
 const COMMENT: char = '#';
 const SHARED: &str = "shared";
 
@@ -63,7 +66,7 @@ impl Layout for Modland {
         Some(Names {
             album: album.map(Into::into),
             title: format.title(name(path))?.to_string(),
-            author: composer.filter(|it| *it != UNKNOWN).map(Into::into),
+            author: composer.filter(|it| *it != UNKNOWN).map(known_as),
             format: folder,
             platform: Platform::Amiga,
         })
@@ -107,9 +110,9 @@ type Start = (String, String);
 /// `None` if the title has no parts, or starts with the composer.
 fn start_of(tune: &Names) -> Option<Start> {
     let (start, _) = tune.title.split_once(PART)?;
-    let author = letters(tune.author.as_deref().unwrap_or_default());
-    let start = letters(start);
-    (!start.is_empty() && start != author).then_some((author, start))
+    let author = tune.author.as_deref().unwrap_or_default();
+    let is_name = !letters(start).is_empty() && words(start) != words(author);
+    is_name.then(|| (letters(author), letters(start)))
 }
 
 /// What tunes with the same start are from.
@@ -179,6 +182,13 @@ fn part(tune: &Names, is_game: bool) -> Option<&str> {
     Some(&tune.title[end.or_else(first)? + PART.len()..])
 }
 
+/// The words of a name in no particular order, as some write the surname first.
+fn words(name: &str) -> Vec<String> {
+    let mut words: Vec<_> = name.split_whitespace().map(letters).collect();
+    words.sort();
+    words
+}
+
 /// A name without what people write in different ways.
 fn letters(name: &str) -> String {
     let letters = name.chars().filter(|it| it.is_alphanumeric());
@@ -186,10 +196,21 @@ fn letters(name: &str) -> String {
 }
 
 /// Albums by the path of a tune.
-static BY_PATH: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
-    let lines = ALBUMS.lines().filter(|line| !line.starts_with(COMMENT));
+static BY_PATH: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| pairs(ALBUMS));
+/// The names of composers elsewhere by those here.
+static BY_COMPOSER: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| pairs(AUTHORS));
+
+/// What is before and after the tab in each line of a `list`.
+fn pairs(list: &'static str) -> HashMap<&'static str, &'static str> {
+    let lines = list.lines().filter(|line| !line.starts_with(COMMENT));
     lines.filter_map(|line| line.split_once('\t')).collect()
-});
+}
+
+/// The name of a composer that is the same in all sources.
+fn known_as(composer: &str) -> String {
+    let name = BY_COMPOSER.get(composer).copied();
+    name.unwrap_or(composer).to_string()
+}
 
 /// Which of `others`, none of them named like the tune, it may use: those for a
 /// variant of it, as `x.ins` is for `x2.dum`, or for none of the `tunes`.
@@ -313,6 +334,17 @@ mod tests {
         for (path, album) in BY_PATH.iter() {
             let names = Modland.tune(path).unwrap();
             assert_eq!(names.album.as_deref(), Some(*album), "{path}");
+        }
+    }
+
+    // Invariant: a composer has one name, by which nobody else here goes.
+    #[test]
+    fn listed_composers_have_one_name() {
+        assert!(BY_COMPOSER.len() > 300);
+        for (here, elsewhere) in BY_COMPOSER.iter() {
+            let plain = |name: &str| words(&name.replace('-', " "));
+            assert_eq!(plain(here), plain(elsewhere));
+            assert!(!BY_COMPOSER.contains_key(elsewhere), "{elsewhere}");
         }
     }
 
