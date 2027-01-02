@@ -15,18 +15,13 @@ pub enum KeyHandled {
 
 /// Processes key input, returning Some to exit the app.
 pub fn handle_key(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
-    // Save confirmation needs Y/N before other keys work
-    if matches!(app.popup, Popup::SaveConfirm) {
-        return handle_save_confirm(app, key);
-    }
-
     match handle_popups(app, key) {
         KeyHandled::Consumed(res) => return res,
         KeyHandled::PassThrough => {}
     }
 
     match key {
-        KeyCode::Char('q') if app.request_quit() => return Some(Ok(())),
+        KeyCode::Char('q') => app.request_quit(),
         KeyCode::Esc => app.cancel(),
         KeyCode::Char(' ') => app.session.toggle_pause(),
         KeyCode::Char('s') => app.session.cycle_hardware(),
@@ -62,6 +57,7 @@ fn handle_popups(app: &mut App, key: KeyCode) -> KeyHandled {
     match app.popup {
         Popup::Search(_) => KeyHandled::Consumed(handle_search_popup(app, key)),
         Popup::SaveConfirm => KeyHandled::Consumed(handle_save_confirm(app, key)),
+        Popup::Quit => KeyHandled::Consumed(handle_quit(app, key)),
         Popup::Help | Popup::Error(_) => {
             app.close_popup();
             KeyHandled::Consumed(None)
@@ -106,6 +102,11 @@ fn handle_save_confirm(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
             None
         }
     }
+}
+
+fn handle_quit(app: &mut App, key: KeyCode) -> Option<io::Result<()>> {
+    app.close_popup();
+    matches!(key, KeyCode::Char('y' | 'Y') | KeyCode::Enter).then_some(Ok(()))
 }
 
 fn handle_backspace(app: &mut App) {

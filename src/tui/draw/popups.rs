@@ -96,18 +96,12 @@ pub fn draw_popup(frame: &mut Frame, app: &App) {
         Popup::Error(msg) => (" Error ", vec![Line::from(msg.as_str())], false),
         Popup::SaveConfirm => (
             " Save Playlist? ",
-            vec![
-                Line::from(""),
-                Line::from("  Save changes before quitting?"),
-                Line::from(""),
-                Line::from(vec![
-                    Span::raw("    "),
-                    Span::styled("Y", Style::default().fg(scheme.accent).bold()),
-                    Span::raw("/Enter = Save    "),
-                    Span::styled("N", Style::default().fg(scheme.title).bold()),
-                    Span::raw(" = Discard"),
-                ]),
-            ],
+            question("Save changes before quitting?", ["Save", "Discard"], scheme),
+            true,
+        ),
+        Popup::Quit => (
+            " Quit? ",
+            question("Quit CrabSID?", ["Quit", "Stay"], scheme),
             true,
         ),
     };
@@ -128,6 +122,26 @@ pub fn draw_popup(frame: &mut Frame, app: &App) {
 
     let para = Paragraph::new(content).block(block);
     frame.render_widget(para, area);
+}
+
+/// With what yes and no mean.
+fn question(
+    text: &'static str,
+    [yes, no]: [&'static str; 2],
+    scheme: &ColorScheme,
+) -> Vec<Line<'static>> {
+    vec![
+        Line::default(),
+        Line::from(format!("  {text}")),
+        Line::default(),
+        Line::from(vec![
+            Span::raw("    "),
+            Span::styled("Y", Style::default().fg(scheme.accent).bold()),
+            Span::raw(format!("/Enter = {yes}    ")),
+            Span::styled("N", Style::default().fg(scheme.title).bold()),
+            Span::raw(format!(" = {no}")),
+        ]),
+    ]
 }
 
 fn help_text(scheme: &ColorScheme) -> Vec<Line<'static>> {

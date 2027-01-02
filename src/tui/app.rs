@@ -46,6 +46,8 @@ pub enum Popup {
     Help,
     Error(String),
     SaveConfirm,
+    /// Asks whether to quit.
+    Quit,
     /// Asks what to search for; holds what has been typed.
     Search(String),
     ColorScheme,
@@ -331,13 +333,12 @@ impl App {
         self.popup = Popup::None;
     }
 
-    pub fn request_quit(&mut self) -> bool {
-        if self.session.is_modified() {
-            self.popup = Popup::SaveConfirm;
-            false
-        } else {
-            true
-        }
+    /// Asks first, as one letter too many must not end the music.
+    pub fn request_quit(&mut self) {
+        self.popup = match self.session.is_modified() {
+            true => Popup::SaveConfirm,
+            false => Popup::Quit,
+        };
     }
 }
 
@@ -417,6 +418,38 @@ mod tests {
         });
         assert_eq!(app.song_length(), Shelf::LENGTH);
         app
+    }
+
+    macro_rules! quit_tests {
+        ($($name:ident: $keys:expr => $quits:expr;)*) => {$(
+            // Invariant: nothing ends the app without an answer.
+            #[test]
+            fn $name() {
+                let mut app = app_browsing(&["0 a"]);
+                let quits = $keys.map(|key| handle_key(&mut app, key).is_some());
+                assert_eq!(quits, $quits);
+                assert!(matches!(app.popup, Popup::None));
+            }
+        )*};
+    }
+
+    quit_tests! {
+        quits_after_yes: [KeyCode::Char('q'), KeyCode::Char('y')] => [false, true];
+        quits_after_enter: [KeyCode::Char('q'), KeyCode::Enter] => [false, true];
+        stays_after_no: [KeyCode::Char('q'), KeyCode::Char('n')] => [false, false];
+        stays_after_escape: [KeyCode::Char('q'), KeyCode::Esc] => [false, false];
+        stays_after_another_q: [KeyCode::Char('q'), KeyCode::Char('q')] => [false, false];
+    }
+
+    #[test]
+    fn unsaved_playlist_asks_only_one_question() {
+        let mut app = app_playing("quit", &[3]);
+        app.add_current_to_playlist();
+        app.session.remove_entry(0);
+        assert!(app.session.is_modified());
+        assert!(handle_key(&mut app, KeyCode::Char('q')).is_none());
+        assert!(matches!(app.popup, Popup::SaveConfirm));
+        assert!(handle_key(&mut app, KeyCode::Char('n')).is_some());
     }
 
     #[test]

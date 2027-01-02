@@ -479,6 +479,7 @@ popup_tests! {
         "\u{250c} Error ", "no such file";
     question_has_its_answers: Popup::SaveConfirm =>
         "\u{250c} Save Playlist? ", "Y/Enter = Save    N = Discard";
+    quitting_is_a_question: Popup::Quit => "\u{250c} Quit? ", "Y/Enter = Quit    N = Stay";
     colors_are_named: Popup::ColorScheme => "\u{250c} Color Scheme ", "Dark Primary";
 }
 
