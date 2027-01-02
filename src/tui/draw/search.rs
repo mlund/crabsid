@@ -13,7 +13,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-/// Shows what is typed, or else what was found, or else what there is to search.
+/// Shows what is typed, or else what was found if that is on screen, or else what there is to search.
 pub fn draw_search(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceState]) {
     let scheme = app.scheme();
     let accent = Style::default().fg(scheme.accent);
@@ -28,7 +28,8 @@ pub fn draw_search(frame: &mut Frame, area: Rect, app: &App, sources: &[SourceSt
         return;
     }
     let view = app.session.view();
-    let Some(query) = view.query else {
+    // Results out of sight would seem to be about the playlist.
+    let Some(query) = view.query.filter(|_| !app.is_playlist()) else {
         let hint = format!(" / {}", scope(sources));
         frame.render_widget(Line::styled(hint, quiet), area);
         return;

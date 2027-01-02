@@ -419,11 +419,9 @@ fn problem_of_a_source_shows_while_a_tune_loads() {
     for key in [KeyCode::Tab, KeyCode::Up] {
         handle_key(&mut app, key);
     }
-    assert!(
-        last(&app).contains("Esc Cancel  broken: "),
-        "{}",
-        last(&app)
-    );
+    // What Esc stops stays named beside it.
+    let both = "Esc Cancel  Loading 0 stuck...  broken: ";
+    assert!(last(&app).contains(both), "{}", last(&app));
     gate.open();
 }
 
@@ -638,6 +636,26 @@ fn anything_can_be_drawn_at_any_size() {
             screen(app, width, height);
         }
     }
+}
+
+// Invariant: the search field is about the list on screen, and Esc closes no search that
+// is out of sight.
+#[test]
+fn search_waits_while_the_playlist_shows() {
+    let mut app = app(&["HVSC", "Modland"]);
+    search(&mut app, "0");
+    let found = "/ 0                   4 found";
+    assert!(screen(&app, 80, 24).contains(found));
+    press(&mut app, &[KeyCode::Tab, KeyCode::Down, KeyCode::Down]);
+    assert!(app.is_playlist());
+    for key in [KeyCode::Esc, KeyCode::Tab, KeyCode::Esc, KeyCode::Tab] {
+        assert!(screen(&app, 80, 24).contains("/ Search all sources"));
+        press(&mut app, &[key]);
+    }
+    press(&mut app, &[KeyCode::Up]);
+    assert!(screen(&app, 80, 24).contains(found));
+    press(&mut app, &[KeyCode::Esc]);
+    assert!(!screen(&app, 80, 24).contains(found));
 }
 
 // Invariant: an album is told once, in its column or else after the title.

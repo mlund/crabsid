@@ -232,9 +232,9 @@ impl App {
         }
     }
 
-    /// Stops the loading, if there is any, or else closes the search.
+    /// Stops the loading, if there is any, or else closes the search on screen.
     pub fn cancel(&mut self) {
-        if !self.session.cancel() {
+        if !self.session.cancel() && !self.is_playlist() {
             self.session.close_search();
         }
     }

@@ -85,7 +85,7 @@ enum Queue {
     Listing {
         list: List,
         row: usize,
-        /// The last one on screen without the tune, as looking for it is slow.
+        /// The last one on screen without this very tune, as looking for it is slow.
         without: Option<List>,
     },
 }
@@ -440,10 +440,11 @@ impl Sequencer {
                 let pending = Pending::entry(self.entry(row)?);
                 (pending, Cue::Entry(row))
             }
-            Queue::Listing { list, row, .. } => {
+            Queue::Listing { list, row, without } => {
                 let from = list.track(*row)?;
                 let (next, track) = list.after(*row)?;
                 *row = next;
+                *without = None;
                 if track == from {
                     return None;
                 }
@@ -950,6 +951,19 @@ mod tests {
         assert_eq!(desk.next(), "b");
         desk.sequencer
             .follow(&List::of_tunes("folder", &["b", "z"]));
+        assert_eq!(desk.next(), "z");
+    }
+
+    // Invariant: that a list lacks one tune says nothing about the next.
+    #[test]
+    fn lists_with_the_next_tune_are_followed_then() {
+        let mut desk = Desk::with(&[], Start::Idle);
+        desk.choose_in(&["a", "b", "c"], 0);
+        desk.arrive().unwrap();
+        let list = List::of_tunes("folder", &["b", "z"]);
+        desk.sequencer.follow(&list);
+        assert_eq!(desk.next(), "b");
+        desk.sequencer.follow(&list);
         assert_eq!(desk.next(), "z");
     }
 
