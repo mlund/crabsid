@@ -223,3 +223,32 @@ impl Key {
         other.is_folder.cmp(&self.is_folder).then(values)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As an arrangement that never was anything else.
+    fn of(items: &[usize], count: usize) -> Arrangement {
+        Arrangement::of(items.to_vec(), count)
+    }
+
+    // Invariant: each row leads to its item and back, whatever came and went.
+    #[test]
+    fn items_come_after_others_went() {
+        let mut arrangement = of(&[2, 0, 1], 3);
+        arrangement.remove(0);
+        assert_eq!(arrangement, of(&[0, 1], 2));
+        arrangement.push();
+        assert_eq!(arrangement, of(&[0, 1, 2], 3));
+        arrangement.remove(1);
+        assert_eq!(arrangement, of(&[0, 1], 2));
+    }
+
+    #[test]
+    fn left_out_items_are_in_no_row() {
+        let some = of(&[2, 0, 1], 3).only(|item| item != 0);
+        assert_eq!((some.len(), some.row_of(0)), (2, None));
+        assert_eq!([some.row_of(2), some.row_of(1)], [Some(0), Some(1)]);
+    }
+}
